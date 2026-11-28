@@ -58,6 +58,10 @@ Dans les autres cas, il laisse la PR ouverte et prévient. Les jalons en mode **
 - Fusionner une PR dont la CI n'est pas verte.
 - Contourner un refus d'accès ou une protection de branche.
 
+## Langue
+
+Tout ce qui est lu par le propriétaire est en **français** : messages dans la conversation, résumés et descriptions de PR, commentaires de PR, messages de commit, documentation, questions et textes d'interface. Seuls le code et ses identifiants sont en anglais. Si tu t'aperçois que tu as écrit en anglais pour le propriétaire, repasse en français sans commentaire.
+
 ## Rythme et taille
 
 - Un jalon à la fois. Une branche, une PR.

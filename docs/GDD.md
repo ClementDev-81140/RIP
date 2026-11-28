@@ -24,7 +24,7 @@ RIP est un jeu de stratégie en ligne sur navigateur, pour 2 à 8 joueurs, où l
 | Coût | Troupes de la réserve | Troupes + Argent, plus un entretien |
 | Spécialité | Absorber le terrain neutre | Couper une route, assiéger, encercler, faire des raids |
 
-Le front d'expansion ne peut pas franchir un village ennemi tenu ni une rivière sans pont, alors qu'un bataillon le peut. Il faut donc les deux pour gagner.
+Le front d'expansion ne peut pas franchir un village ennemi tenu ni une rivière sans pont, alors qu'un bataillon peut assiéger ce village. Aucune unité ne franchit une rivière sans pont (bataillons comme poussées d'expansion). Il faut donc les deux pour gagner.
 
 ## Horloge et modes de jeu
 
@@ -103,7 +103,7 @@ Le joueur choisit l'emplacement et le chantier avance tout seul. Les coûts sont
 | Marché | 80 | 3 | +6 Argent/tour, +3 par marché relié par route (max +9) |
 | Ferme | 70 | 2 | +4 troupes/tour, plafond de réserve +40 |
 | Dépôt | 100 | 3 | Entretien des bataillons proches −30 %, étend le ravitaillement |
-| Camp de troupes | 150 | 3 | Permet de recruter, −20 % de coût de recrutement, niveau 2 : +20 % d'effectif max |
+| Camp de troupes | 150 | 3 | Permet de recruter, −20 % de coût de recrutement, niveau 2 : bataillons de 150 hommes au maximum |
 | Atelier | 220 | 4 | Débloque génie et artillerie |
 | Poste de commandement | 200 | 4 | +1 poussée simultanée (maximum 2 postes) |
 
@@ -149,7 +149,7 @@ Un bataillon compte 100 hommes au maximum (150 avec un camp de niveau 2). Sa com
 | Cavalerie | 1 | 2 | 0,3 | 35 / 18 / 6 | 5 |
 | Éclaireurs | 1 | 1,5 | 0,2 | 30 / 20 / 10 | 8 |
 | Génie | 1 | 1,5 | 0,2 | 15 / 8 / 4 | 3 |
-| Artillerie | 1 | 4 | 0,4 | 8 / 3 / ne passe pas hors route | 3 |
+| Artillerie | 1 | 4 | 0,4 | 8 / 3 / ne passe pas en forêt ni sur pente | 3 |
 
 Le génie et l'artillerie sont verrouillés tant qu'il n'y a pas d'atelier. L'infanterie traverse la carte en route en environ 7 tours : les premiers contacts arrivent vers le tour 5 à 8.
 
@@ -197,8 +197,8 @@ Le combat est lisible et peu aléatoire : le joueur peut estimer qui gagne, mais
 | Infanterie | 1,0 | 1,0 | Référence, bonus de défense en forêt et en position tenue |
 | Cavalerie | 1,5 à la charge, 0,8 ensuite | 0,7 | Attaque ×0,6 en forêt, poursuit très bien |
 | Éclaireurs | 0,5 | 0,5 | Se désengagent sans pertes |
-| Génie | 0,4 | 0,6 | Démolition ×3 contre les structures |
-| Artillerie | 2,0 (×3 contre structures) | 0,3 | Portée 3 cellules, doit voir sa cible |
+| Génie | 0,4 | 0,6 | Dégâts élevés contre les structures (voir Sièges) |
+| Artillerie | 2,0 | 0,3 | Portée 3 cellules, doit voir sa cible, dégâts élevés contre les structures |
 
 Trois contres : la cavalerie écrase l'artillerie et les éclaireurs, l'infanterie retranchée résiste à la cavalerie, l'artillerie punit les unités qui tiennent une position (×1,5).
 
@@ -241,7 +241,7 @@ La largeur de front fait des ponts des goulets : seuls 30 hommes par camp combat
 - Portée de 3 cellules, aucune riposte tant que personne n'atteint sa position.
 - Il lui faut une cible visible par elle ou par un allié. Un tir sans cible vue fait 30 % des dégâts.
 - Escortée par au moins 30 % d'autres types, elle ne reçoit que 40 % des pertes de sa part. Seule, elle en reçoit 150 % : très vulnérable.
-- Elle ne se déplace que sur route.
+- Elle ne se déplace que sur route et en plaine (3 cellules par tour en plaine), jamais en forêt ni sur pente.
 
 ### Sièges
 

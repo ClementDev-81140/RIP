@@ -392,10 +392,16 @@ Les couleurs des joueurs sont très saturées et lumineuses, donc toujours plus 
 | 4 | Orange | À distinguer du rouge et du jaune par le motif |
 | 5 | Violet | |
 | 6 | Cyan | À distinguer du bleu par le motif |
-| 7 | Rose / magenta | |
+| 7 | Menthe / turquoise (autour de #2EE6A6) | Distinct du cyan et du vert citron |
 | 8 | Vert citron lumineux | Jamais le vert des forêts |
 
 Pour les daltoniens, la couleur est doublée d'une variation de forme des points (rond plein, carré, anneau, losange) ou d'un liseré sur les bords du territoire. Les couleurs des joueurs sont indépendantes du pack d'époque.
+
+### Couleur de marque et logo
+
+Le magenta `#FF00FF` est la couleur de marque de RIP. Il est réservé à la marque et n'est jamais une couleur de joueur. On l'utilise avec parcimonie dans les menus (petits accents, soulignements, état actif), jamais sur la carte de jeu. La couleur d'accent principale de l'interface reste le blanc cassé du bouton de validation du tour.
+
+Le logo retenu est l'idée n°2 des pistes (cercle, losange au sommet, village sur ses champs, lettres « RIP » en blanc cassé), avec le losange en magenta à la place du rouge. Les pistes sont dans `docs/refs/branding/`. Une version vectorielle (SVG) reste à produire, avec une variante compacte pour le favicon.
 
 ### Interface
 

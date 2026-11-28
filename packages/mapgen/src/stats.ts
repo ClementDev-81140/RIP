@@ -9,6 +9,7 @@ import {
   type TerrainType,
 } from '@rip/shared';
 import { ROAD_CLASS_BY_HIGHWAY } from './buildMap.ts';
+import { buildingCenters, classifyPlaces } from './places.ts';
 import { createLocalProjection, type Meters } from './projection.ts';
 import type { RawData } from './raw.ts';
 
@@ -96,7 +97,7 @@ export function formatMapStats(
   osmRoadMeters: Record<RoadClass, number>,
   fileBytes: number,
 ): string {
-  const percent = (share: number) => `${(share * 100).toFixed(1)} %`;
+  const percent = (share: number) => `${(share * 100).toFixed(2)} %`;
   const lines = [
     'Terrain :',
     ...Object.entries(stats.terrainShare).map(([t, share]) => `  ${t} : ${percent(share)}`),
@@ -112,4 +113,24 @@ export function formatMapStats(
     `Fichier : ${(fileBytes / 1024).toFixed(1)} Ko`,
   ];
   return lines.join('\n');
+}
+
+/** Liste des lieux de la carte, avec leur origine OpenStreetMap et leur groupe de bâtiments. */
+export function formatPlaceList(raw: RawData): string {
+  const projection = createLocalProjection(raw.metadata.center);
+  const toMeters = (point: { lat: number; lon: number }) => projection.toMeters(point);
+  const places = classifyPlaces(
+    raw.osm.elements,
+    buildingCenters(raw.buildings.elements).map(toMeters),
+    raw.metadata.center.osmId,
+    raw.metadata.grid,
+    toMeters,
+  );
+  return [
+    'Liste des lieux (type, place OSM, bâtiments du groupe, cellule) :',
+    ...places.map(
+      (p) =>
+        `  ${p.name} : ${p.type}, place=${p.osmPlace}, ${String(p.buildings)} bâtiment(s), (${String(p.cell.x)}, ${String(p.cell.y)})`,
+    ),
+  ].join('\n');
 }

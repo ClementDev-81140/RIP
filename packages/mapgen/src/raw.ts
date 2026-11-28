@@ -6,6 +6,7 @@ import type { Grid } from './projection.ts';
 export const RAW_FILES = {
   place: 'overpass-place.json',
   osm: 'overpass-features.json',
+  buildings: 'overpass-buildings.json',
   elevation: 'ign-elevation.json',
   metadata: 'metadata.json',
 } as const;
@@ -18,6 +19,7 @@ export interface RawMetadata {
     readonly endpoints: readonly string[];
     readonly placeQuery: string;
     readonly featuresQuery: string;
+    readonly buildingsQuery: string;
   };
   readonly elevation: {
     readonly endpoint: string;
@@ -27,12 +29,14 @@ export interface RawMetadata {
   };
 }
 
-/** Élément OpenStreetMap tel que renvoyé par Overpass avec `out geom`. */
+/** Élément OpenStreetMap tel que renvoyé par Overpass avec `out geom` ou `out center`. */
 export interface OsmElement {
   readonly type: 'node' | 'way' | 'relation';
   readonly id: number;
   readonly lat?: number;
   readonly lon?: number;
+  /** Centre d'un chemin ou d'une relation (`out center`). */
+  readonly center?: { readonly lat: number; readonly lon: number };
   readonly tags?: Readonly<Record<string, string>>;
   readonly geometry?: readonly { readonly lat: number; readonly lon: number }[];
   readonly members?: readonly {
@@ -42,22 +46,26 @@ export interface OsmElement {
   }[];
 }
 
+export interface OverpassResponse {
+  readonly osm3s: { readonly timestamp_osm_base: string };
+  readonly elements: readonly OsmElement[];
+}
+
 export interface RawData {
   readonly metadata: RawMetadata;
-  readonly osm: {
-    readonly osm3s: { readonly timestamp_osm_base: string };
-    readonly elements: readonly OsmElement[];
-  };
+  readonly osm: OverpassResponse;
+  readonly buildings: OverpassResponse;
   readonly elevation: { readonly responses: readonly { readonly elevations: readonly number[] }[] };
 }
 
 export async function readRawData(rawDir: string): Promise<RawData> {
   const read = async (file: string): Promise<unknown> =>
     JSON.parse(await readFile(join(rawDir, file), 'utf8'));
-  const [metadata, osm, elevation] = await Promise.all([
+  const [metadata, osm, buildings, elevation] = await Promise.all([
     read(RAW_FILES.metadata),
     read(RAW_FILES.osm),
+    read(RAW_FILES.buildings),
     read(RAW_FILES.elevation),
   ]);
-  return { metadata, osm, elevation } as RawData;
+  return { metadata, osm, buildings, elevation } as RawData;
 }

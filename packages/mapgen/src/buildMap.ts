@@ -10,17 +10,17 @@ import {
   ROAD_CODES,
   TERRAIN_CODES,
   WATER_CODES,
+  WATER_TYPES,
   gameConfig,
   type CellCoord,
   type GameMap,
-  type MapPlace,
-  type MapPlaceType,
   type MapSource,
   type RoadClass,
   type TerrainType,
   type WaterType,
 } from '@rip/shared';
 import { createLocalProjection, gridBbox, metersToGrid, type Grid } from './projection.ts';
+import { classifyPlaces } from './places.ts';
 import { fillRings, tracePolyline, type GridPoint } from './rasterize.ts';
 import type { OsmElement } from './raw.ts';
 
@@ -50,32 +50,25 @@ export const ROAD_CLASS_BY_HIGHWAY: Readonly<Record<string, RoadClass>> = {
   steps: 'path',
 };
 
-/** Seuls les rivières et les canaux sont infranchissables (Q4) ; les autres cours d'eau sont des ruisseaux. */
+/**
+ * Rivières et canaux : infranchissables sauf sur un pont (Q4). Ruisseaux : infranchissables
+ * sauf sur un pont ou une route (Q36). Fossés et drains : franchissables.
+ */
 const WATER_TYPE_BY_WATERWAY: Readonly<Record<string, WaterType>> = {
   river: 'river',
   canal: 'river',
   stream: 'stream',
   brook: 'stream',
-  ditch: 'stream',
-  drain: 'stream',
+  ditch: 'ditch',
+  drain: 'ditch',
 };
-
-/** Lieux OpenStreetMap (`place=*`) repris sur la carte, hors Vaour lui-même (DÉFAUT Q37). */
-const PLACE_TYPE_BY_OSM_PLACE: Readonly<Record<string, MapPlaceType>> = {
-  town: 'town',
-  village: 'village',
-  hamlet: 'hamlet',
-  farm: 'locality',
-  isolated_dwelling: 'locality',
-};
-
-/** Ordre des lieux dans le fichier : du plus important au plus petit. */
-const PLACE_ORDER: readonly MapPlaceType[] = ['vaour', 'town', 'village', 'hamlet', 'locality'];
 
 export interface MapInputs {
   readonly grid: Grid;
   readonly center: { readonly lat: number; readonly lon: number; readonly osmId: number };
   readonly elements: readonly OsmElement[];
+  /** Centres des bâtiments OpenStreetMap de l'emprise. */
+  readonly buildings: readonly { readonly lat: number; readonly lon: number }[];
   /** Altitudes des centres de cellules, ligne par ligne depuis le nord-ouest (m). */
   readonly elevations: readonly number[];
   readonly osmDataDate: string;
@@ -99,15 +92,16 @@ export function buildMap(inputs: MapInputs): GameMap {
   const tags = (element: OsmElement) => element.tags ?? {};
   const line = (element: OsmElement) => (element.geometry ?? []).map(toGrid);
 
-  // Cours d'eau : la rivière l'emporte sur le ruisseau.
+  // Cours d'eau : la rivière l'emporte sur le ruisseau, le ruisseau sur le fossé.
   const water = new Array<WaterType | null>(size).fill(null);
+  const waterRank = (type: WaterType | null) => (type === null ? -1 : WATER_TYPES.indexOf(type));
   for (const element of inputs.elements) {
     const type = WATER_TYPE_BY_WATERWAY[tags(element).waterway ?? ''];
     if (element.type !== 'way' || !type || tags(element).tunnel !== undefined) {
       continue;
     }
     tracePolyline(line(element), (x, y) => {
-      if (inside(x, y) && water[y * width + x] !== 'river') {
+      if (inside(x, y) && waterRank(type) > waterRank(water[y * width + x] ?? null)) {
         water[y * width + x] = type;
       }
     });
@@ -118,6 +112,7 @@ export function buildMap(inputs: MapInputs): GameMap {
   const rank = (roadClass: RoadClass | null) =>
     roadClass === null ? ROAD_CLASSES.length : ROAD_CLASSES.indexOf(roadClass);
   const bridgeCells = new Set<number>();
+  const blocking = (index: number) => water[index] === 'river' || water[index] === 'stream';
   for (const element of inputs.elements) {
     const roadClass = ROAD_CLASS_BY_HIGHWAY[tags(element).highway ?? ''];
     if (element.type !== 'way' || !roadClass) {
@@ -132,12 +127,17 @@ export function buildMap(inputs: MapInputs): GameMap {
       if (rank(roadClass) < rank(roads[index] ?? null)) {
         roads[index] = roadClass;
       }
-      if (isBridge && water[index] !== null) {
+      if (isBridge && blocking(index)) {
         bridgeCells.add(index);
       }
     });
   }
   removeIsolatedRoadCells(roads, width, height);
+  for (const index of bridgeCells) {
+    if (roads[index] === null) {
+      bridgeCells.delete(index);
+    }
+  }
 
   // Forêts : polygones fermés et multipolygones.
   const forestRings: GridPoint[][] = [];
@@ -159,11 +159,14 @@ export function buildMap(inputs: MapInputs): GameMap {
   const forest = fillRings(forestRings, width, height);
   const steep = steepCells(inputs.elevations, grid);
 
-  // Terrain, par priorité : pont > rivière > route > forêt > pente > plaine.
+  // Terrain, par priorité : pont > rivière > route > forêt > pente > plaine,
+  // sauf qu'une route sans pont franchit un ruisseau (Q36).
   const terrainAt = (index: number): TerrainType => {
-    // Un pont sur un ruisseau reste une route (DÉFAUT Q36).
-    if (water[index] === 'river') {
-      return bridgeCells.has(index) ? 'bridge' : 'river';
+    if (bridgeCells.has(index)) {
+      return 'bridge';
+    }
+    if (water[index] === 'river' || (water[index] === 'stream' && roads[index] === null)) {
+      return 'river';
     }
     if (roads[index] !== null) {
       return 'road';
@@ -191,7 +194,13 @@ export function buildMap(inputs: MapInputs): GameMap {
     roads: rows((index) => codeOrEmpty(roads[index] ?? null, ROAD_CODES)),
     water: rows((index) => codeOrEmpty(water[index] ?? null, WATER_CODES)),
     altitude: inputs.elevations.map((z) => Math.round(z)),
-    places: extractPlaces(inputs.elements, center.osmId, toGrid, inside),
+    places: classifyPlaces(
+      inputs.elements,
+      inputs.buildings.map((point) => projection.toMeters(point)),
+      center.osmId,
+      grid,
+      (point) => projection.toMeters(point),
+    ).map(({ name, type, cell, osmId }) => ({ name, type, cell, osmId })),
     bridges: [...bridgeCells]
       .sort((a, b) => a - b)
       .map((index): CellCoord => ({ x: index % width, y: Math.floor(index / width) })),
@@ -265,35 +274,6 @@ export function steepCells(elevations: readonly number[], grid: Grid): Uint8Arra
     }
   }
   return steep;
-}
-
-function extractPlaces(
-  elements: readonly OsmElement[],
-  vaourId: number,
-  toGrid: (point: { lat: number; lon: number }) => GridPoint,
-  inside: (x: number, y: number) => boolean,
-): MapPlace[] {
-  const places: MapPlace[] = [];
-  for (const element of elements) {
-    const name = element.tags?.name?.trim() ?? '';
-    const type =
-      element.id === vaourId ? 'vaour' : PLACE_TYPE_BY_OSM_PLACE[element.tags?.place ?? ''];
-    if (element.type !== 'node' || !type || name === '' || element.lat === undefined) {
-      continue;
-    }
-    const point = toGrid({ lat: element.lat, lon: element.lon ?? 0 });
-    const cell = { x: Math.floor(point.gx), y: Math.floor(point.gy) };
-    if (inside(cell.x, cell.y)) {
-      places.push({ name, type, cell, osmId: element.id });
-    }
-  }
-  const order = (type: MapPlaceType) => PLACE_ORDER.indexOf(type);
-  return places.sort(
-    (a, b) =>
-      order(a.type) - order(b.type) ||
-      (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
-      a.osmId - b.osmId,
-  );
 }
 
 function sources(inputs: MapInputs): MapSource[] {

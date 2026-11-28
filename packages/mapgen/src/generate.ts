@@ -3,15 +3,17 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { validateGameMap, type GameMap } from '@rip/shared';
 import { buildMap } from './buildMap.ts';
+import { buildingCenters } from './places.ts';
 import { readRawData, type RawData } from './raw.ts';
 import { serializeMap } from './serialize.ts';
-import { computeMapStats, formatMapStats, osmRoadMetersByClass } from './stats.ts';
+import { computeMapStats, formatMapStats, formatPlaceList, osmRoadMetersByClass } from './stats.ts';
 
 export function mapFromRawData(raw: RawData): GameMap {
   return buildMap({
     grid: raw.metadata.grid,
     center: raw.metadata.center,
     elements: raw.osm.elements,
+    buildings: buildingCenters(raw.buildings.elements),
     elevations: raw.elevation.responses.flatMap((response) => response.elevations),
     osmDataDate: raw.osm.osm3s.timestamp_osm_base,
     elevationDataDate: raw.metadata.retrievedAt.slice(0, 10),
@@ -39,4 +41,5 @@ export async function generateMapFile(rawDir: string, mapFile: string): Promise<
   console.log(
     formatMapStats(computeMapStats(map), osmRoadMetersByClass(raw), Buffer.byteLength(text)),
   );
+  console.log(formatPlaceList(raw));
 }

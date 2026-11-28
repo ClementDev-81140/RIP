@@ -39,6 +39,8 @@ const elements: OsmElement[] = [
   node(3, 17.5, 2.5, { place: 'farm', name: 'Mas' }),
   node(4, 12.5, 4.5, { place: 'locality', name: 'Champ' }),
   node(5, 12.5, 6.5, { place: 'isolated_dwelling' }),
+  node(6, 11.5, 12.5, { place: 'neighbourhood', name: 'Quartier' }),
+  node(7, 0.5, 8.5, { place: 'isolated_dwelling', name: 'Hors bâti' }),
   way(
     10,
     [
@@ -62,6 +64,14 @@ const elements: OsmElement[] = [
       [21, 17.5],
     ],
     { waterway: 'stream', tunnel: 'culvert' },
+  ),
+  way(
+    13,
+    [
+      [-1, 12.5],
+      [1.9, 12.5],
+    ],
+    { waterway: 'ditch' },
   ),
   way(
     20,
@@ -144,6 +154,21 @@ const elements: OsmElement[] = [
   way(31, square(16, 20), { natural: 'wood' }),
 ];
 
+/** Bâtiments (en cellules) : un groupe qui relie Vaour au Quartier, 3 au Mas, 2 au Champ. */
+const buildings = (
+  [
+    [10, 10],
+    [10.5, 11],
+    [11, 11.5],
+    [11.5, 12],
+    [17, 2],
+    [18, 3],
+    [17.5, 3.5],
+    [12, 4],
+    [13, 5],
+  ] as const
+).map(([gx, gy]) => p(gx, gy));
+
 const elevations = Array.from({ length: 400 }, (_, i) => {
   const x = i % 20;
   const y = Math.floor(i / 20);
@@ -154,6 +179,7 @@ const inputs: MapInputs = {
   grid,
   center,
   elements,
+  buildings,
   elevations,
   osmDataDate: '2026-01-01T00:00:00Z',
   elevationDataDate: '2026-01-01',
@@ -180,11 +206,14 @@ describe('buildMap', () => {
     ]);
   });
 
-  it('dessine les ruisseaux sans les rendre infranchissables, hors buses', () => {
+  it('rend les ruisseaux infranchissables sauf sur un pont ou une route, hors buses et fossés', () => {
     expect(at(map.water, 3, 15)).toBe('s');
+    expect(terrain(3, 15)).toBe('river');
     expect(terrain(5, 15)).toBe('road');
-    expect(terrain(8, 15)).toBe('road');
+    expect(terrain(8, 15)).toBe('bridge');
     expect(at(map.water, 11, 17)).toBe('.');
+    expect(at(map.water, 1, 12)).toBe('d');
+    expect(terrain(1, 12)).toBe('plain');
   });
 
   it('classe les routes et ignore les tracés non routiers', () => {
@@ -211,11 +240,14 @@ describe('buildMap', () => {
     expect(terrain(13, 5)).toBe('plain');
   });
 
-  it('reprend Vaour, hameaux et lieux-dits nommés, du plus important au plus petit', () => {
+  it('reprend les lieux nommés et promeut en hameau les lieux-dits entourés de 3 bâtiments', () => {
     expect(map.places.map((place) => [place.name, place.type])).toEqual([
       ['Vaour', 'vaour'],
       ['Le Bourg', 'hamlet'],
-      ['Mas', 'locality'],
+      ['Mas', 'hamlet'],
+      ['Champ', 'locality'],
+      ['Hors bâti', 'locality'],
+      ['Quartier', 'locality'],
     ]);
     expect(map.places[0]?.cell).toEqual({ x: 10, y: 10 });
   });

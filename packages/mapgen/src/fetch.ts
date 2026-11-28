@@ -1,7 +1,7 @@
 /**
  * Téléchargement des données brutes (seule étape qui utilise le réseau).
  * Écrit dans `data/raw/` : la réponse Overpass qui localise Vaour, les données
- * OpenStreetMap de l'emprise, les altitudes IGN des centres de cellules et un
+ * OpenStreetMap de l'emprise, ses bâtiments, les altitudes IGN des centres de cellules et un
  * fichier de métadonnées (dates, requêtes, sources).
  */
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -48,6 +48,20 @@ export function featuresQuery(bbox: ReturnType<typeof gridBbox>): string {
     '  node["place"];',
     ');',
     'out geom;',
+  ].join('\n');
+}
+
+/** Bâtiments de l'emprise, réduits à leur centre (pour repérer les hameaux). */
+export function buildingsQuery(bbox: ReturnType<typeof gridBbox>): string {
+  const b = [bbox.south, bbox.west, bbox.north, bbox.east].map((v) => v.toFixed(6)).join(',');
+  return [
+    `[out:json][timeout:180][bbox:${b}];`,
+    '(',
+    '  node["building"];',
+    '  way["building"];',
+    '  relation["building"];',
+    ');',
+    'out center;',
   ].join('\n');
 }
 
@@ -135,6 +149,10 @@ export async function fetchRawData(rawDir: string): Promise<void> {
   console.log('Téléchargement des données OpenStreetMap…');
   const osm = await overpass(query);
 
+  console.log('Téléchargement des bâtiments OpenStreetMap…');
+  const bQuery = buildingsQuery(osmBbox);
+  const buildings = await overpass(bQuery);
+
   console.log('Téléchargement des altitudes IGN…');
   const centers: LatLon[] = [];
   for (let y = 0; y < grid.height; y++) {
@@ -151,7 +169,12 @@ export async function fetchRawData(rawDir: string): Promise<void> {
     retrievedAt: new Date().toISOString(),
     grid,
     center: { lat: vaour.lat, lon: vaour.lon, osmId: vaour.id },
-    overpass: { endpoints: OVERPASS_ENDPOINTS, placeQuery: PLACE_QUERY, featuresQuery: query },
+    overpass: {
+      endpoints: OVERPASS_ENDPOINTS,
+      placeQuery: PLACE_QUERY,
+      featuresQuery: query,
+      buildingsQuery: bQuery,
+    },
     elevation: {
       endpoint: ELEVATION_ENDPOINT,
       resource: ELEVATION_RESOURCE,
@@ -164,6 +187,7 @@ export async function fetchRawData(rawDir: string): Promise<void> {
     writeFile(join(rawDir, file), `${JSON.stringify(data)}\n`);
   await write(RAW_FILES.place, placeResponse);
   await write(RAW_FILES.osm, osm);
+  await write(RAW_FILES.buildings, buildings);
   await write(RAW_FILES.elevation, { responses });
   await writeFile(join(rawDir, RAW_FILES.metadata), `${JSON.stringify(metadata, null, 2)}\n`);
   console.log(`Données brutes écrites dans ${rawDir}.`);

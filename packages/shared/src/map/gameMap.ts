@@ -18,8 +18,13 @@ export type MapPlaceType = (typeof MAP_PLACE_TYPES)[number];
 export const ROAD_CLASSES = ['main', 'secondary', 'path'] as const;
 export type RoadClass = (typeof ROAD_CLASSES)[number];
 
-/** Cours d'eau : ruisseau (franchissable) ou rivière (infranchissable sans pont). */
-export const WATER_TYPES = ['stream', 'river'] as const;
+/**
+ * Cours d'eau (Q4 et Q36, tranchées) :
+ * - `river` : rivière ou canal, infranchissable sauf sur un pont ;
+ * - `stream` : ruisseau, infranchissable sauf sur un pont ou une route ;
+ * - `ditch` : fossé ou drain, dessiné mais franchissable.
+ */
+export const WATER_TYPES = ['ditch', 'stream', 'river'] as const;
 export type WaterType = (typeof WATER_TYPES)[number];
 
 /** Caractère d'une cellule vide dans les couches `roads` et `water`. */
@@ -41,6 +46,7 @@ export const ROAD_CODES = {
 } as const satisfies Record<RoadClass, string>;
 
 export const WATER_CODES = {
+  ditch: 'd',
   stream: 's',
   river: 'R',
 } as const satisfies Record<WaterType, string>;
@@ -89,7 +95,7 @@ export interface GameMap {
   /** `width × height` altitudes entières en mètres, ligne par ligne. */
   readonly altitude: readonly number[];
   readonly places: readonly MapPlace[];
-  /** Cellules de pont, chacune sur un cours d'eau. */
+  /** Cellules de terrain « pont », chacune sur une rivière ou un ruisseau. */
   readonly bridges: readonly CellCoord[];
   readonly meta: MapMeta;
 }

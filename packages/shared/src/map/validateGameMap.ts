@@ -136,8 +136,8 @@ function checkCells(map: GameMap): string[] {
   const bridgeKeys = new Set(map.bridges.map((cell) => `${String(cell.x)},${String(cell.y)}`));
 
   for (const bridge of map.bridges) {
-    if (isInsideMap(map, bridge) && at(map.water, bridge) === EMPTY_CELL_CODE) {
-      errors.push(`Pont ${describe(bridge)} sans cours d'eau.`);
+    if (isInsideMap(map, bridge) && at(map.terrain, bridge) !== TERRAIN_CODES.bridge) {
+      errors.push(`Pont ${describe(bridge)} sur une cellule qui n'est pas du terrain pont.`);
     }
   }
 
@@ -147,17 +147,18 @@ function checkCells(map: GameMap): string[] {
       const terrain = at(map.terrain, cell);
       const water = at(map.water, cell);
       const road = at(map.roads, cell);
+      const blocking = water === WATER_CODES.river || water === WATER_CODES.stream;
 
       if (terrain === TERRAIN_CODES.bridge) {
         if (!bridgeKeys.has(`${String(x)},${String(y)}`)) {
           errors.push(`Cellule de pont ${describe(cell)} absente de la liste des ponts.`);
         }
-        if (water !== WATER_CODES.river) {
-          errors.push(`Cellule de pont ${describe(cell)} hors d'une rivière.`);
+        if (!blocking) {
+          errors.push(`Pont ${describe(cell)} sans rivière ni ruisseau à franchir.`);
         }
       }
-      if (terrain === TERRAIN_CODES.river && water !== WATER_CODES.river) {
-        errors.push(`Cellule de rivière ${describe(cell)} sans cours d'eau de type rivière.`);
+      if (terrain === TERRAIN_CODES.river && !blocking) {
+        errors.push(`Cellule de rivière ${describe(cell)} sans rivière ni ruisseau.`);
       }
       if (
         water === WATER_CODES.river &&
@@ -165,6 +166,14 @@ function checkCells(map: GameMap): string[] {
         terrain !== TERRAIN_CODES.bridge
       ) {
         errors.push(`Rivière ${describe(cell)} recouverte par un autre terrain.`);
+      }
+      if (
+        water === WATER_CODES.stream &&
+        terrain !== TERRAIN_CODES.river &&
+        terrain !== TERRAIN_CODES.bridge &&
+        terrain !== TERRAIN_CODES.road
+      ) {
+        errors.push(`Ruisseau ${describe(cell)} franchissable hors d'un pont ou d'une route.`);
       }
       if (terrain === TERRAIN_CODES.road && road === EMPTY_CELL_CODE) {
         errors.push(`Cellule de route ${describe(cell)} sans classe de route.`);

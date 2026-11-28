@@ -3,9 +3,11 @@ import { getAltitude, getTerrain, type GameMap } from './gameMap.ts';
 import { validateGameMap } from './validateGameMap.ts';
 
 /**
- * Petite carte de test 11 × 11 : une rivière nord-sud en colonne 7 franchie par
- * une route est-ouest en ligne 5 (pont en (7, 5)), un ruisseau, une forêt et Vaour
- * au centre.
+ * Petite carte de test 11 × 11 :
+ * - une rivière nord-sud en colonne 7, franchie par la route principale de la ligne 5 (pont en (7, 5)) ;
+ * - un ruisseau en colonne 2, traversé à gué par la route de la ligne 5 et par un pont de chemin en (2, 8) ;
+ * - un fossé franchissable en colonne 9 ;
+ * - une forêt au nord-ouest et Vaour au centre.
  */
 function fixture(): GameMap {
   const width = 11;
@@ -24,11 +26,19 @@ function fixture(): GameMap {
         r += y === 5 ? 'M' : '.';
       } else if (y === 5) {
         t += '=';
-        w += x === 2 ? 's' : '.';
+        w += x === 2 ? 's' : x === 9 ? 'd' : '.';
         r += 'M';
+      } else if (y === 8 && x >= 1 && x <= 3) {
+        t += x === 2 ? 'b' : '=';
+        w += x === 2 ? 's' : '.';
+        r += 'p';
+      } else if (x === 2) {
+        t += '~';
+        w += 's';
+        r += '.';
       } else {
         t += x < 3 && y < 3 ? 'f' : '.';
-        w += x === 2 ? 's' : '.';
+        w += x === 9 ? 'd' : '.';
         r += '.';
       }
     }
@@ -51,7 +61,7 @@ function fixture(): GameMap {
     ],
     bridges: [
       { x: 7, y: 5 },
-      { x: 2, y: 5 },
+      { x: 2, y: 8 },
     ],
     meta: {
       name: 'Test',
@@ -123,23 +133,38 @@ describe('validateGameMap', () => {
     expect(validateGameMap(offCenter)).toEqual(['Vaour est à 7.1 cellules du centre de la carte.']);
   });
 
-  it('exige que chaque pont soit sur un cours d’eau et dans l’emprise', () => {
+  it('exige que chaque pont soit du terrain pont sur une rivière ou un ruisseau', () => {
     const map = fixture();
     expect(validateGameMap({ ...map, bridges: [...map.bridges, { x: 4, y: 5 }] })).toEqual([
-      "Pont (4, 5) sans cours d'eau.",
+      "Pont (4, 5) sur une cellule qui n'est pas du terrain pont.",
     ]);
     expect(validateGameMap({ ...map, bridges: [...map.bridges, { x: -1, y: 5 }] })).not.toEqual([]);
-    expect(validateGameMap({ ...map, bridges: [{ x: 2, y: 5 }] })).toEqual([
+    expect(validateGameMap({ ...map, bridges: [{ x: 2, y: 8 }] })).toEqual([
       'Cellule de pont (7, 5) absente de la liste des ponts.',
+    ]);
+    const overDitch = withCell(map, 'terrain', 9, 3, 'b');
+    expect(validateGameMap({ ...overDitch, bridges: [...map.bridges, { x: 9, y: 3 }] })).toEqual([
+      'Pont (9, 3) sans rivière ni ruisseau à franchir.',
     ]);
   });
 
-  it('rejette une rivière recouverte ou une cellule de rivière sans eau', () => {
+  it('rend rivières et ruisseaux infranchissables, mais pas les fossés', () => {
     expect(validateGameMap(withCell(fixture(), 'terrain', 7, 0, '.'))).toEqual([
       'Rivière (7, 0) recouverte par un autre terrain.',
     ]);
+    expect(validateGameMap(withCell(fixture(), 'terrain', 2, 3, '.'))).toEqual([
+      "Ruisseau (2, 3) franchissable hors d'un pont ou d'une route.",
+    ]);
+    // Une route sans pont passe un ruisseau (gué en (2, 5)), jamais une rivière.
+    expect(getTerrain(fixture(), { x: 2, y: 5 })).toBe('road');
+    expect(validateGameMap(withCell(fixture(), 'terrain', 7, 5, '='))).toContain(
+      'Rivière (7, 5) recouverte par un autre terrain.',
+    );
     expect(validateGameMap(withCell(fixture(), 'terrain', 0, 9, '~'))).toEqual([
-      "Cellule de rivière (0, 9) sans cours d'eau de type rivière.",
+      'Cellule de rivière (0, 9) sans rivière ni ruisseau.',
+    ]);
+    expect(validateGameMap(withCell(fixture(), 'terrain', 9, 3, '~'))).toEqual([
+      'Cellule de rivière (9, 3) sans rivière ni ruisseau.',
     ]);
   });
 
@@ -147,8 +172,8 @@ describe('validateGameMap', () => {
     expect(validateGameMap(withCell(fixture(), 'roads', 4, 5, '.'))).toEqual([
       'Cellule de route (4, 5) sans classe de route.',
     ]);
-    const isolated = withCell(withCell(fixture(), 'terrain', 1, 8, '='), 'roads', 1, 8, 'S');
-    expect(validateGameMap(isolated)).toEqual(['Cellule de route isolée (1, 8).']);
+    const isolated = withCell(withCell(fixture(), 'terrain', 5, 9, '='), 'roads', 5, 9, 'S');
+    expect(validateGameMap(isolated)).toEqual(['Cellule de route isolée (5, 9).']);
     expect(validateGameMap(withCell(fixture(), 'roads', 0, 4, 'S'))).toEqual([
       'Route (0, 4) posée sur un terrain incompatible.',
     ]);
@@ -168,6 +193,9 @@ describe('accesseurs', () => {
     expect(getTerrain(map, { x: 7, y: 0 })).toBe('river');
     expect(getTerrain(map, { x: 0, y: 0 })).toBe('forest');
     expect(getTerrain(map, { x: 4, y: 5 })).toBe('road');
+    expect(getTerrain(map, { x: 2, y: 3 })).toBe('river');
+    expect(getTerrain(map, { x: 2, y: 8 })).toBe('bridge');
+    expect(getTerrain(map, { x: 9, y: 3 })).toBe('plain');
     expect(getTerrain(map, { x: 10, y: 10 })).toBe('plain');
     expect(getAltitude(map, { x: 3, y: 2 })).toBe(303);
   });

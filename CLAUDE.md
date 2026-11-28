@@ -10,12 +10,12 @@ docs/QUESTIONS.md      points flous du GDD et valeurs par défaut retenues
 docs/ROADMAP.md        jalons, dépendances, état et mode de revue
 docs/AUTONOMIE.md      règles d'autonomie de l'agent
 docs/prompts/          un prompt par jalon (Mx.md)
-docs/refs/             brief initial, captures War March One, pistes de logo (branding/)
-packages/shared        types, gameConfig.ts, utilitaires (rng), puis la simulation
+docs/refs/             brief initial, captures War March One, pistes de logo (branding/), map-preview.png
+packages/shared        types, gameConfig.ts, format GameMap et validateGameMap (src/map/), utilitaires (rng), puis la simulation
 packages/server        serveur Fastify (GET /health)
-packages/client        Vite + React + TailwindCSS
-packages/mapgen        générateur de cartes (affiche son usage pour l'instant)
-.github/workflows/     CI : lint, typecheck, test et build sur chaque pull request
+packages/client        Vite + React + TailwindCSS ; map.html : page de débogage de la carte (Canvas 2D)
+packages/mapgen        générateur de cartes : data/raw/ (données brutes commitées), maps/vaour.json (carte générée), README.md (règles)
+.github/workflows/     CI : lint, typecheck, test et build sur chaque pull request et chaque poussée sur main
 .github/pull_request_template.md   modèle de résumé de PR
 ```
 
@@ -30,10 +30,14 @@ pnpm format       # Prettier --write
 pnpm typecheck    # tsc --noEmit dans chaque paquet
 pnpm test         # Vitest (packages/*/src/**/*.test.ts)
 pnpm build        # build de chaque paquet
-pnpm --filter @rip/client dev
+pnpm --filter @rip/client dev      # puis /map.html pour l'aperçu de la carte
 pnpm --filter @rip/server start    # après build
-pnpm --filter @rip/mapgen start    # après build
+pnpm --filter mapgen fetch-data    # télécharge OSM et le relief IGN dans packages/mapgen/data/raw/ (réseau)
+pnpm --filter mapgen generate      # régénère packages/mapgen/maps/vaour.json, sans réseau, à l'identique
+pnpm --filter @rip/client preview:png   # redessine docs/refs/map-preview.png
 ```
+
+Les scripts Node (`mapgen`, `preview:png`) tournent directement sur les sources TypeScript : imports relatifs en `.ts`, condition d'export `source` pour `@rip/shared`.
 
 ## Règles
 
@@ -44,3 +48,4 @@ pnpm --filter @rip/mapgen start    # après build
 5. Une règle floue donne une entrée dans `docs/QUESTIONS.md` (avec une valeur par défaut marquée « DÉFAUT Qn » dans la configuration), jamais une invention.
 6. Code et identifiants en anglais, textes d'interface et documentation en français.
 7. Une branche et une pull request par jalon. Ne jamais pousser sur `main`.
+8. Ne jamais inventer de données cartographiques : la carte vient uniquement de `packages/mapgen/data/raw/`. Toute carte distribuée porte les attributions OpenStreetMap (ODbL) et IGN (Licence Ouverte Etalab 2.0), présentes dans `meta.sources`.

@@ -108,6 +108,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché.
 
 - **GDD** : le § Vision et identité dit que le front d'expansion ne franchit pas une rivière sans pont, « alors qu'un bataillon le peut ». Or le pont « rend une rivière franchissable », et la retraite est « impossible face à une rivière sans pont ».
 - **Défaut** : non. « Le peut » ne vaut que pour le village ennemi (`movementClassByTerrain.river: null`).
+- **Décision du propriétaire** (prompt M1) : conforme au défaut. Aucune unité ne franchit une rivière sans pont, ni les poussées d'expansion, ni les bataillons. Le GDD reste à mettre à jour par son auteur.
 
 ### Q5. L'artillerie hors route
 
@@ -118,6 +119,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché.
 
 - **GDD** : les vitesses ne sont données que pour la route, la plaine et la forêt. Le coût d'expansion d'un pont n'est pas donné.
 - **Défaut** : une pente se traverse comme une forêt (même coût d'expansion, 2, dans le GDD), un pont comme une route (vitesse et coût 0,5).
+- **Décision du propriétaire** (prompt M1) : conforme au défaut. Le GDD reste à mettre à jour par son auteur.
 
 ### Q8. Recruter sans camp de troupes
 
@@ -194,6 +196,33 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché.
 
 - **GDD** : « QG +10 » troupes par tour, mais le bonus permanent du QG trophée (production et recrutement) n'est pas chiffré (§ Questions ouvertes du GDD).
 - **Défaut** : aucun en dehors des +10 troupes et +5 Argent. Rien n'est dans la configuration.
+
+## Carte (M1)
+
+### Q34. Seuil de « forte pente »
+
+- **GDD** (§ Expansion par clic) : « forêt ou forte pente 2 ». Le § Terrain cite « Crête / pente » sans seuil.
+- **Question** : à partir de quelle inclinaison une cellule est-elle une pente ?
+- **Défaut** : 20 % de dénivelé, mesuré au centre de la cellule (`map.steepSlopeThreshold`). Sur Vaour, cela donne 5,5 % de cellules de pente.
+
+### Q35. Largeur des routes
+
+- **GDD** (§ Couches) : trois épaisseurs de route au rendu, aucune largeur en cellules.
+- **Question** : une route principale occupe-t-elle plus d'une cellule ?
+- **Défaut** : toutes les routes font une cellule de large (25 m). La classe reste dans la carte pour le rendu et les règles futures.
+
+### Q36. Ponts sur les ruisseaux
+
+- **GDD** : le pont est un goulet (§ Structures légères, § Terrain). Le prompt M1 rend les ruisseaux franchissables.
+- **Question** : un pont qui enjambe un ruisseau est-il un terrain « pont » ?
+- **Défaut** : non. Il figure dans la liste des ponts de la carte, mais sa cellule reste une route. Seul un pont sur une rivière ou un canal devient du terrain « pont ».
+- **Constat** : l'emprise de Vaour ne contient aucune rivière ni aucun canal dans OpenStreetMap, seulement 6 ruisseaux. La carte n'a donc aucune cellule infranchissable ni aucun terrain « pont ». À trancher : faut-il reclasser certains ruisseaux en rivières, ou garder une carte sans rivière ?
+
+### Q37. Lieux repris d'OpenStreetMap
+
+- **GDD** (§ Argent) : « Ferme ou lieu-dit réel : +1 ».
+- **Question** : quels objets OpenStreetMap comptent comme fermes ou lieux-dits ?
+- **Défaut** : les nœuds nommés `place=farm` et `place=isolated_dwelling`. Les `place=locality` (noms de terrain sans habitation) et `neighbourhood` sont écartés, comme les lieux sans nom. Sur Vaour, l'emprise compte 1 hameau (Pauchou), 10 lieux-dits et aucun autre village ni bourg.
 
 ## Écarts entre le brief initial et le GDD
 

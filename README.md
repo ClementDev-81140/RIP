@@ -44,7 +44,7 @@ La carte de Vaour (140 × 140 cellules de 25 m) est produite par `packages/mapge
 
 Sources et licences :
 
-- routes, forêts, cours d'eau, ponts et lieux : © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright), sous licence [ODbL](https://opendatacommons.org/licenses/odbl/). `vaour.json` est une base de données dérivée, elle aussi sous ODbL ;
+- routes, forêts, cours d'eau, ponts, lieux et bâtiments : © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright), sous licence [ODbL](https://opendatacommons.org/licenses/odbl/). `vaour.json` est une base de données dérivée, elle aussi sous ODbL ;
 - relief : IGN RGE ALTI®, via le service d'altimétrie de la Géoplateforme, sous [Licence Ouverte Etalab 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
 
 Toute carte distribuée doit porter ces mentions.

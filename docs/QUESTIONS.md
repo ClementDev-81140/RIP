@@ -1,8 +1,8 @@
 # Questions ouvertes sur le GDD
 
-Chaque entrée relève un point flou ou contradictoire de `docs/GDD.md`, avec la valeur par défaut retenue en attendant une décision. Dans `packages/shared/src/gameConfig.ts`, les valeurs concernées portent la mention « DÉFAUT Qn ». Une question tranchée sort de ce fichier, et le GDD est mis à jour.
+Chaque entrée relève un point flou ou contradictoire de `docs/GDD.md`, avec la valeur par défaut retenue en attendant une décision. Dans `packages/shared/src/gameConfig.ts`, les valeurs concernées portent la mention « DÉFAUT Qn ».
 
-Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché.
+Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marquée **tranchée** reste ici pour l'historique : la décision est notée, et elle est reportée dans le GDD quand c'est indiqué. Une entrée **acceptée pour l'instant** garde son défaut tant que le propriétaire n'y revient pas.
 
 ## Départ et économie
 
@@ -72,6 +72,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché.
 
 ### Q2. Effectif maximal avec un camp de niveau 2
 
+- **Statut** : **tranchée**, reportée dans le GDD (commit dea368e sur `main`). Niveau 2 du camp de troupes : bataillons de 150 hommes au maximum.
 - **GDD** : le § Bâtiments lourds donne au camp de troupes de niveau 2 « +20 % d'effectif max » (100 → 120). Le § Bataillons, la fusion et les hypothèses parlent de 150 hommes.
 - **Défaut** : 150 hommes, valeur citée trois fois (`battalions.maxStrengthWithTroopCampLevel2`). Les +20 % ne sont pas repris.
 
@@ -106,20 +107,21 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché.
 
 ### Q4. Les bataillons franchissent-ils une rivière sans pont ?
 
+- **Statut** : **tranchée**, reportée dans le GDD (commit dea368e sur `main`). Aucune unité ne franchit une rivière sans pont, ni les bataillons ni les poussées d'expansion.
 - **GDD** : le § Vision et identité dit que le front d'expansion ne franchit pas une rivière sans pont, « alors qu'un bataillon le peut ». Or le pont « rend une rivière franchissable », et la retraite est « impossible face à une rivière sans pont ».
 - **Défaut** : non. « Le peut » ne vaut que pour le village ennemi (`movementClassByTerrain.river: null`).
-- **Décision du propriétaire** (prompt M1) : conforme au défaut. Aucune unité ne franchit une rivière sans pont, ni les poussées d'expansion, ni les bataillons. Le GDD reste à mettre à jour par son auteur.
 
 ### Q5. L'artillerie hors route
 
+- **Statut** : **tranchée**, reportée dans le GDD (commit dea368e sur `main`). L'artillerie se déplace sur route et en plaine (3 cellules par tour), jamais en forêt ni sur pente.
 - **GDD** : le tableau des types donne à l'artillerie 3 cellules par tour en plaine, mais le § Artillerie dit « Elle ne se déplace que sur route ».
 - **Défaut** : la vitesse en plaine du tableau est conservée. L'artillerie est interdite en forêt et sur les pentes.
 
 ### Q6. Pentes et ponts : vitesse et coût d'expansion
 
+- **Statut** : **tranchée**, reportée dans le GDD (commit dea368e sur `main`). Conforme au défaut : une pente compte comme une forêt, un pont comme une route.
 - **GDD** : les vitesses ne sont données que pour la route, la plaine et la forêt. Le coût d'expansion d'un pont n'est pas donné.
 - **Défaut** : une pente se traverse comme une forêt (même coût d'expansion, 2, dans le GDD), un pont comme une route (vitesse et coût 0,5).
-- **Décision du propriétaire** (prompt M1) : conforme au défaut. Le GDD reste à mettre à jour par son auteur.
 
 ### Q8. Recruter sans camp de troupes
 
@@ -142,6 +144,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché.
 
 ### Q9. « ×3 contre les structures » du génie et de l'artillerie
 
+- **Statut** : **tranchée**, reportée dans le GDD (commit dea368e sur `main`). Les « ×3 » sont retirés du tableau : seuls les dégâts par homme du § Sièges comptent.
 - **GDD** : le tableau des caractéristiques donne « Démolition ×3 » au génie et « 2,0 (×3 contre structures) » à l'artillerie. Le § Sièges donne des dégâts par homme et par tour (génie 1,0, artillerie 2,5), cohérents avec « 2 tours pour démolir un pont avec 100 génie ».
 - **Défaut** : seul le tableau des dégâts par homme fait foi. Les ×3 ne sont pas repris, pour éviter un double comptage.
 
@@ -201,28 +204,40 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché.
 
 ### Q34. Seuil de « forte pente »
 
+- **Statut** : **acceptée pour l'instant** par le propriétaire (M1).
 - **GDD** (§ Expansion par clic) : « forêt ou forte pente 2 ». Le § Terrain cite « Crête / pente » sans seuil.
 - **Question** : à partir de quelle inclinaison une cellule est-elle une pente ?
 - **Défaut** : 20 % de dénivelé, mesuré au centre de la cellule (`map.steepSlopeThreshold`). Sur Vaour, cela donne 5,5 % de cellules de pente.
 
 ### Q35. Largeur des routes
 
+- **Statut** : **acceptée pour l'instant** par le propriétaire (M1).
 - **GDD** (§ Couches) : trois épaisseurs de route au rendu, aucune largeur en cellules.
 - **Question** : une route principale occupe-t-elle plus d'une cellule ?
 - **Défaut** : toutes les routes font une cellule de large (25 m). La classe reste dans la carte pour le rendu et les règles futures.
 
-### Q36. Ponts sur les ruisseaux
+### Q36. Ruisseaux et ponts sur les ruisseaux
 
-- **GDD** : le pont est un goulet (§ Structures légères, § Terrain). Le prompt M1 rend les ruisseaux franchissables.
-- **Question** : un pont qui enjambe un ruisseau est-il un terrain « pont » ?
-- **Défaut** : non. Il figure dans la liste des ponts de la carte, mais sa cellule reste une route. Seul un pont sur une rivière ou un canal devient du terrain « pont ».
-- **Constat** : l'emprise de Vaour ne contient aucune rivière ni aucun canal dans OpenStreetMap, seulement 6 ruisseaux. La carte n'a donc aucune cellule infranchissable ni aucun terrain « pont ». À trancher : faut-il reclasser certains ruisseaux en rivières, ou garder une carte sans rivière ?
+- **Statut** : **tranchée** par le propriétaire (M1).
+- **GDD** : le pont est un goulet (§ Structures légères, § Terrain). Le prompt M1 ne rendait infranchissables que les rivières et les canaux, or l'emprise de Vaour ne contient aucune rivière ni aucun canal dans OpenStreetMap, seulement 6 ruisseaux.
+- **Décision** : les ruisseaux (`waterway=stream`, et son ancien synonyme `brook`) sont des rivières du jeu, infranchissables sauf sur un pont ou sur une route. Une route sans pont qui croise un ruisseau reste une cellule de route (gué ou buse). Les ponts OpenStreetMap sur ces ruisseaux deviennent du terrain « pont ». Les fossés et drains (`ditch`, `drain`) restent franchissables. Les rivières et canaux restent infranchissables sauf sur un pont, même sous une route.
 
 ### Q37. Lieux repris d'OpenStreetMap
 
+- **Statut** : **tranchée** par le propriétaire (M1).
 - **GDD** (§ Argent) : « Ferme ou lieu-dit réel : +1 ».
-- **Question** : quels objets OpenStreetMap comptent comme fermes ou lieux-dits ?
-- **Défaut** : les nœuds nommés `place=farm` et `place=isolated_dwelling`. Les `place=locality` (noms de terrain sans habitation) et `neighbourhood` sont écartés, comme les lieux sans nom. Sur Vaour, l'emprise compte 1 hameau (Pauchou), 10 lieux-dits et aucun autre village ni bourg.
+- **Décision** : les nœuds nommés `place=farm`, `place=isolated_dwelling` et `place=locality`, ainsi que le quartier Cité du Lac (`place=neighbourhood`), sont des lieux-dits à +1 Argent. Un lieu-dit entouré d'un groupe d'au moins 3 bâtiments proches devient un hameau (`map.hamletMinBuildings`). Les lieux sans nom ne sont pas repris.
+- **Précisions retenues par l'agent** :
+  - un groupe de bâtiments sans lieu nommé ne crée pas de hameau, parce qu'il faudrait lui inventer un nom ;
+  - un lieu-dit dont le groupe de bâtiments touche celui de Vaour fait partie du village et reste un lieu-dit ;
+  - sur Vaour, cela donne 8 hameaux (dont Cité du Lac, 59 bâtiments, séparé du bourg de Vaour) et 7 lieux-dits. La liste est dans `packages/mapgen/README.md`.
+
+### Q38. Bâtiments « proches »
+
+- **Statut** : ouverte
+- **Décision Q37** : « groupes d'au moins 3 bâtiments proches », sans distance.
+- **Question** : à quelle distance deux bâtiments sont-ils proches ?
+- **Défaut** : 50 m (`map.hamletBuildingLinkMeters`). Le groupe d'un lieu part de son nœud OpenStreetMap et s'étend de bâtiment en bâtiment, par sauts de 50 m au plus, entre les centres des bâtiments. Sur Vaour, le résultat est le même de 30 à 50 m. À 75 m, Al Brétou rejoint le groupe de Vaour, et Galanti et Causse de Magné deviennent des hameaux.
 
 ## Écarts entre le brief initial et le GDD
 

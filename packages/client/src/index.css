@@ -1,0 +1,6 @@
+@import 'tailwindcss';
+
+@theme {
+  /* GDD « Couches, de bas en haut » : fond anthracite. */
+  --color-anthracite: #232120;
+}

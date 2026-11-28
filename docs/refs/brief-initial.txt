@@ -1,0 +1,52 @@
+Partie 1 : Compte rendu de conception (GDD & Architecture)
+1. Identité et Vision du Jeu
+Concept : Jeu de stratégie multijoueur en ligne sur navigateur (2 à 8 joueurs), hybride entre la conquête territoriale organique par grille/pixels (OpenFront.io) et la manœuvre tactique de bataillons sur réseaux réels (War March One).
+
+Identité visuelle : Esthétique carte topographique/tactique épurée façon War March One (lignes de niveau, teintes sobres, tracés nets des routes, rivières, lisières de forêt, zones colorées semi-transparentes pour le contrôle territorial et icônes militaires lisibles pour les bataillons).
+
+Cartes : Basées sur des données géographiques réelles (OpenStreetMap + relief), centrées initialement sur Vaour et étendues progressivement à une sélection de communes locales (Penne, Saint-Michel-de-Vax, forêt de la Grésigne).
+
+2. Mécaniques de Gameplay
+Double couche Territoire & Bataillons :
+
+Couche Territoire (Pixels/Grille haute densité) : Le terrain est découpé en une grille fine. Les frontières s'étendent autour des villages contrôlés et le long du passage des bataillons.
+
+Couche Tactique (Bataillons) : Le joueur recrute des bataillons dans ses localités (coût en Troupes + Argent) et leur trace des ordres de marche. En avançant, un bataillon capture les cellules de territoire sur son passage et peut assiéger les lieux-dits ennemis.
+
+Économie (2 ressources principales) :
+
+Troupes (Main-d'œuvre) : Générées continuellement par les pixels contrôlés et les villages/hameaux. Permettent d'étendre les frontières et de former des bataillons.
+
+Argent (Or/Ravitaillement) : Généré par les lieux-dits, fermes, carrefours et routes commerciales. Sert à recruter/entretenir les bataillons, construire des défenses (avant-postes, ponts fortifiés, tours de guet) et financer la diplomatie.
+
+Impact du Terrain Réel (Vaour & Grésigne) :
+
+Routes et chemins : Bonus important de vitesse de déplacement pour les bataillons et bonus économique lorsqu'elles relient deux localités contrôlées.
+
+Forêts (Grésigne, bois locaux) & Relief : Bonus de défense (+30 à +50 %) et réduction de la distance de détection (brouillard de guerre / embuscades).
+
+Rivières et Ponts : Cours d'eau infranchissables ou très lents ; les ponts deviennent des goulets d'étranglement stratégiques fortifiables.
+
+Villages, hameaux et fermes : Points névralgiques générant troupes, argent et vision.
+
+Diplomatie & Conditions de Victoire :
+
+Diplomatie : Pactes de non-agression (PNA), Alliances (partage de vision et libre passage sur les routes), envoi de troupes ou d'argent, et rupture de pacte (avec un malus temporaire de désorganisation).
+
+Victoire : Capture de 75 % du territoire contrôlable OU élimination de tous les Quartiers Généraux (QG) adverses.
+
+3. Modes de Jeu (2 à 8 joueurs + Bots)
+Mode Temps Réel : Parties rapides (10 à 20 min) avec boucle de simulation serveur continue (ticks réguliers).
+
+Mode Tour par Tour Asynchrone (Tours simultanés) : Tous les joueurs planifient leurs ordres de marche, constructions et propositions diplomatiques. Le tour est résolu simultanément dès que tous les joueurs ont validé ou à l'expiration d'un timer configurable (ex. : 24 h).
+
+4. Stack Technique Recommandée (Fiable et optimale pour un Agent IA)
+Langage unique : TypeScript de bout en bout (partage des types, règles et logique de simulation entre client et serveur).
+
+Frontend (Navigateur) : React + Vite + TailwindCSS pour les menus/HUD/diplomatie, et PixiJS (rendu WebGL 2D ultra-fluide pour gérer des dizaines de milliers de pixels territoriaux et les mouvements de bataillons).
+
+Backend & Temps Réel : Node.js + Fastify + Socket.io (ou Colyseus) avec simulation déterministe autoritaire côté serveur.
+
+Base de données (Asynchrone & Comptes) : PostgreSQL + Prisma (sauvegarde de l'état des parties tour par tour, historique des coups, comptes joueurs).
+
+Pipeline Cartographique : Script Node.js interrogeant l'API Overpass (OpenStreetMap) + données d'élévation pour générer des fichiers de cartes statiques JSON/binaires pré-calculés (vaour.json, penne.json, st-michel-de-vax.json, gresigne.json).

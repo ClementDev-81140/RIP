@@ -1,0 +1,27 @@
+{
+  "retrievedAt": "2026-11-28T13:53:04.886Z",
+  "grid": {
+    "width": 140,
+    "height": 140,
+    "cellSizeMeters": 25
+  },
+  "center": {
+    "lat": 44.074,
+    "lon": 1.80248,
+    "osmId": 244883409
+  },
+  "overpass": {
+    "endpoints": [
+      "https://overpass-api.de/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    ],
+    "placeQuery": "[out:json][timeout:60];area[\"ISO3166-2\"=\"FR-81\"]->.tarn;node[\"place\"][\"name\"=\"Vaour\"](area.tarn);out;",
+    "featuresQuery": "[out:json][timeout:180][bbox:44.056014,1.777445,44.091986,1.827515];\n(\n  way[\"highway\"];\n  way[\"landuse\"=\"forest\"];\n  relation[\"landuse\"=\"forest\"];\n  way[\"natural\"=\"wood\"];\n  relation[\"natural\"=\"wood\"];\n  way[\"waterway\"];\n  node[\"place\"];\n);\nout geom;"
+  },
+  "elevation": {
+    "endpoint": "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json",
+    "resource": "ign_rge_alti_wld",
+    "sampling": "centre de chaque cellule, ligne par ligne depuis le nord-ouest",
+    "batchSize": 5000
+  }
+}

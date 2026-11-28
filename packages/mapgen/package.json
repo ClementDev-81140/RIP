@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc",
-    "start": "node dist/index.js"
+    "fetch-data": "node --conditions=source src/cli.ts fetch",
+    "generate": "node --conditions=source src/cli.ts generate"
+  },
+  "dependencies": {
+    "@rip/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.19.4"

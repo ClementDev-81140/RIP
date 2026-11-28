@@ -1,18 +1,22 @@
 # CLAUDE.md
 
-RIP : jeu de stratégie multijoueur sur navigateur (2 à 8 joueurs) sur la carte de Vaour (Tarn). La source de vérité est `docs/GDD.md` : la lire avant tout travail.
+RIP : jeu de stratégie multijoueur sur navigateur (2 à 8 joueurs) sur la carte de Vaour (Tarn). La source de vérité est `docs/GDD.md` : la lire avant tout travail. Pour savoir quoi faire ensuite et comment, lire `docs/AUTONOMIE.md` (règles de l'agent) et `docs/ROADMAP.md` (jalons et état), puis le prompt du jalon dans `docs/prompts/`.
 
 ## Structure
 
 ```
 docs/GDD.md            document de design (source de vérité)
 docs/QUESTIONS.md      points flous du GDD et valeurs par défaut retenues
+docs/ROADMAP.md        jalons, dépendances, état et mode de revue
+docs/AUTONOMIE.md      règles d'autonomie de l'agent
+docs/prompts/          un prompt par jalon (Mx.md)
 docs/refs/             brief initial, captures War March One, pistes de logo (branding/)
 packages/shared        types, gameConfig.ts, utilitaires (rng), puis la simulation
 packages/server        serveur Fastify (GET /health)
 packages/client        Vite + React + TailwindCSS
 packages/mapgen        générateur de cartes (affiche son usage pour l'instant)
 .github/workflows/     CI : lint, typecheck, test et build sur chaque pull request
+.github/pull_request_template.md   modèle de résumé de PR
 ```
 
 ## Commandes

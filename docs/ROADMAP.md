@@ -18,7 +18,7 @@ Modes de revue : **Humain** (le propriétaire relit et fusionne lui-même) ou **
 
 | Jalon | Contenu | Dépend de | Critère de réussite | Revue | État |
 | --- | --- | --- | --- | --- | --- |
-| **M0 Socle** | Monorepo TypeScript, configuration de jeu centralisée, types partagés, CI, `CLAUDE.md` | | `lint`, `typecheck`, `test` et `build` passent en CI | Humain | En revue |
+| **M0 Socle** | Monorepo TypeScript, configuration de jeu centralisée, types partagés, CI, `CLAUDE.md` | | `lint`, `typecheck`, `test` et `build` passent en CI | Humain | Fait |
 | **M1 Carte** | Format `GameMap` dans `shared`, génération de `vaour.json` (OpenStreetMap + relief), aperçu de la carte | M0 | Fichier de carte valide et reproductible, aperçu reconnaissable (voir `docs/prompts/M1.md`) | Humain | À faire |
 | **M2 Simulation de base** | Grille, territoire, production de troupes et d'Argent, expansion par clic avec coûts de terrain, tick déterministe | M1 | Une partie à 1 joueur est reproductible à l'identique avec la même graine | Auto | À faire |
 | **M3 Client** | React + PixiJS : fond sombre, relief, forêts en points, routes, territoires, HUD de base, style des captures | M1 | La carte de Vaour s'affiche et suit le style de `docs/refs/` | Humain | À faire |

@@ -1,4 +1,6 @@
 dist/
 pnpm-lock.yaml
-docs/GDD.md
-docs/refs/
+# Documents rédigés à la main (GDD, feuille de route, prompts…) : mise en forme libre.
+docs/
+packages/mapgen/data/
+packages/mapgen/maps/

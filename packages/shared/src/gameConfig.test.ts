@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { gameConfig } from './gameConfig.js';
-import { BATTALION_TYPES, PLACE_TYPES, POSTURES } from './types.js';
+import { gameConfig } from './gameConfig.ts';
+import { BATTALION_TYPES, PLACE_TYPES, POSTURES } from './types.ts';
 
 /** Liste toutes les valeurs numériques de la configuration avec leur chemin. */
 function collectNumbers(value: unknown, path = 'gameConfig'): [string, number][] {

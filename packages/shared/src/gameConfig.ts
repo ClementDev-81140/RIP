@@ -1,0 +1,477 @@
+/**
+ * Configuration centrale du jeu : toutes les valeurs numériques du GDD (docs/GDD.md).
+ *
+ * Règles :
+ * - Aucune valeur de jeu ne doit apparaître en dur ailleurs dans le code.
+ * - Chaque groupe cite la section du GDD dont il vient (« § Titre de section »).
+ * - Les valeurs marquées « DÉFAUT Qn » ne sont pas fixées par le GDD : ce sont des
+ *   valeurs par défaut proposées en attendant une réponse à la question n de
+ *   docs/QUESTIONS.md.
+ * - Les pourcentages sont exprimés en fractions (10 % → 0.1) et les multiplicateurs
+ *   tels quels (×1,4 → 1.4). Une valeur `null` signifie « impossible ».
+ */
+import { deepFreeze } from './deepFreeze.js';
+import type {
+  BattalionType,
+  HeavyBuildingType,
+  LightStructureType,
+  PlaceType,
+  TerrainType,
+} from './types.js';
+
+/** Classe de déplacement : le GDD donne les vitesses sur route, plaine et forêt. */
+export type MovementClass = 'road' | 'plain' | 'forest';
+
+interface BattalionTypeConfig {
+  /** Coût de recrutement en Troupes, par homme. */
+  readonly troopCost: number;
+  /** Coût de recrutement en Argent, par homme. */
+  readonly moneyCost: number;
+  /** Entretien en Argent par tour, par homme. */
+  readonly upkeep: number;
+  /** Vitesse en cellules par tour ; `null` : ne passe pas. */
+  readonly speed: Readonly<Record<MovementClass, number | null>>;
+  /** Portée de vision en cellules. */
+  readonly vision: number;
+  /** Attaque par homme (hors premier tour de charge, voir `specialRules`). */
+  readonly attack: number;
+  /** Défense par homme. */
+  readonly defense: number;
+  /** Dégâts par homme et par tour contre les structures. */
+  readonly structureDamage: number;
+}
+
+interface BuildCost {
+  /** Coût en Argent du premier exemplaire. */
+  readonly cost: number;
+  /** Durée de construction en tours. */
+  readonly buildTurns: number;
+}
+
+interface CombatTerrain {
+  readonly defense: number;
+  /** Nombre d'hommes par camp qui combattent sur ce terrain. */
+  readonly frontWidth: number;
+}
+
+export const gameConfig = deepFreeze({
+  // § Vision et identité
+  players: {
+    min: 2,
+    max: 8,
+  },
+
+  // § Vision et identité (carte de 3,5 km) et § Départ d'un joueur (cellules de 25 m, 140 × 140)
+  map: {
+    sideMeters: 3500,
+    cellSizeMeters: 25,
+    widthCells: 140,
+    heightCells: 140,
+  },
+
+  // § Horloge et modes de jeu, § Résolution d'un tour
+  clock: {
+    turnsPerGame: 36,
+    microTicksPerTurn: 60,
+    realtime: {
+      turnSeconds: 30,
+    },
+    async: {
+      turnMinutes: 60,
+      /** Les tours s'enchaînent de 8h à 22h, la nuit est gelée. */
+      dayStartHour: 8,
+      dayEndHour: 22,
+      /** DÉFAUT Q28 : fuseau horaire de référence pour la plage 8h-22h. */
+      timeZone: 'Europe/Paris',
+    },
+  },
+
+  // § Résolution d'un tour et § Combat : ±10 % sur les pertes d'un tour, actif par défaut
+  randomness: {
+    enabledByDefault: true,
+    lossVariance: 0.1,
+  },
+
+  // § Départ, économie et expansion par clic, § Départ d'un joueur
+  start: {
+    reserveTroops: 150,
+    money: 200,
+    territoryCells: 60,
+    simultaneousPushes: 2,
+    /** DÉFAUT Q1 : le GDD dit « au moins 800 m à 1 km ». */
+    minHqDistanceMeters: 800,
+  },
+
+  // § Troupes
+  troops: {
+    productionPerCell: 0.04,
+    placeProductionBonus: {
+      hamlet: 3,
+      village: 6,
+      town: 12,
+      vaour: 25,
+      hq: 10,
+    } as const satisfies Record<PlaceType, number>,
+    /** Plafond = base + perCell × cellules + perPlace × lieux (DÉFAUT Q18 pour ce qui compte comme lieu). */
+    reserveCap: {
+      base: 200,
+      perCell: 2,
+      perPlace: 50,
+    },
+    garrison: {
+      hamlet: 20,
+      village: 40,
+      town: 80,
+      vaour: 150,
+      hq: 200,
+    } as const satisfies Record<PlaceType, number>,
+    /** Reconstitution par tour si ravitaillé et hors contact (DÉFAUT Q17 : fraction de la garnison maximale). */
+    garrisonRegenPerTurn: 0.1,
+  },
+
+  // § Argent
+  money: {
+    placeIncome: {
+      hamlet: 2,
+      village: 4,
+      town: 8,
+      vaour: 20,
+      hq: 5,
+    } as const satisfies Record<PlaceType, number>,
+    farmOrLocalityIncome: 1,
+    /** Par cellule d'une route qui relie deux lieux du joueur. */
+    connectingRoadIncomePerCell: 0.15,
+  },
+
+  // § Expansion par clic
+  expansion: {
+    /** Parts de la réserve que le joueur peut engager dans une poussée. */
+    commitmentShares: [0.1, 0.25, 0.5, 1],
+    /** Coût en troupes d'une cellule neutre (pente et pont : DÉFAUT Q6). */
+    neutralCellCost: {
+      road: 0.5,
+      plain: 1,
+      forest: 2,
+      slope: 2,
+      bridge: 0.5,
+      river: null,
+    } as const satisfies Record<TerrainType, number | null>,
+    /** Une cellule ennemie coûte ce multiple du coût du terrain, plus ses défenseurs. */
+    enemyCellCostMultiplier: 2,
+    maxCellsPerPushPerTurn: 40,
+    /** Attaque et défense d'une levée face aux bataillons. */
+    levyCombatMultiplier: 0.6,
+  },
+
+  // § Bâtiments et structures légères, § Destruction et terre brûlée, § Solidité des structures
+  buildings: {
+    /** DÉFAUT Q33 : espacement et facteur de coût appliqués aux seuls bâtiments lourds. */
+    minSpacingCells: 6,
+    sameTypeCostMultiplier: 1.5,
+    maxLevel: 3,
+    /** Démolition par le propriétaire : un niveau perdu tous les 2 tours. */
+    razeTurnsPerLevel: 2,
+    ruinRebuildCostFactor: 0.5,
+    levelsLostOnCapture: 1,
+
+    // § Bâtiments lourds (coûts du premier exemplaire)
+    heavy: {
+      market: { cost: 80, buildTurns: 3 },
+      farm: { cost: 70, buildTurns: 2 },
+      depot: { cost: 100, buildTurns: 3 },
+      troopCamp: { cost: 150, buildTurns: 3 },
+      workshop: { cost: 220, buildTurns: 4 },
+      commandPost: { cost: 200, buildTurns: 4 },
+    } as const satisfies Record<HeavyBuildingType, BuildCost>,
+    market: {
+      moneyPerTurn: 6,
+      moneyPerLinkedMarket: 3,
+      /** DÉFAUT Q20 : plafond du seul bonus de liaison. */
+      maxLinkedMarketBonus: 9,
+    },
+    farm: {
+      troopsPerTurn: 4,
+      reserveCapBonus: 40,
+    },
+    depot: {
+      upkeepReduction: 0.3,
+    },
+    troopCamp: {
+      recruitCostReduction: 0.2,
+      // Le « +20 % d'effectif max » du niveau 2 contredit les 150 hommes : voir Q2 et battalions.
+    },
+    commandPost: {
+      extraPushes: 1,
+      maxCount: 2,
+    },
+
+    // § Structures légères (durées pour un bataillon de génie pur de 100 hommes)
+    light: {
+      fortifiedPost: { cost: 90, buildTurns: 2 },
+      roadblock: { cost: 40, buildTurns: 1 },
+      /** Coût par segment (DÉFAUT Q15 : un segment = une cellule). */
+      woodenWall: { cost: 60, buildTurns: 2 },
+      bridge: { cost: 120, buildTurns: 3 },
+    } as const satisfies Record<LightStructureType, BuildCost>,
+    engineerReferenceStrength: 100,
+    fortifiedPost: {
+      defenseMultiplier: 1.5,
+      radiusCells: 3,
+    },
+    roadblock: {
+      /** −60 % de vitesse sur la route. */
+      speedMultiplier: 0.4,
+    },
+    woodenWall: {
+      siegeDefenseMultiplier: 1.4,
+    },
+    /** « Elles tombent en 1 à 2 tours » (DÉFAUT Q16 : répartition par structure). */
+    lightRazeTurns: {
+      fortifiedPost: 2,
+      roadblock: 1,
+      woodenWall: 2,
+      bridge: 2,
+    } as const satisfies Record<LightStructureType, number>,
+
+    // § Solidité des structures
+    durability: {
+      roadblock: 60,
+      woodenWall: 100,
+      fortifiedPost: 150,
+      bridge: 200,
+    } as const satisfies Record<LightStructureType, number>,
+    heavyDurabilityPerLevel: 200,
+  },
+
+  // § Bataillons, vision et ravitaillement, § Types et coûts, § Caractéristiques par type, § Sièges
+  battalions: {
+    maxStrength: 100,
+    /** DÉFAUT Q2 : 150 hommes, et non +20 %, avec un camp de troupes de niveau 2. */
+    maxStrengthWithTroopCampLevel2: 150,
+    types: {
+      infantry: {
+        troopCost: 1,
+        moneyCost: 0.5,
+        upkeep: 0.1,
+        speed: { road: 20, plain: 10, forest: 5 },
+        vision: 4,
+        attack: 1,
+        defense: 1,
+        structureDamage: 0.3,
+      },
+      cavalry: {
+        troopCost: 1,
+        moneyCost: 2,
+        upkeep: 0.3,
+        speed: { road: 35, plain: 18, forest: 6 },
+        vision: 5,
+        attack: 0.8,
+        defense: 0.7,
+        structureDamage: 0.1,
+      },
+      scouts: {
+        troopCost: 1,
+        moneyCost: 1.5,
+        upkeep: 0.2,
+        speed: { road: 30, plain: 20, forest: 10 },
+        vision: 8,
+        attack: 0.5,
+        defense: 0.5,
+        structureDamage: 0.05,
+      },
+      engineers: {
+        troopCost: 1,
+        moneyCost: 1.5,
+        upkeep: 0.2,
+        speed: { road: 15, plain: 8, forest: 4 },
+        vision: 3,
+        attack: 0.4,
+        defense: 0.6,
+        structureDamage: 1,
+      },
+      artillery: {
+        troopCost: 1,
+        moneyCost: 4,
+        upkeep: 0.4,
+        /** DÉFAUT Q5 : la vitesse en plaine du tableau est conservée. */
+        speed: { road: 8, plain: 3, forest: null },
+        vision: 3,
+        attack: 2,
+        defense: 0.3,
+        structureDamage: 2.5,
+      },
+    } as const satisfies Record<BattalionType, BattalionTypeConfig>,
+    /** Classe de déplacement de chaque terrain (pente et pont : DÉFAUT Q6, rivière : DÉFAUT Q4). */
+    movementClassByTerrain: {
+      road: 'road',
+      bridge: 'road',
+      plain: 'plain',
+      forest: 'forest',
+      slope: 'forest',
+      river: null,
+    } as const satisfies Record<TerrainType, MovementClass | null>,
+    // Les « ×3 contre les structures » du génie et de l'artillerie ne sont pas repris : voir Q9.
+    specialRules: {
+      cavalry: {
+        /** Attaque au premier tour de contact en charge (DÉFAUT Q10 : se cumule avec la posture). */
+        chargeAttack: 1.5,
+        forestAttackMultiplier: 0.6,
+      },
+      artillery: {
+        rangeCells: 3,
+        /** Contre une unité en posture « tenir ». */
+        vsHoldingAttackMultiplier: 1.5,
+        /** Dégâts d'un tir sans cible vue. */
+        blindFireDamageShare: 0.3,
+        /** Part minimale d'autres types pour que l'artillerie soit escortée. */
+        minEscortShare: 0.3,
+        /** Part des pertes de l'artillerie escortée (DÉFAUT Q13 : seuil strict). */
+        escortedLossShare: 0.4,
+        unescortedLossShare: 1.5,
+      },
+    },
+  },
+
+  // § Vision
+  vision: {
+    /** Bonus de portée maximal dû à l'altitude (+100 %). */
+    maxAltitudeRangeBonus: 1,
+    /** Les forêts divisent par deux la vision ennemie. */
+    forestEnemyVisionMultiplier: 0.5,
+  },
+
+  // § Territoire coupé, § Capture par les bataillons, § Ravitaillement et renforts
+  supply: {
+    /** Perte de production par tour d'une cellule coupée (DÉFAUT Q23 : cumulative). */
+    cutOffProductionLossPerTurn: 0.1,
+    cutOffTurnsToNeutral: 5,
+    battalionCapture: {
+      holdTurns: 1,
+      radiusCells: 2,
+      revertTurns: 5,
+    },
+    /** Désorganisation maximale hors ravitaillement, en attaque et en défense. */
+    maxDisorganization: 0.3,
+    /** DÉFAUT Q25 : progression de la désorganisation par tour hors ravitaillement. */
+    disorganizationPerTurn: 0.1,
+    reinforcement: {
+      campRadiusCells: 3,
+      menPerTurn: 20,
+    },
+    /** Part de l'expérience conservée lors d'une fusion. */
+    mergeExperienceRetention: 0.5,
+  },
+
+  // § Combat, § Résolution, § Postures, § Terrain et largeur de front, § Situations spéciales, § Sièges
+  combat: {
+    contactDistanceCells: 1,
+    /** Pertes de A par tour = lossCoefficient × Puissance de B ÷ Défense de A. */
+    lossCoefficient: 0.2,
+    postures: {
+      march: { attack: 0.8, defense: 0.8 },
+      /** `attack` au premier tour de contact, `sustainedAttack` ensuite. */
+      charge: { attack: 1.4, sustainedAttack: 1.1, defense: 0.8 },
+      /** DÉFAUT Q11 : le bonus par tour tenu s'ajoute au multiplicateur de défense. */
+      hold: { attack: 0.8, defense: 1.3, defenseBonusPerTurn: 0.1, maxDefenseBonus: 0.3 },
+      retreat: { attack: 0, defense: 1 },
+    },
+    retreat: {
+      /** Tir de poursuite, en part des pertes normales. */
+      pursuitLossShare: 0.15,
+      pursuitVsCavalryMultiplier: 2,
+    },
+    /** Seuil de repli réglable par le joueur, en part de l'effectif. */
+    defaultWithdrawThreshold: 0.4,
+    rout: {
+      strengthThreshold: 0.25,
+      attackMultiplier: 0.5,
+    },
+    failedCharge: {
+      cavalryLossMultiplier: 2,
+      infantryLossMultiplier: 1.5,
+      /** Une position tenue depuis ce nombre de tours compte comme retranchée. */
+      entrenchedAfterHoldTurns: 2,
+    },
+    terrain: {
+      plain: { defense: 1, frontWidth: 120 },
+      road: { defense: 1, frontWidth: 60 },
+      forest: { defense: 1.4, frontWidth: 70 },
+      slope: { defense: 1.3, frontWidth: 90 },
+      bridge: { defense: 1, frontWidth: 30 },
+    } as const satisfies Record<Exclude<TerrainType, 'river'>, CombatTerrain>,
+    builtUp: { defense: 1.3, frontWidth: 80 } as const satisfies CombatTerrain,
+    flank: {
+      minDirections: 2,
+      lossMultiplier: 1.3,
+    },
+    ambushAttackMultiplier: 1.5,
+    experience: {
+      attackBonusPerVictory: 0.05,
+      maxAttackBonus: 0.2,
+    },
+    siege: {
+      holdTurns: 1,
+      captureRadiusCells: 4,
+      /** DÉFAUT Q14 : remplace le ×1,3 du lieu bâti sur la cellule du QG. */
+      hqDefenseMultiplier: 1.5,
+    },
+    /** Cessez-le-feu en plein combat : les bataillons se séparent de cette distance. */
+    ceasefireSeparationCells: 1,
+  },
+
+  // § Diplomatie, § Sortir d'un pacte, § Malus de trahison, § Ce qui se partage entre alliés
+  diplomacy: {
+    /** Alliance vers PNA : délai laissé aux troupes alliées pour quitter le territoire. */
+    allianceExitGraceTurns: 2,
+    /** PNA vers sans pacte : préavis sans attaque. */
+    nonAggressionNoticeTurns: 2,
+    betrayal: {
+      nonAggression: { penalty: 0.15, turns: 2 },
+      alliance: { penalty: 0.25, turns: 3 },
+      victimDefenseBonus: 0.15,
+      victimBonusTurns: 2,
+      repactCooldownTurns: 6,
+    },
+    transfers: {
+      money: { fee: 0.1, maxShareOfBalancePerTurn: 0.5 },
+      troops: { fee: 0.2, maxShareOfReservePerTurn: 0.3 },
+    },
+  },
+
+  // § Communication
+  communication: {
+    realtimePingCooldownSeconds: 5,
+    asyncPingsPerTurn: 3,
+    /** DÉFAUT Q29 : appliqué aux deux modes. */
+    pactProposalValidityTurns: 3,
+    pactProposalCooldownTurns: 2,
+  },
+
+  // § Seuil dégressif, § Information publique
+  victory: {
+    /**
+     * Un palier s'applique aux tours t tels que t ÷ turnsPerGame > fromGameFraction,
+     * soit les tours 1-18, 19-27 et 28-36 pour une partie de 36 tours.
+     */
+    thresholds: [
+      { fromGameFraction: 0, territoryShare: 0.75 },
+      { fromGameFraction: 0.5, territoryShare: 0.6 },
+      { fromGameFraction: 0.75, territoryShare: 0.5 },
+    ],
+    /** Alertes publiques à 85 % puis 95 % du seuil en cours. */
+    alertShares: [0.85, 0.95],
+  },
+
+  // § Élimination
+  elimination: {
+    lastStandMaxTurns: 3,
+  },
+
+  // § Horloge et modes de jeu, § Inactifs et bots
+  inactivity: {
+    realtimeGuardianAfterSeconds: 60,
+    asyncGuardianAfterTurns: 3,
+  },
+} as const);
+
+export type GameConfig = typeof gameConfig;

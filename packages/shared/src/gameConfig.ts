@@ -10,14 +10,14 @@
  * - Les pourcentages sont exprimés en fractions (10 % → 0.1) et les multiplicateurs
  *   tels quels (×1,4 → 1.4). Une valeur `null` signifie « impossible ».
  */
-import { deepFreeze } from './deepFreeze.js';
+import { deepFreeze } from './deepFreeze.ts';
 import type {
   BattalionType,
   HeavyBuildingType,
   LightStructureType,
   PlaceType,
   TerrainType,
-} from './types.js';
+} from './types.ts';
 
 /** Classe de déplacement : le GDD donne les vitesses sur route, plaine et forêt. */
 export type MovementClass = 'road' | 'plain' | 'forest';
@@ -61,12 +61,17 @@ export const gameConfig = deepFreeze({
     max: 8,
   },
 
-  // § Vision et identité (carte de 3,5 km) et § Départ d'un joueur (cellules de 25 m, 140 × 140)
+  // § Vision et identité (carte de 3,5 km, Vaour au centre), § Départ d'un joueur (cellules de 25 m,
+  // 140 × 140) et § Expansion par clic (« forte pente »)
   map: {
     sideMeters: 3500,
     cellSizeMeters: 25,
     widthCells: 140,
     heightCells: 140,
+    /** « Vaour au centre de la carte » : tolérance de la validation (prompt M1). */
+    vaourMaxCenterDistanceCells: 5,
+    /** Pente (dénivelé ÷ distance) à partir de laquelle une cellule est une « forte pente » (DÉFAUT Q34). */
+    steepSlopeThreshold: 0.2,
   },
 
   // § Horloge et modes de jeu, § Résolution d'un tour

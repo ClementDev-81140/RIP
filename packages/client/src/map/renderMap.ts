@@ -26,9 +26,12 @@ export const PREVIEW_COLORS = {
   plain: '#34312e',
   slope: '#4a4239',
   forest: '#465446',
-  stream: '#56707e',
-  river: '#6f8fa3',
-  bridge: '#f4f1ea',
+  /** Fossés et drains (franchissables). */
+  ditch: '#4a5c66',
+  /** Rivières et ruisseaux infranchissables : bleu-gris sobre (GDD § Couches). */
+  river: '#7393a8',
+  /** Ponts : trait clair, teinté pour se distinguer des routes principales. */
+  bridge: '#f2d9a0',
   roadMain: '#ece7dd',
   roadSecondary: '#bdb6aa',
   roadPath: '#837c71',
@@ -36,8 +39,8 @@ export const PREVIEW_COLORS = {
     vaour: '#ffffff',
     town: '#f0e6d2',
     village: '#e6dcc8',
-    hamlet: '#d4c8b2',
-    locality: '#a99f8e',
+    hamlet: '#dcb985',
+    locality: '#a8967a',
   } satisfies Record<MapPlaceType, string>,
 } as const;
 
@@ -65,9 +68,6 @@ function cellColor(map: GameMap, x: number, y: number): Rgb {
     case TERRAIN_CODES.river:
       return hex(PREVIEW_COLORS.river);
     case TERRAIN_CODES.road:
-      if (water !== EMPTY_CELL_CODE && map.bridges.some((b) => b.x === x && b.y === y)) {
-        return hex(PREVIEW_COLORS.bridge);
-      }
       return hex(
         road === ROAD_CODES.main
           ? PREVIEW_COLORS.roadMain
@@ -78,8 +78,8 @@ function cellColor(map: GameMap, x: number, y: number): Rgb {
     default:
       break;
   }
-  if (water === WATER_CODES.stream) {
-    return hex(PREVIEW_COLORS.stream);
+  if (water === WATER_CODES.ditch) {
+    return hex(PREVIEW_COLORS.ditch);
   }
   if (terrain === TERRAIN_CODES.forest) {
     return hex(PREVIEW_COLORS.forest);
@@ -134,9 +134,15 @@ export function renderMap(map: GameMap, scale: number, hillshade: boolean): MapI
       paint(x, y, cellColor(map, x, y), shaded ? hillshadeFactor(map, x, y) : 1);
     }
   }
+  // Lieux : carré plein cerclé d'une cellule de fond, pour se détacher des routes.
   for (const place of map.places) {
     const size = PLACE_SIZE_CELLS[place.type];
     const start = -Math.floor(size / 2);
+    for (let dy = start - 1; dy < start + size + 1; dy++) {
+      for (let dx = start - 1; dx < start + size + 1; dx++) {
+        paint(place.cell.x + dx, place.cell.y + dy, hex(PREVIEW_COLORS.background));
+      }
+    }
     for (let dy = start; dy < start + size; dy++) {
       for (let dx = start; dx < start + size; dx++) {
         paint(place.cell.x + dx, place.cell.y + dy, hex(PREVIEW_COLORS.places[place.type]));

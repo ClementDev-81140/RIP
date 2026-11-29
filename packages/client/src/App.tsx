@@ -6,11 +6,20 @@ import { Hud } from './hud/Hud.tsx';
 import { MapScene } from './scene/MapScene.ts';
 import { hudCssVariables } from './theme.ts';
 
+import { GameApp } from './GameApp.tsx';
+
+const params = new URLSearchParams(window.location.search);
+/** `?demo` : démonstration du rendu (jalon M3), utilisée par les captures. */
+const demo = params.has('demo');
 /** `?vue=complete` ouvre la carte entière (vue stratégique), sinon la vue de jeu sur Vaour. */
-const initialView =
-  new URLSearchParams(window.location.search).get('vue') === 'complete' ? 'strategic' : 'game';
+const initialView = params.get('vue') === 'complete' ? 'strategic' : 'game';
 
 export function App() {
+  return demo ? <DemoApp /> : <GameApp />;
+}
+
+/** Rendu de démonstration : territoires, bataillons et HUD fictifs (fixtures M3). */
+function DemoApp() {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = host.current;
@@ -22,6 +31,7 @@ export function App() {
         map: vaourMap as GameMap,
         buildings: vaourBuildings as unknown as BuildingLayer,
         initialView,
+        demo: true,
       })
       .then(() => {
         // Repère pour le script de capture : la scène a rendu sa première image.

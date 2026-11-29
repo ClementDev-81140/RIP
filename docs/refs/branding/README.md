@@ -7,3 +7,10 @@
 - Piste 3 (droite) : lettres en terrain 3D réaliste. Écartée comme logo, utilisable en illustration d'accueil.
 
 Le magenta est la couleur de marque, réservée aux menus (voir `docs/GDD.md`). Une version SVG est à produire.
+
+## Versions vectorielles (jalon M4)
+
+- `logo.svg` : logo complet dessiné d'après la piste n°2 (losange magenta, cercle ouvert, « RIP » en blanc cassé, village sur ses champs). Repris dans le client (`packages/client/src/screens/Logo.tsx`).
+- `favicon.svg` : variante compacte (cercle, losange, « R »), copiée dans `packages/client/public/favicon.svg`.
+
+Ce sont des premières versions, à reprendre par un graphiste si besoin.

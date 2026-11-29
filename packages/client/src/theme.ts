@@ -130,6 +130,31 @@ export const theme = {
     0xb6f23a, // 8 vert citron lumineux
   ],
 
+  /** QG des joueurs (lieux) et poussées d'expansion en cours (ordres). */
+  markers: {
+    /** QG : carré plein de la couleur du joueur, liseré sombre puis blanc cassé. */
+    hqSizeCells: 0.9,
+    hqBorder: 0x1e1c1b,
+    hqBorderCells: 0.12,
+    hqRing: 0xf2eee4,
+    hqRingCells: 0.08,
+    /** QG proposé pendant le placement : anneau blanc cassé. */
+    candidateRadiusCells: 2.4,
+    /** Poussée : pointillé blanc du bord du territoire à la cible, anneau de couleur à la cible. */
+    pushTargetRadiusCells: 0.55,
+    pushTargetWidthCells: 0.12,
+    /** Ordre en attente du prochain tour : opacité réduite. */
+    pendingAlpha: 0.55,
+  },
+
+  /** Écrans de salon (React) : panneaux sombres du HUD, accent de marque discret. */
+  menus: {
+    backdrop: 'rgba(24, 23, 22, 0.72)',
+    field: '#2f2d2b',
+    fieldBorder: '#55524e',
+    danger: '#f08a7e',
+  },
+
   /** Noms de lieux : capitales espacées, contour sombre. */
   labels: {
     fontFamily: 'Inter, "Helvetica Neue", Arial, sans-serif',
@@ -182,13 +207,16 @@ export const theme = {
   },
 } as const;
 
-/** Variables CSS du HUD, dérivées du thème (`brandColor` → `--hud-brand-color`). */
+/** Variables CSS du HUD et des menus, dérivées du thème (`fieldBorder` → `--menu-field-border`). */
 export function hudCssVariables(): Record<string, string> {
   const variables: Record<string, string> = { '--hud-font': theme.hud.fontFamily };
   for (const [key, value] of Object.entries(theme.hud)) {
     if (key !== 'fontFamily') {
       variables[`--hud-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`] = value;
     }
+  }
+  for (const [key, value] of Object.entries(theme.menus)) {
+    variables[`--menu-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`] = value;
   }
   return variables;
 }

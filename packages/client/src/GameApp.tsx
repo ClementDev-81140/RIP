@@ -14,6 +14,7 @@ import {
   type CellCoord,
   type ClientMessage,
   type GameMap,
+  type Posture,
   type SimMap,
 } from '@rip/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -29,8 +30,17 @@ import {
   updateGhosts,
   type Ghost,
 } from './game/battalionScene.ts';
+import {
+  chargeWarningText,
+  combatLines,
+  combatMarkers,
+  entrenchedTargets,
+  lossReplays,
+  ownPlaces,
+} from './game/combatView.ts';
 import { playerColors, sceneMarkers, sceneOwners } from './game/sceneData.ts';
 import { BattalionDetail, BattalionList, RecruitPanel } from './hud/BattalionPanels.tsx';
+import { CombatLog } from './hud/CombatLog.tsx';
 import { Hud } from './hud/Hud.tsx';
 import { roomFromUrl } from './net/session.ts';
 import { useRoomClient, useSecondsLeft, type RoomClient } from './net/useRoomClient.ts';
@@ -64,6 +74,13 @@ let simMapCache: SimMap | null = null;
 /** Carte de simulation (altitude pour la vision), préparée une fois à la demande. */
 const simMap = (): SimMap => (simMapCache ??= prepareMap(map));
 
+/** Nom de chaque lieu de la carte, par cellule. */
+const PLACE_NAMES = new Map(
+  map.places.map((place) => [place.cell.y * map.width + place.cell.x, place.name]),
+);
+const placeName = (cell: number) =>
+  PLACE_NAMES.get(cell) ?? `(${String(cell % map.width)}, ${String(Math.floor(cell / map.width))})`;
+
 export function GameApp() {
   const client = useRoomClient();
   const { room, game, send } = client;
@@ -78,11 +95,33 @@ export function GameApp() {
   const [selected, setSelected] = useState<number | null>(null);
   const [waypoints, setWaypoints] = useState<readonly CellCoord[]>([]);
   const [recruitOpen, setRecruitOpen] = useState(false);
+  /** Posture à l'arrivée du prochain déplacement du bataillon choisi (`null` : la garder). */
+  const [arrivalPosture, setArrivalPosture] = useState<Posture | null>(null);
+  /** Ordre de charge retenu le temps que le joueur confirme (cible retranchée en vue). */
+  const [chargeWarning, setChargeWarning] = useState<{
+    readonly message: ClientMessage;
+    readonly count: number;
+  } | null>(null);
   const blocksRef = useRef<ReturnType<typeof battalionBlocks>>([]);
 
   const select = (id: number | null) => {
     setSelected(id);
     setWaypoints([]);
+    setArrivalPosture(null);
+    setChargeWarning(null);
+  };
+
+  /**
+   * Envoie un ordre, sauf s'il mène une charge contre un ennemi vu et retranché près de `cell` :
+   * le joueur doit alors confirmer (GDD § Combat : une charge contre un retranché échoue).
+   */
+  const sendOrder = (message: ClientMessage, posture: Posture | null, cell: number) => {
+    const targets = entrenchedTargets(game?.view.seen ?? [], cell, posture, map.width);
+    if (targets.length > 0) {
+      setChargeWarning({ message, count: targets.length });
+      return;
+    }
+    send(message);
   };
 
   // Clic sur la carte : dernière version des données, sans remonter la scène.
@@ -101,11 +140,23 @@ export function GameApp() {
       send({ type: 'expand', target: cell, share });
       return;
     }
+    const battalion = game.view.battalions.find((b) => b.id === selected);
+    if (battalion?.routed) return;
     if (shift) {
       if (waypoints.length < MAX_WAYPOINTS) setWaypoints([...waypoints, cell]);
       return;
     }
-    send({ type: 'move', battalion: selected, destination: cell, waypoints: [...waypoints] });
+    sendOrder(
+      {
+        type: 'move',
+        battalion: selected,
+        destination: cell,
+        waypoints: [...waypoints],
+        ...(arrivalPosture === null ? {} : { arrivalPosture }),
+      },
+      arrivalPosture ?? battalion?.posture ?? null,
+      cell.y * map.width + cell.x,
+    );
     setWaypoints([]);
   };
 
@@ -116,6 +167,8 @@ export function GameApp() {
         setSelected(null);
         setWaypoints([]);
         setRecruitOpen(false);
+        setArrivalPosture(null);
+        setChargeWarning(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -130,6 +183,7 @@ export function GameApp() {
     if (selected !== null && !ownBattalions?.some((b) => b.id === selected)) {
       setSelected(null);
       setWaypoints([]);
+      setChargeWarning(null);
     }
   }, [ownBattalions, selected]);
 
@@ -188,6 +242,13 @@ export function GameApp() {
     [game],
   );
 
+  // Repères de combat du dernier tour (mêlées, sièges).
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!sceneReady || !scene) return;
+    scene.setCombatMarkers(game && phase === 'playing' ? combatMarkers(game.view, map.width) : []);
+  }, [sceneReady, game, phase]);
+
   // Lecture du tour : le trajet du dernier tour résolu est rejoué pendant le tour en cours.
   const playback = useRef<{ turn: number; start: number; length: number } | null>(null);
   const ghosts = useRef<Map<number, Ghost>>(new Map());
@@ -217,12 +278,21 @@ export function GameApp() {
     }
     const { view: current, pending } = game;
     const showFog = current.own !== null && phase === 'playing';
+    const losses = lossReplays(current);
     let lastFogTick = -1;
     const draw = () => {
       const run = playback.current;
       const tick = run ? playbackTick(performance.now(), run.start, run.length) : Infinity;
       const at = Number.isFinite(tick) ? tick : gameConfig.clock.microTicksPerTurn;
-      const blocks = battalionBlocks(current, colors, at, map.width, selected, ghosts.current);
+      const blocks = battalionBlocks(
+        current,
+        colors,
+        at,
+        map.width,
+        selected,
+        ghosts.current,
+        losses,
+      );
       blocksRef.current = blocks;
       scene.setBattalions(blocks);
       scene.setRoutes(
@@ -331,6 +401,26 @@ export function GameApp() {
                 onSelect={select}
               />
             )}
+            {phase === 'playing' && (
+              <CombatLog
+                turn={game.view.turn}
+                lines={combatLines(game.view, {
+                  player: (index) => {
+                    const id = game.view.players[index]?.id;
+                    return (
+                      room.players.find((p) => p.id === id)?.name ?? `Joueur ${String(index + 1)}`
+                    );
+                  },
+                  place: placeName,
+                })}
+                onLocate={(cell) => {
+                  sceneRef.current?.centerOn({
+                    x: cell % map.width,
+                    y: Math.floor(cell / map.width),
+                  });
+                }}
+              />
+            )}
           </div>
           {phase === 'playing' && game.view.own && recruitOpen && (
             <RecruitPanel
@@ -349,13 +439,38 @@ export function GameApp() {
                   battalion={battalion}
                   battalions={game.view.battalions}
                   waypoints={waypoints.length}
+                  arrivalPosture={arrivalPosture}
+                  places={ownPlaces(game.view, rawOwners, battalion.cell, map.width).map(
+                    (cell) => ({ cell, name: placeName(cell) }),
+                  )}
+                  width={map.width}
                   send={send}
+                  onPosture={(posture) => {
+                    sendOrder(
+                      { type: 'setPosture', battalion: battalion.id, posture },
+                      posture,
+                      battalion.cell,
+                    );
+                  }}
+                  onArrivalPosture={setArrivalPosture}
                   onClose={() => {
                     select(null);
                   }}
                 />
               ) : null;
             })()}
+          {phase === 'playing' && chargeWarning && (
+            <ChargeWarning
+              count={chargeWarning.count}
+              onConfirm={() => {
+                send(chargeWarning.message);
+                setChargeWarning(null);
+              }}
+              onCancel={() => {
+                setChargeWarning(null);
+              }}
+            />
+          )}
           {menuOpen && (
             <GameMenu
               send={send}
@@ -378,6 +493,36 @@ export function GameApp() {
       )}
       <Toast client={client} />
     </main>
+  );
+}
+
+/** Confirmation d'une charge contre une position retranchée vue. */
+function ChargeWarning({
+  count,
+  onConfirm,
+  onCancel,
+}: {
+  count: number;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-label="Charge contre une position retranchée"
+      data-testid="charge-warning"
+      className="absolute bottom-[150px] left-1/2 w-[420px] -translate-x-1/2 rounded-[12px] bg-[var(--hud-bar)] p-4 text-[var(--hud-text)] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"
+    >
+      <p className="text-[13px] leading-5">{chargeWarningText(count)}</p>
+      <div className="mt-3 flex gap-2">
+        <Button className="flex-1" onClick={onCancel}>
+          Annuler
+        </Button>
+        <Button className="flex-1" primary onClick={onConfirm} data-testid="charge-confirm">
+          Charger quand même
+        </Button>
+      </div>
+    </div>
   );
 }
 

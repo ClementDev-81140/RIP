@@ -18,6 +18,7 @@ import {
   type Viewer,
 } from '@rip/shared';
 import type { Point } from '../scene/polylines.ts';
+import { pendingLosses, type LossReplay } from './combatView.ts';
 
 const TICKS = gameConfig.clock.microTicksPerTurn;
 
@@ -81,6 +82,12 @@ export interface BattalionBlock {
   readonly selected: boolean;
   /** Dernière position connue d'un ennemi qui n'est plus vu. */
   readonly ghost: boolean;
+  /** En déroute (les siens, ou un ennemi vu). */
+  readonly routed?: boolean | undefined;
+  /** Retranché : tient depuis 2 tours ou en forêt (ennemi vu), ou tient depuis 2 tours (siens). */
+  readonly entrenched?: boolean | undefined;
+  /** Bataillon anéanti pendant le tour : ses derniers hommes tombent pendant la lecture. */
+  readonly fading?: boolean | undefined;
 }
 
 /** Fantôme d'un ennemi : dernière position connue, gardée par le client (choix du client, Q55). */
@@ -124,7 +131,21 @@ export function updateGhosts(
   return next;
 }
 
-/** Blocs à dessiner au micro-tick `tick` : les siens, les ennemis vus, puis les fantômes. */
+/** Ajoute à un bloc les hommes qui tombent encore pendant la lecture (type dominant). */
+function withFalling(groups: BlockGroup[], replay: LossReplay | undefined, tick: number) {
+  const falling = replay ? pendingLosses(replay.lost, tick) : 0;
+  if (falling <= 0 || !replay) return groups;
+  const index = groups.findIndex((group) => group.type === replay.type);
+  if (index < 0) return [...groups, { type: replay.type, count: falling }];
+  return groups.map((group, i) =>
+    i === index ? { ...group, count: group.count + falling } : group,
+  );
+}
+
+/**
+ * Blocs à dessiner au micro-tick `tick` : les siens, les ennemis vus, puis les fantômes.
+ * `losses` (jalon M6) : pertes du tour rejoué, que les points perdent au fil de la lecture.
+ */
 export function battalionBlocks(
   view: GameView,
   colors: readonly number[],
@@ -132,26 +153,50 @@ export function battalionBlocks(
   width: number,
   selected: number | null,
   ghosts: ReadonlyMap<number, Ghost>,
+  losses: ReadonlyMap<string, LossReplay> = new Map(),
 ): BattalionBlock[] {
   const blocks: BattalionBlock[] = [];
   const ownColor = view.own ? (colors[view.own.index] ?? 1) : 1;
+  const entrenchedAfter = gameConfig.combat.failedCharge.entrenchedAfterHoldTurns;
   for (const battalion of view.battalions) {
     const center = trackPosition(battalion.track, tick, width) ?? cellCenter(battalion.cell, width);
+    const key = `o${String(battalion.id)}`;
     blocks.push({
-      key: `o${String(battalion.id)}`,
+      key,
       id: battalion.id,
       player: ownColor,
       center,
-      groups: ownGroups(battalion.men),
+      groups: withFalling(ownGroups(battalion.men), losses.get(key), tick),
       own: true,
       selected: battalion.id === selected,
       ghost: false,
+      routed: battalion.routed,
+      entrenched: battalion.posture === 'hold' && battalion.holdingTurns >= entrenchedAfter,
+    });
+  }
+  // Anéantis pendant le tour : leurs derniers hommes tombent sur place pendant la lecture.
+  for (const [key, replay] of losses) {
+    if (!replay.destroyed || tick >= TICKS) continue;
+    blocks.push({
+      key: `d${key}`,
+      id: -1,
+      player: colors[replay.owner] ?? 1,
+      center: cellCenter(replay.cell, width),
+      groups: withFalling([], replay, tick),
+      own: false,
+      selected: false,
+      ghost: false,
+      fading: true,
     });
   }
   const shown = new Set<number>();
   for (const seen of view.seen) {
     const player = colors[seen.owner] ?? 1;
-    const groups = [{ type: seen.dominantType, count: seen.approxStrength }];
+    const groups = withFalling(
+      [{ type: seen.dominantType, count: seen.approxStrength }],
+      losses.get(`e${String(seen.id)}`),
+      tick,
+    );
     const center = trackPosition(seen.track, tick, width);
     if (center) {
       shown.add(seen.id);
@@ -164,6 +209,8 @@ export function battalionBlocks(
         own: false,
         selected: false,
         ghost: false,
+        routed: seen.routed,
+        entrenched: seen.entrenched,
       });
       continue;
     }

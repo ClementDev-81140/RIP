@@ -34,7 +34,8 @@ import {
   type WorldSize,
 } from './camera.ts';
 import type { BattalionBlock, RouteLine } from '../game/battalionScene.ts';
-import { buildBattalionBlocks, buildRoutes, FogVeil } from './battalions.ts';
+import type { CombatMarker } from '../game/combatView.ts';
+import { buildBattalionBlocks, buildCombatMarkers, buildRoutes, FogVeil } from './battalions.ts';
 import { createLayers, type LayerId } from './layers.ts';
 import { buildHqMarkers, buildPushes, NO_MARKERS, type SceneMarkers } from './markers.ts';
 import type { Point } from './polylines.ts';
@@ -74,6 +75,7 @@ export class MapScene {
   private markerNodes: Container[] = [];
   private battalionNode: Container | null = null;
   private routeNode: Container | null = null;
+  private combatNode: Container | null = null;
   private fog: FogVeil | null = null;
   /** Appelé au clic (sans glisser) sur une cellule de la carte. */
   /** Clic sur une cellule ; `shift` : touche Maj enfoncée (point de passage). */
@@ -197,6 +199,15 @@ export class MapScene {
     this.routeNode?.destroy();
     this.routeNode = buildRoutes(routes);
     layers.orders.addChild(this.routeNode);
+  }
+
+  /** Remplace les repères de combat du dernier tour (mêlées, sièges). */
+  setCombatMarkers(markers: readonly CombatMarker[]): void {
+    const { layers } = this;
+    if (!layers) return;
+    this.combatNode?.destroy();
+    this.combatNode = buildCombatMarkers(markers);
+    layers.orders.addChild(this.combatNode);
   }
 
   /** Voile du brouillard : `visible[i]` = 1 si la cellule est vue, `null` pour l'ôter. */

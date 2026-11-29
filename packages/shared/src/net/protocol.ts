@@ -224,6 +224,7 @@ export interface BattalionCombatView {
   readonly cell: number;
   /** Effectif au début du tour (approximatif pour un ennemi). */
   readonly menBefore: number;
+  readonly dominantType: BattalionType;
   /** Pertes du tour (arrondies pour un ennemi). */
   readonly lost: number;
   readonly enemies: readonly number[];

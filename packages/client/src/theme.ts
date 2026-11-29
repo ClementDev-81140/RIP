@@ -199,6 +199,31 @@ export const theme = {
     waypointRadiusCells: 0.28,
   },
 
+  /** Combat (jalon M6) : repères de mêlée et de siège, bataillons en déroute ou retranchés. */
+  combat: {
+    /** Mêlée : deux traits croisés, clairs sur un trait sombre pour se lire sur tout fond. */
+    clash: 0xf2eee4,
+    clashOutline: 0x232120,
+    clashHalfCells: 0.42,
+    clashWidthCells: 0.11,
+    clashOutlineCells: 0.22,
+    /** Siège : cercle en pointillé autour du lieu. */
+    siege: 0xf2eee4,
+    siegeRadiusCells: 1.5,
+    siegeWidthCells: 0.09,
+    siegeDashes: 14,
+    /** Déroute : points pâlis et cadre rouge. */
+    routed: 0xf08a7e,
+    routedAlpha: 0.6,
+    routedWidthCells: 0.06,
+    /** Retranché : un trait (le talus) sous le bloc. */
+    entrenched: 0xf2eee4,
+    entrenchedWidthCells: 0.08,
+    entrenchedGapCells: 0.2,
+    /** Anéanti pendant le tour : derniers hommes qui tombent. */
+    fadingAlpha: 0.5,
+  },
+
   /** GDD § Couches, Brouillard : voile sombre sur ce que le joueur ne voit pas. */
   fog: {
     color: 0x141312,

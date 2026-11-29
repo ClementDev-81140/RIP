@@ -1,0 +1,181 @@
+/**
+ * Thème unique du client : toutes les valeurs de style (teintes, épaisseurs, tailles,
+ * opacités). Aucune valeur de jeu ici : elles sont dans `@rip/shared` (`gameConfig.ts`).
+ * Références : GDD § Rendu visuel et interface, et la maquette `docs/refs/rendu/`.
+ *
+ * Les tailles « Cells » sont en cellules de la carte : elles suivent le zoom. Les tailles « Px »
+ * (noms de lieux, HUD) sont des pixels d'écran, constants quel que soit le zoom.
+ */
+
+/** Niveau de détail du rendu : vue de jeu (environ 56 × 56 cellules) ou carte entière. */
+export type Lod = 'game' | 'strategic';
+
+export const theme = {
+  /** Unités du monde Pixi par cellule de la carte. */
+  worldPxPerCell: 32,
+
+  camera: {
+    /** Cellules visibles sur le plus petit côté de l'écran en vue de jeu. */
+    gameViewCells: 56,
+    /** Zoom maximal : cellules visibles sur le plus petit côté. */
+    minVisibleCells: 18,
+    /** Au-delà de ce nombre de cellules visibles, on passe en vue stratégique. */
+    strategicFromCells: 90,
+    /** Facteur de zoom par cran de molette (deltaY de 100). */
+    wheelZoomStep: 1.18,
+  },
+
+  /** GDD § Couches : fond anthracite, masses grises en bordure. */
+  background: {
+    map: 0x232120,
+    outside: 0x3c3a37,
+    outsideEdge: 0x161514,
+    /** Ombre portée du bord de la carte sur les masses grises (cellules). */
+    edgeShadowCells: 0.6,
+  },
+
+  /** Terrasses d'altitude (maquette : 28 m, très discrètes). */
+  relief: {
+    /** 20 pixels par cellule : trait d'un pixel environ en vue de jeu (2 800 × 2 800 pour 140 cellules). */
+    texturePxPerCell: 20,
+    terraceMeters: 28,
+    baseMeters: 270,
+    /** Éclaircissement par terrasse (sur 255), plafonné à `maxTerraces`. */
+    liftPerTerrace: 3,
+    maxTerraces: 9,
+    /** Lissage de l'altitude avant découpage, en cellules (écart type). */
+    smoothingCells: 1.2,
+    edge: 0x171615,
+    /** Reflet clair décalé sous le trait (sur 255). */
+    edgeHighlight: 8,
+  },
+
+  /** Nuages de points ternes (GDD : vert-gris désaturé, jamais un aplat). */
+  forest: {
+    seed: 7,
+    colors: [0x465449, 0x3a473e, 0x526154],
+    alpha: 0.85,
+    game: { dotsPerCell: 18, radiusMinCells: 0.045, radiusMaxCells: 0.095 },
+    strategic: { dotsPerCell: 4, radiusMinCells: 0.07, radiusMaxCells: 0.14 },
+  },
+
+  /** Ruisseaux en trait fin bleu-gris, ponts en petit carré cerclé. */
+  water: {
+    colors: { river: 0x64869a, stream: 0x64869a, ditch: 0x4b5f6a },
+    widthCells: { river: 0.16, stream: 0.1, ditch: 0.05 },
+    simplifyToleranceCells: 0.45,
+    smoothingPasses: 3,
+    bridge: 0xeee9dc,
+    /** Plus large que la route principale, pour que le carré dépasse du tracé qui le recouvre. */
+    bridgeSizeCells: 0.8,
+    bridgeLineCells: 0.07,
+  },
+
+  /** Routes : le héros visuel, trois épaisseurs et trois teintes. Les chemins seulement en vue de jeu. */
+  roads: {
+    main: { color: 0xeee9dc, widthCells: 0.5 },
+    secondary: { color: 0xaaa69b, widthCells: 0.3 },
+    path: { color: 0x5c5953, widthCells: 0.11 },
+    /** Tolérance de simplification de l'escalier de la grille, en cellules. */
+    simplifyToleranceCells: 0.75,
+    /** Passes de lissage de Chaikin. */
+    smoothingPasses: 3,
+  },
+
+  /** Bâtiments : blocs gris extrudés avec ombre portée (empreintes OSM en rectangles orientés). */
+  buildings: {
+    roof: 0x9e9b94,
+    wall: 0x54514d,
+    shadow: 0x0c0b0b,
+    shadowAlpha: 0.55,
+    /** Hauteur apparente : base + part de la racine de la surface, ± variation, en cellules. */
+    heightBaseCells: 0.1,
+    heightPerSqrtAreaCells: 0.3,
+    heightJitterCells: 0.05,
+    /** Décalage de l'ombre (vers le sud-est) par unité de hauteur. */
+    shadowOffset: { x: 0.9, y: 1.1 },
+    /** Taille minimale dessinée d'un côté, en cellules. */
+    minSideCells: 0.14,
+  },
+
+  /** Territoires : aplat translucide, contour net. */
+  territories: {
+    fillAlpha: 0.14,
+    outlineAlpha: 0.92,
+    outlineCells: { game: 0.07, strategic: 0.12 },
+  },
+
+  /** Couleurs des joueurs (GDD § Couleurs des joueurs), du joueur 1 au joueur 8. */
+  players: [
+    0xe83a3a, // 1 rouge vif
+    0x3a66f0, // 2 bleu vif
+    0xf0c828, // 3 jaune
+    0xff8a1f, // 4 orange
+    0xa64dff, // 5 violet
+    0x22d3ee, // 6 cyan
+    0x2ee6a6, // 7 menthe / turquoise (valeur citée par le GDD)
+    0xb6f23a, // 8 vert citron lumineux
+  ],
+
+  /** Noms de lieux : capitales espacées, contour sombre. */
+  labels: {
+    fontFamily: 'Inter, "Helvetica Neue", Arial, sans-serif',
+    color: 0xd6d1c6,
+    stroke: 0x1e1c1b,
+    strokeWidth: 3,
+    hamletSizePx: 12,
+    vaourSizePx: 16,
+    letterSpacing: 1.6,
+    vaourLetterSpacing: 2.6,
+    vaourPill: 0x3c3a38,
+    vaourPillAlpha: 0.94,
+    vaourText: 0xeee9dc,
+    /** Décalage vertical du nom au-dessus du lieu, en pixels d'écran. */
+    offsetPx: 20,
+    localityRing: 0xd6d1c6,
+    localityRadiusPx: 3.2,
+  },
+
+  /** Bataillons : un point par homme ; ordres en pointillé blanc, cercle au milieu, flèche. */
+  battalions: {
+    dotSpacingCells: 0.28,
+    dotRadiusCells: 0.087,
+    order: 0xf2eee4,
+    orderWidthCells: 0.07,
+    dashCells: 0.18,
+    gapCells: 0.2,
+    markerRadiusCells: 0.2,
+    markerDotCells: 0.06,
+    arrowCells: 0.38,
+  },
+
+  /** HUD (React) : variables CSS appliquées au démarrage. */
+  hud: {
+    fontFamily: 'Inter, "Helvetica Neue", Arial, sans-serif',
+    panel: 'rgba(35, 33, 32, 0.8)',
+    bar: 'rgba(45, 43, 41, 0.96)',
+    button: '#42403e',
+    buttonText: '#c8c4ba',
+    text: '#eee9dc',
+    mutedText: '#aaa69e',
+    validate: '#eae6da',
+    validateShade: '#969288',
+    validateText: '#262423',
+    unitIcon: '#82a0ff',
+    gaugeTrack: '#464442',
+    gaugeFill: '#eee9dc',
+    /** Couleur de marque, réservée aux petits accents de menu (jamais sur la carte). */
+    brand: '#ff00ff',
+  },
+} as const;
+
+/** Variables CSS du HUD, dérivées du thème (`brandColor` → `--hud-brand-color`). */
+export function hudCssVariables(): Record<string, string> {
+  const variables: Record<string, string> = { '--hud-font': theme.hud.fontFamily };
+  for (const [key, value] of Object.entries(theme.hud)) {
+    if (key !== 'fontFamily') {
+      variables[`--hud-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`] = value;
+    }
+  }
+  return variables;
+}

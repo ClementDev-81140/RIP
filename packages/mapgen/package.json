@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "fetch-data": "node --conditions=source src/cli.ts fetch",
+    "fetch-footprints": "node --conditions=source src/cli.ts fetch-footprints",
     "generate": "node --conditions=source src/cli.ts generate"
   },
   "dependencies": {

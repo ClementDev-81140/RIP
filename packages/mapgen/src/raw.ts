@@ -7,6 +7,7 @@ export const RAW_FILES = {
   place: 'overpass-place.json',
   osm: 'overpass-features.json',
   buildings: 'overpass-buildings.json',
+  buildingFootprints: 'overpass-building-footprints.json',
   elevation: 'ign-elevation.json',
   metadata: 'metadata.json',
 } as const;
@@ -26,6 +27,11 @@ export interface RawMetadata {
     readonly resource: string;
     readonly sampling: string;
     readonly batchSize: number;
+  };
+  /** Empreintes des bâtiments, téléchargées à part (jalon M3). */
+  readonly buildingFootprints?: {
+    readonly retrievedAt: string;
+    readonly query: string;
   };
 }
 

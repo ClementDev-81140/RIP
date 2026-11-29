@@ -5,8 +5,9 @@ Produit `maps/vaour.json`, la carte de Vaour au format `GameMap` de `@rip/shared
 ## Commandes
 
 ```
-pnpm --filter mapgen fetch-data   # télécharge les données brutes dans data/raw/ (réseau)
-pnpm --filter mapgen generate     # produit maps/vaour.json depuis data/raw/ (sans réseau)
+pnpm --filter mapgen fetch-data         # télécharge les données brutes dans data/raw/ (réseau)
+pnpm --filter mapgen fetch-footprints   # télécharge seulement les empreintes des bâtiments (réseau)
+pnpm --filter mapgen generate           # produit maps/vaour.json et maps/vaour-buildings.json (sans réseau)
 pnpm --filter client preview:png  # redessine docs/refs/map-preview.png depuis maps/vaour.json
 ```
 
@@ -16,13 +17,15 @@ Les scripts tournent directement sur les sources TypeScript (Node 24 retire les 
 
 ## Données
 
-| Fichier                           | Contenu                                                                                   |
-| --------------------------------- | ----------------------------------------------------------------------------------------- |
-| `data/raw/overpass-place.json`    | Réponse Overpass qui localise le nœud `place` de Vaour dans le Tarn                       |
-| `data/raw/overpass-features.json` | Routes, forêts, cours d'eau, ponts et lieux de l'emprise (avec une marge de 250 m)        |
-| `data/raw/ign-elevation.json`     | Altitudes IGN RGE ALTI® au centre de chaque cellule, ligne par ligne depuis le nord-ouest |
-| `data/raw/metadata.json`          | Date de récupération, requêtes, services et paramètres de la grille                       |
-| `maps/vaour.json`                 | Carte générée (commitée, régénérée à l'identique par `generate`)                          |
+| Fichier                                      | Contenu                                                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `data/raw/overpass-place.json`               | Réponse Overpass qui localise le nœud `place` de Vaour dans le Tarn                                            |
+| `data/raw/overpass-features.json`            | Routes, forêts, cours d'eau, ponts et lieux de l'emprise (avec une marge de 250 m)                             |
+| `data/raw/ign-elevation.json`                | Altitudes IGN RGE ALTI® au centre de chaque cellule, ligne par ligne depuis le nord-ouest                      |
+| `data/raw/overpass-building-footprints.json` | Empreintes (contours) des 713 bâtiments de `overpass-buildings.json`, requête `way(id:…);out geom;` (jalon M3) |
+| `data/raw/metadata.json`                     | Date de récupération, requêtes, services et paramètres de la grille                                            |
+| `maps/vaour.json`                            | Carte générée (commitée, régénérée à l'identique par `generate`)                                               |
+| `maps/vaour-buildings.json`                  | Couche des bâtiments pour le rendu du client (commitée, régénérée à l'identique par `generate`)                |
 
 Les réponses brutes sont enregistrées telles que reçues, sans espaces inutiles. La génération est déterministe : même données brutes, même fichier au caractère près, sans horodatage de génération. Un test vérifie que `maps/vaour.json` correspond aux données brutes commitées.
 
@@ -31,7 +34,18 @@ Les réponses brutes sont enregistrées telles que reçues, sans espaces inutile
 - **OpenStreetMap** : © les contributeurs d'OpenStreetMap, données sous licence [ODbL 1.0](https://opendatacommons.org/licenses/odbl/). `vaour.json` est une base de données dérivée, elle aussi sous ODbL, et toute carte distribuée doit porter l'attribution.
 - **Relief** : IGN RGE ALTI® via le service d'altimétrie de la Géoplateforme (`ign_rge_alti_wld`), sous [Licence Ouverte Etalab 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
 
-Les attributions sont aussi inscrites dans `meta.sources` du fichier de carte.
+Les attributions sont aussi inscrites dans `meta.sources` du fichier de carte, et dans `sources` de `vaour-buildings.json` (base dérivée d'OpenStreetMap, sous ODbL elle aussi).
+
+## Couche des bâtiments (`maps/vaour-buildings.json`)
+
+Utilisée seulement par le rendu du client (blocs extrudés), jamais par les règles du jeu. Format `BuildingLayer` de `@rip/shared` (`src/map/buildingLayer.ts`) :
+
+1. chaque empreinte OpenStreetMap est projetée dans la grille avec la même projection que la carte ;
+2. elle est simplifiée en **rectangle orienté d'aire minimale** (enveloppe convexe, puis un côté du rectangle sur chaque côté de l'enveloppe) ;
+3. un bâtiment est gardé si le centre de ce rectangle tombe dans la grille (622 sur 713) ;
+4. chaque bâtiment est écrit `[osmId, centreX, centreY, largeur, longueur, angle]`, en cellules (3 décimales) et radians (4 décimales), trié par identifiant OSM, un par ligne.
+
+Les empreintes ont été téléchargées à part (`fetch-footprints`) parce que `overpass-buildings.json` ne contient que le centre de chaque bâtiment. La génération reste sans réseau ; un test vérifie que le fichier commité correspond aux données brutes.
 
 ## Format du fichier
 

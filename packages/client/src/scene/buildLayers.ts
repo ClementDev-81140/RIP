@@ -27,6 +27,7 @@ import {
 } from 'pixi.js';
 import type { DemoBattalion } from '../fixtures/demo.ts';
 import { theme, type Lod } from '../theme.ts';
+import { regionOutlines, signedArea } from './contours.ts';
 import { forestDots } from './forest.ts';
 import { smoothNetwork, type Point } from './polylines.ts';
 import { reliefImage, type RgbaImage } from './relief.ts';
@@ -35,17 +36,19 @@ const U = theme.worldPxPerCell;
 
 export type PerLod<T> = Record<Lod, T>;
 
+const flat = (points: readonly Point[]) => points.flatMap((p) => [p.x, p.y]);
+
 const playerColor = (player: number) => theme.players[player - 1] ?? 0xffffff;
 
 /** Texture depuis des octets RGBA, sans canevas 2D intermédiaire. */
-function textureFromImage(image: RgbaImage, nearest = false): Texture {
+function textureFromImage(image: RgbaImage): Texture {
   return new Texture({
     source: new BufferImageSource({
       resource: new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength),
       width: image.width,
       height: image.height,
       alphaMode: 'premultiply-alpha-on-upload',
-      scaleMode: nearest ? 'nearest' : 'linear',
+      scaleMode: 'linear',
     }),
   });
 }
@@ -109,11 +112,10 @@ function dotTexture(): Texture {
 export function buildForests(map: GameMap): PerLod<ParticleContainer> {
   const texture = dotTexture();
   const forestCode = TERRAIN_CODES.forest;
-  const isForest = (cell: number) =>
-    map.terrain[Math.floor(cell / map.width)]?.[cell % map.width] === forestCode;
+  const isForest = (x: number, y: number) => map.terrain[y]?.[x] === forestCode;
   const build = (lod: Lod) => {
     const options = theme.forest[lod];
-    const dots = forestDots(isForest, map.width * map.height, map.width, {
+    const dots = forestDots(isForest, map.width, map.height, {
       ...options,
       shades: theme.forest.colors.length,
       seed: theme.forest.seed,
@@ -243,56 +245,62 @@ export function buildRoads(map: GameMap): { container: Container; paths: Graphic
   return { container, paths: graphics[0] ?? new Graphics() };
 }
 
-/** Territoires : aplat translucide (texture d'un pixel par cellule) et contour net par joueur. */
+/** Le point est-il dans la boucle (règle pair-impair) ? */
+function insideLoop(p: Point, loop: readonly Point[]): boolean {
+  let inside = false;
+  for (let i = 0, k = loop.length - 1; i < loop.length; k = i++) {
+    const a = loop[i] as Point;
+    const b = loop[k] as Point;
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Territoires : frontières lisses (courbes de niveau de la carte des propriétaires, au milieu
+ * des cellules, simplifiées puis lissées). Le même tracé sert à l'aplat translucide et au
+ * contour net ; les enclaves sont découpées dans l'aplat.
+ */
 export function buildTerritories(
   map: GameMap,
   owners: Uint8Array,
-): { fill: Sprite; outline: PerLod<Graphics> } {
-  const data = new Uint8ClampedArray(map.width * map.height * 4);
-  owners.forEach((player, cell) => {
-    if (player === 0) return;
-    const color = playerColor(player);
-    data.set(
-      [
-        (color >> 16) & 255,
-        (color >> 8) & 255,
-        color & 255,
-        Math.round(theme.territories.fillAlpha * 255),
-      ],
-      cell * 4,
-    );
-  });
-  const fill = new Sprite(textureFromImage({ width: map.width, height: map.height, data }, true));
-  fill.width = map.width * U;
-  fill.height = map.height * U;
-
-  const ownerAt = (x: number, y: number) =>
-    x < 0 || y < 0 || x >= map.width || y >= map.height ? 0 : (owners[y * map.width + x] ?? 0);
+): { fill: Graphics; outline: PerLod<Graphics> } {
+  const { toleranceCells, smoothingPasses } = theme.territories.contour;
   const players = [...new Set(owners)].filter((p) => p !== 0).sort((a, b) => a - b);
-  const build = (lod: Lod) => {
-    const g = new Graphics();
-    for (const player of players) {
-      for (let y = 0; y < map.height; y++) {
-        for (let x = 0; x < map.width; x++) {
-          if (ownerAt(x, y) !== player) continue;
-          if (ownerAt(x, y - 1) !== player) g.moveTo(x * U, y * U).lineTo((x + 1) * U, y * U);
-          if (ownerAt(x, y + 1) !== player)
-            g.moveTo(x * U, (y + 1) * U).lineTo((x + 1) * U, (y + 1) * U);
-          if (ownerAt(x - 1, y) !== player) g.moveTo(x * U, y * U).lineTo(x * U, (y + 1) * U);
-          if (ownerAt(x + 1, y) !== player)
-            g.moveTo((x + 1) * U, y * U).lineTo((x + 1) * U, (y + 1) * U);
-        }
-      }
-      g.stroke({
+  const fill = new Graphics();
+  const outline = { game: new Graphics(), strategic: new Graphics() };
+  for (const player of players) {
+    const loops = regionOutlines(
+      map.width,
+      map.height,
+      (x, y) => owners[y * map.width + x] === player,
+      toleranceCells,
+      smoothingPasses,
+    ).map((contour) => contour.points.map((p) => ({ x: p.x * U, y: p.y * U })));
+    const color = playerColor(player);
+    // Sens horaire : bord extérieur ; sens inverse : enclave, rattachée au bord qui la contient.
+    const outers = loops.filter((loop) => signedArea(loop) > 0);
+    const holes = loops.filter((loop) => signedArea(loop) < 0);
+    for (const outer of outers) {
+      fill.poly(flat(outer)).fill({ color, alpha: theme.territories.fillAlpha });
+      const inner = holes.filter((hole) => insideLoop(hole[0] as Point, outer));
+      if (inner.length === 0) continue;
+      for (const hole of inner) fill.poly(flat(hole));
+      fill.cut();
+    }
+    for (const lod of ['game', 'strategic'] as const) {
+      for (const loop of loops) outline[lod].poly(flat(loop));
+      outline[lod].stroke({
         width: theme.territories.outlineCells[lod] * U,
-        color: playerColor(player),
+        color,
         alpha: theme.territories.outlineAlpha,
-        cap: 'square',
+        join: 'round',
       });
     }
-    return g;
-  };
-  return { fill, outline: { game: build('game'), strategic: build('strategic') } };
+  }
+  return { fill, outline };
 }
 
 /** Coins d'un rectangle orienté, en unités du monde. */
@@ -317,7 +325,6 @@ function rectCorners(
   ];
 }
 
-const flat = (points: readonly Point[]) => points.flatMap((p) => [p.x, p.y]);
 const shift = (points: readonly Point[], dx: number, dy: number) =>
   points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
 
@@ -354,27 +361,33 @@ export function buildBuildings(layer: BuildingLayer): Container {
   const blocks = new Graphics();
   const sorted = [...layer.buildings].sort((a, b) => a[2] - b[2] || a[0] - b[0]);
   for (const [osmId, cx, cy, rawWidth, rawLength, angle] of sorted) {
-    const width = Math.max(style.minSideCells, rawWidth);
-    const length = Math.max(style.minSideCells, rawLength);
-    const jitter = (createRng(osmId % 2147483647).nextFloat() * 2 - 1) * style.heightJitterCells;
+    const width = Math.max(style.minSideCells, rawWidth - style.gapCells);
+    const length = Math.max(style.minSideCells, rawLength - style.gapCells);
+    const variation = (createRng(osmId % 2147483647).nextFloat() * 2 - 1) * style.heightVariation;
     const height =
-      (style.heightBaseCells + style.heightPerSqrtAreaCells * Math.sqrt(width * length) + jitter) *
+      (style.heightBaseCells + style.heightPerSqrtAreaCells * Math.sqrt(width * length)) *
+      (1 + variation) *
       U;
     const base = rectCorners(cx, cy, width, length, angle);
     const roof = shift(base, 0, -height);
-    shadows
-      .poly(
-        flat(
-          hull([
-            ...base,
-            ...shift(base, height * style.shadowOffset.x, height * style.shadowOffset.y),
-          ]),
-        ),
-      )
-      .fill({
-        color: style.shadow,
-        alpha: style.shadowAlpha,
-      });
+    // De la plus longue à la plus courte : l'ombre s'assombrit vers le pied du bloc.
+    const steps: readonly number[] = Array.from(
+      { length: style.shadowSteps },
+      (_, i) => style.shadowSteps - i,
+    );
+    for (const step of steps) {
+      const reach = (height * step) / style.shadowSteps;
+      shadows
+        .poly(
+          flat(
+            hull([
+              ...base,
+              ...shift(base, reach * style.shadowOffset.x, reach * style.shadowOffset.y),
+            ]),
+          ),
+        )
+        .fill({ color: style.shadow, alpha: style.shadowAlpha / style.shadowSteps });
+    }
     blocks.poly(flat(hull([...base, ...roof]))).fill(style.wall);
     blocks.poly(flat(roof)).fill(style.roof);
   }

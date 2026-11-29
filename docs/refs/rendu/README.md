@@ -23,3 +23,11 @@ Ces images montrent le rendu visé pour le client (jalon M3), calculé à partir
 - Les routes de `vaour.json` sont en escalier (tracé en grille) : le client doit les lisser (par exemple en les reconstruisant en polylignes simplifiées) plutôt que de les dessiner cellule par cellule.
 - Beaucoup de chemins : n'en afficher que les plus utiles selon le zoom.
 - Le dessin des bâtiments est approximatif (un bloc par centre de bâtiment, pas l'empreinte réelle).
+
+## Captures du client
+
+Produites par `pnpm --filter @rip/client capture` (Chromium sans fenêtre, 1400 × 1400) :
+
+- `client-zoom.png` : vue de jeu centrée sur Vaour ;
+- `client-zoom-max.png` : zoom maximal (18 cellules) sur une frontière de territoire, pour vérifier qu'aucun bord n'est en escalier ;
+- `client-complete.png` : carte entière.

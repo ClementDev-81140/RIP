@@ -21,7 +21,8 @@ pnpm install
 | `pnpm build`                            | Build de tous les paquets                                                         |
 | `pnpm --filter @rip/client dev`         | Client en développement : la carte de Vaour en PixiJS et le HUD                   |
 | `pnpm --filter @rip/client capture`     | Captures `docs/refs/rendu/client-*.png` (Playwright, Chromium)                    |
-| `pnpm --filter @rip/server start`       | Serveur (après `pnpm build`), `GET /health` sur le port 3000                      |
+| `pnpm --filter @rip/server dev`         | Serveur de jeu sur les sources (port 3000) : salons, placement, parties           |
+| `pnpm --filter @rip/server start`       | Serveur compilé (après `pnpm build`)                                              |
 | `pnpm --filter mapgen fetch-data`       | Télécharge les données brutes de la carte (réseau)                                |
 | `pnpm --filter mapgen generate`         | Régénère `packages/mapgen/maps/vaour.json` et `vaour-buildings.json`, sans réseau |
 | `pnpm --filter @rip/client preview:png` | Redessine `docs/refs/map-preview.png`                                             |
@@ -29,7 +30,7 @@ pnpm install
 ## Paquets
 
 - `packages/shared` : types, configuration du jeu (`gameConfig.ts`), format de carte `GameMap` et sa validation, générateur aléatoire déterministe, et la simulation de base (`src/sim/` : territoire, production de troupes et d'Argent, expansion par clic, territoire coupé, outil de rejeu).
-- `packages/server` : serveur Fastify.
+- `packages/server` : serveur Fastify et Socket.io. Salons privés en mémoire, rejoints par un lien aléatoire ; placement secret des QG ; un tour toutes les 30 s ; classement après 36 tours. Variables : `PORT` et `HOST` (3000, 0.0.0.0), `RIP_ALLOWED_ORIGINS` (origines autorisées séparées par des virgules, `https://*.exemple.fr` pour les sous-domaines ; défaut : `http://localhost:5173,http://127.0.0.1:5173`), `RIP_TIME_SCALE` (accélère tours et placement, développement) et `RIP_PLACEMENT_TIME_SCALE` (placement seul). Le client de jeu arrive dans la PR suivante du jalon M4.
 - `packages/client` : client Vite, React, TailwindCSS et PixiJS. La page principale affiche la carte de Vaour (PixiJS, couches dans l'ordre du GDD) avec des territoires et des bataillons de démonstration, et le HUD de base (React). Molette ou pincement pour zoomer, glisser pour se déplacer ; `?vue=complete` ouvre la carte entière. Les valeurs de style sont dans `src/theme.ts`. La page `/map.html` reste l'aperçu de débogage de la grille.
 - `packages/mapgen` : générateur de cartes, voir son [README](packages/mapgen/README.md).
 

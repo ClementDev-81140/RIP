@@ -300,6 +300,51 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Question** : faut-il les retirer du territoire contrôlable (Q27) ?
 - **Défaut** : non, le défaut Q27 ne le prévoit pas : elles comptent dans le dénominateur (19 441 cellules). L'effet sur les seuils de victoire est de 0,26 %.
 
+## Serveur et salons (M4)
+
+### Q45. Durée du placement secret des QG
+
+- **Statut** : ouverte
+- **GDD** (§ Départ, économie et expansion par clic) : chaque joueur place son QG « en secret et simultanément ». Aucune durée n'est donnée.
+- **Question** : combien de temps dure la phase de placement, et que devient un joueur qui n'a rien posé ?
+- **Défaut** : 60 s (`server.placementSeconds`). La phase finit plus tôt quand tous les joueurs ont validé. Un joueur sans QG valide en reçoit un tiré au sort à partir de la graine de la partie (`server.autoPlacementAttempts` = 2 000 essais, puis un balayage complet de la carte).
+
+### Q46. Durée de vie des salons
+
+- **Statut** : ouverte
+- **GDD** : rien, hors du mode asynchrone (M9, base de données).
+- **Question** : combien de temps garder un salon où plus personne n'est connecté, et combien de salons un serveur accepte-t-il ?
+- **Défaut** : un salon sans joueur connecté est supprimé au bout de 10 minutes (`server.emptyRoomRetentionSeconds` = 600), partie en cours comprise. Au plus 200 salons ouverts (`server.maxRooms`). Les salons vivent en mémoire : un redémarrage du serveur les efface.
+
+### Q47. Limites des messages des joueurs
+
+- **Statut** : ouverte
+- **GDD** : rien.
+- **Question** : quelle taille et quel débit accepter pour les messages d'un joueur ?
+- **Défaut** : 1 024 octets de JSON par message (`server.maxMessageBytes`). Le débit suit un seau à jetons de 8 messages par seconde, avec une rafale de 20 (`server.rateLimit`). Au-delà, le message est ignoré, et une seule alerte est envoyée par rafale.
+
+### Q48. Nom des joueurs et identifiants
+
+- **Statut** : ouverte
+- **GDD** (§ Vision et identité) : des salons privés entre amis, sans compte avant M10.
+- **Question** : quelle longueur de nom autoriser, et quelle taille donner au lien de salon et au jeton de session ?
+- **Défaut** : un nom de 1 à 20 caractères (`server.playerNameMaxLength`), sans caractère de contrôle. Lien de salon de 16 octets aléatoires, soit 22 caractères. Jeton de session de 32 octets, soit 43 caractères. Les deux viennent de `node:crypto`.
+
+### Q49. Plus aucune place pour un QG
+
+- **Statut** : ouverte
+- **Constat** : à 7 ou 8 joueurs, des QG bien étalés peuvent ne laisser aucune cellule à 800 m de tous les autres. Chaque QG interdit un disque d'environ 3 200 cellules, sur 19 600.
+- **Question** : que faire d'un joueur qui ne peut plus placer son QG ?
+- **Défaut** : il ne joue pas la partie et la regarde en spectateur. Le serveur le journalise. Une autre piste serait de réduire la distance minimale pour lui.
+- **Remarque** : un refus de placement est toujours générique. En multipliant les essais, un joueur peut quand même deviner la zone d'un QG déjà posé. C'est inhérent à la règle « refus si trop près ».
+
+### Q50. Critères du classement de fin de partie
+
+- **Statut** : ouverte
+- **GDD** (§ Seuil dégressif, ligne « Fin ») : « Classement : territoire, QG tenus, villages, Vaour ».
+- **Question** : ces critères départagent-ils dans cet ordre, l'un après l'autre ?
+- **Défaut** : au jalon M4, le classement ne tient compte que de la part du territoire contrôlable (`ranking`). Deux joueurs à égalité ont le même rang. Les autres critères viendront avec la victoire, au jalon M8.
+
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).

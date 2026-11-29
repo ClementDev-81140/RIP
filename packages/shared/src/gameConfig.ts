@@ -510,6 +510,32 @@ export const gameConfig = deepFreeze({
     realtimeGuardianAfterSeconds: 60,
     asyncGuardianAfterTurns: 3,
   },
+
+  // Serveur et salons (jalon M4). Le GDD ne fixe aucune de ces valeurs : salons privés entre amis
+  // (§ Vision et identité), placement secret et simultané des QG (§ Départ, économie et expansion
+  // par clic), tour de 30 s en temps réel (`clock.realtime`).
+  server: {
+    /** Durée de la phase de placement secret des QG, en secondes (DÉFAUT Q45). */
+    placementSeconds: 60,
+    /** Essais aléatoires du placement automatique d'un QG avant un balayage complet (DÉFAUT Q45). */
+    autoPlacementAttempts: 2000,
+    /** Conservation d'un salon sans aucun joueur connecté, en secondes (DÉFAUT Q46). */
+    emptyRoomRetentionSeconds: 600,
+    /** Nombre maximal de salons ouverts en même temps sur un serveur (DÉFAUT Q46). */
+    maxRooms: 200,
+    /** Taille maximale d'un message de joueur, en octets de JSON (DÉFAUT Q47). */
+    maxMessageBytes: 1024,
+    /** Débit de messages par joueur : seau à jetons (DÉFAUT Q47). */
+    rateLimit: {
+      messagesPerSecond: 8,
+      burst: 20,
+    },
+    /** Longueur maximale du nom d'un joueur, en caractères (DÉFAUT Q48). */
+    playerNameMaxLength: 20,
+    /** Octets aléatoires du lien de salon et du jeton de session (DÉFAUT Q48). */
+    roomIdBytes: 16,
+    sessionTokenBytes: 32,
+  },
 } as const);
 
 export type GameConfig = typeof gameConfig;

@@ -1,8 +1,10 @@
 export { applyOrder } from './orders.ts';
-export { createGame } from './createGame.ts';
+export { createGame, hqSiteError } from './createGame.ts';
+export type { HqSiteError } from './createGame.ts';
+export { autoPlaceHqs, canPlaceHq } from './placement.ts';
 export { hashState, runGame } from './replay.ts';
 export type { GameSetup, OrderScript, ReplayResult } from './replay.ts';
-export { cellCoord, cellIndex, prepareMap } from './simMap.ts';
+export { cellCoord, cellDistance, cellIndex, isInside, prepareMap } from './simMap.ts';
 export type { SimMap, SimPlace } from './simMap.ts';
 export { GAME_STATE_VERSION } from './state.ts';
 export type {
@@ -22,5 +24,13 @@ export type {
   SetupResult,
   TurnResult,
 } from './state.ts';
-export { territoryCells, territoryShare } from './territory.ts';
+export {
+  ranking,
+  reserveCap,
+  reserveCapFor,
+  territoryCells,
+  territoryShare,
+  victoryThreshold,
+} from './territory.ts';
+export type { RankingEntry } from './territory.ts';
 export { advanceTurn } from './turn.ts';

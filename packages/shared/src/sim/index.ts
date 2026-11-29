@@ -1,4 +1,24 @@
 export { applyOrder } from './orders.ts';
+export {
+  dominantType,
+  emptyComposition,
+  recruitCost,
+  speedOn,
+  strength,
+  upkeep,
+  visionRange,
+} from './battalions.ts';
+export { areHostile } from './battalionTurn.ts';
+export { findPath, pathTurns, stepTurns } from './pathfinding.ts';
+export {
+  battalionViewers,
+  garrisonViewers,
+  seenBy,
+  sees,
+  visibleCells,
+  viewerReach,
+} from './vision.ts';
+export type { Viewer } from './vision.ts';
 export { createGame, hqSiteError } from './createGame.ts';
 export type { HqSiteError } from './createGame.ts';
 export { autoPlaceHqs, canPlaceHq } from './placement.ts';
@@ -8,7 +28,16 @@ export { cellCoord, cellDistance, cellIndex, isInside, prepareMap } from './simM
 export type { SimMap, SimPlace } from './simMap.ts';
 export { GAME_STATE_VERSION } from './state.ts';
 export type {
+  BattalionOrder,
+  BattalionState,
+  BattalionTrack,
+  Composition,
   ExpandOrder,
+  MergeOrder,
+  MoveOrder,
+  PostureOrder,
+  RecruitOrder,
+  SplitOrder,
   GameState,
   Order,
   OrderError,

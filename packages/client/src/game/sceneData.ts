@@ -57,7 +57,9 @@ export function sceneMarkers(
     for (const push of player.pushes) addPush(color, coord(push.targetCell, width), false);
   });
   const ownColor = view.own ? (colors[view.own.index] ?? 0) : 0;
-  for (const order of pending) addPush(ownColor, order.target, true);
+  for (const order of pending) {
+    if (order.type === 'expand') addPush(ownColor, order.target, true);
+  }
   return {
     hqs: view.players.map((player, i) => ({
       cell: coord(player.hqCell, width),

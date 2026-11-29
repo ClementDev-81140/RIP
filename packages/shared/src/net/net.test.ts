@@ -43,6 +43,50 @@ describe('validation des messages du client', () => {
     });
   });
 
+  it('accepte les ordres de bataillon bien formés', () => {
+    expect(parseClientMessage({ type: 'recruit', men: { infantry: 20, scouts: 5, x: 1 } })).toEqual(
+      {
+        type: 'recruit',
+        men: { infantry: 20, cavalry: 0, scouts: 5, engineers: 0, artillery: 0 },
+      },
+    );
+    expect(parseClientMessage({ type: 'move', battalion: 3, destination: { x: 4, y: 5 } })).toEqual(
+      { type: 'move', battalion: 3, destination: { x: 4, y: 5 }, waypoints: [] },
+    );
+    expect(
+      parseClientMessage({
+        type: 'move',
+        battalion: 3,
+        destination: { x: 4, y: 5 },
+        waypoints: [{ x: 1, y: 1 }],
+      }),
+    ).toEqual({
+      type: 'move',
+      battalion: 3,
+      destination: { x: 4, y: 5 },
+      waypoints: [{ x: 1, y: 1 }],
+    });
+    expect(
+      parseClientMessage({ type: 'split', battalion: 2, share: 0.5, types: ['cavalry'] }),
+    ).toEqual({ type: 'split', battalion: 2, share: 0.5, types: ['cavalry'] });
+    expect(parseClientMessage({ type: 'split', battalion: 2, share: 0.5 })).toEqual({
+      type: 'split',
+      battalion: 2,
+      share: 0.5,
+      types: [],
+    });
+    expect(parseClientMessage({ type: 'merge', battalion: 2, into: 1 })).toEqual({
+      type: 'merge',
+      battalion: 2,
+      into: 1,
+    });
+    expect(parseClientMessage({ type: 'setPosture', battalion: 1, posture: 'hold' })).toEqual({
+      type: 'setPosture',
+      battalion: 1,
+      posture: 'hold',
+    });
+  });
+
   it.each([
     null,
     42,
@@ -67,6 +111,26 @@ describe('validation des messages du client', () => {
     { type: 'expand', target: { x: 1, y: 2 } },
     { type: 'expand', target: { x: 1, y: 2 }, share: Number.NaN },
     { type: 'expand', target: { x: 1, y: 2 }, share: '0.5' },
+    { type: 'recruit' },
+    { type: 'recruit', men: [20] },
+    { type: 'recruit', men: { infantry: 2.5 } },
+    { type: 'recruit', men: { infantry: -1 } },
+    { type: 'recruit', men: { infantry: '3' } },
+    { type: 'move', battalion: 0, destination: { x: 1, y: 1 } },
+    { type: 'move', battalion: 1.5, destination: { x: 1, y: 1 } },
+    { type: 'move', battalion: 1 },
+    { type: 'move', battalion: 1, destination: { x: 1, y: 1 }, waypoints: {} },
+    {
+      type: 'move',
+      battalion: 1,
+      destination: { x: 1, y: 1 },
+      waypoints: Array.from({ length: 9 }, () => ({ x: 1, y: 1 })),
+    },
+    { type: 'split', battalion: 1, share: Number.POSITIVE_INFINITY },
+    { type: 'split', battalion: 1, share: 0.5, types: ['dragons'] },
+    { type: 'split', battalion: 1, share: 0.5, types: ['cavalry', 'cavalry'] },
+    { type: 'merge', battalion: 1 },
+    { type: 'setPosture', battalion: 1, posture: 'fuite' },
   ])('refuse un message mal formé : %j', (raw) => {
     expect(parseClientMessage(raw)).toBeNull();
   });
@@ -109,10 +173,10 @@ describe('vue d’un joueur (viewFor)', () => {
   });
 
   it('donne ses ressources au joueur et cache celles des autres', () => {
-    const own = viewFor(state, P1);
+    const own = viewFor(map, state, P1);
     expect(own.own).toMatchObject({ index: 0, reserve: 75, money: 200 });
     expect(own.players[0]?.pushes[0]?.troops).toBe(75);
-    const other = viewFor(state, P2);
+    const other = viewFor(map, state, P2);
     expect(other.own?.index).toBe(1);
     expect(other.players[0]?.pushes[0]).toEqual({
       id: 1,
@@ -120,13 +184,13 @@ describe('vue d’un joueur (viewFor)', () => {
       troops: null,
     });
     expect(JSON.stringify(other)).not.toContain('"reserve":75');
-    expect(viewFor(state, null).own).toBeNull();
+    expect(viewFor(map, state, null).own).toBeNull();
   });
 
   it('donne le classement seulement à la fin', () => {
-    expect(viewFor(state, P1).ranking).toBeNull();
+    expect(viewFor(map, state, P1).ranking).toBeNull();
     const ended = { ...state, turn: gameConfig.clock.turnsPerGame };
-    const view = viewFor(ended, P1);
+    const view = viewFor(map, ended, P1);
     expect(view.over).toBe(true);
     expect(view.ranking?.map((entry) => entry.playerId)).toHaveLength(2);
   });

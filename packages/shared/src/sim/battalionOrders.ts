@@ -1,0 +1,259 @@
+/**
+ * Ordres de bataillon (GDD « Bataillons, vision et ravitaillement », « Postures ») : recrutement,
+ * déplacement, détachement, fusion et posture. Chaque ordre est validé contre l'état courant ;
+ * un ordre invalide donne une erreur typée, jamais une exception.
+ */
+import { gameConfig } from '../gameConfig.ts';
+import { BATTALION_TYPES, POSTURES, type BattalionType } from '../types.ts';
+import { emptyComposition, recruitCost, strength } from './battalions.ts';
+import { findPath } from './pathfinding.ts';
+import { cellIndex, isInside, type SimMap } from './simMap.ts';
+import type {
+  BattalionOrder,
+  BattalionState,
+  GameState,
+  MergeOrder,
+  MoveOrder,
+  OrderError,
+  OrderResult,
+  RecruitOrder,
+  SplitOrder,
+} from './state.ts';
+
+const EPSILON = 1e-9;
+
+const reject = (code: OrderError['code'], message: string): OrderResult => ({
+  ok: false,
+  error: { code, message },
+});
+
+const withBattalions = (
+  state: GameState,
+  battalions: readonly BattalionState[],
+  changes: Partial<GameState> = {},
+): OrderResult => ({ ok: true, state: { ...state, battalions, ...changes } });
+
+/** Cellule où apparaît un bataillon recruté (DÉFAUT Q51) : le QG s'il est tenu, sinon le plus gros lieu tenu. */
+function spawnCell(state: GameState, playerIndex: number): number | null {
+  const owned = (cell: number) => state.owner[cell] === playerIndex + 1;
+  const hq = state.players[playerIndex]?.hqCell;
+  for (const type of gameConfig.battalions.recruitment.spawnPlaceTypes) {
+    if (type === 'hq') {
+      if (hq !== undefined && owned(hq)) return hq;
+      continue;
+    }
+    const place = state.places.find((p) => p.type === type && owned(p.cell));
+    if (place) return place.cell;
+  }
+  return null;
+}
+
+/** Composition valide : entiers positifs ou nuls pour chaque type, rien d'autre. */
+const isComposition = (men: RecruitOrder['men']): boolean =>
+  BATTALION_TYPES.every((type) => Number.isInteger(men[type]) && men[type] >= 0);
+
+function recruit(state: GameState, order: RecruitOrder, playerIndex: number): OrderResult {
+  const player = state.players[playerIndex];
+  if (!player) return reject('unknownPlayer', 'Joueur inconnu.');
+  if (!isComposition(order.men) || strength(order.men) < 1) {
+    return reject('invalidComposition', 'Composition invalide : au moins un homme, en entiers.');
+  }
+  const locked = gameConfig.battalions.recruitment.lockedTypes as readonly BattalionType[];
+  if (locked.some((type) => order.men[type] > 0)) {
+    return reject('typeLocked', 'Le génie et l’artillerie demandent un atelier.');
+  }
+  if (strength(order.men) > gameConfig.battalions.maxStrength) {
+    return reject(
+      'tooManyMen',
+      `Un bataillon compte au plus ${String(gameConfig.battalions.maxStrength)} hommes.`,
+    );
+  }
+  const cost = recruitCost(order.men);
+  if (cost.troops > player.reserve + EPSILON) {
+    return reject('noTroops', 'Pas assez de troupes en réserve.');
+  }
+  if (cost.money > player.money + EPSILON) {
+    return reject('noMoney', 'Pas assez d’Argent.');
+  }
+  const cell = spawnCell(state, playerIndex);
+  if (cell === null) {
+    return reject('noSpawnPoint', 'Aucun lieu tenu où faire apparaître le bataillon.');
+  }
+  const men = emptyComposition();
+  for (const type of BATTALION_TYPES) men[type] = order.men[type];
+  const battalion: BattalionState = {
+    id: state.nextBattalionId,
+    owner: playerIndex,
+    men,
+    cell,
+    path: [],
+    progress: 0,
+    posture: gameConfig.battalions.defaultPosture,
+    experience: 0,
+    disorganization: 0,
+    holdTurns: 0,
+  };
+  const players = state.players.map((p, i) =>
+    i === playerIndex
+      ? {
+          ...p,
+          reserve: Math.max(0, p.reserve - cost.troops),
+          money: Math.max(0, p.money - cost.money),
+        }
+      : p,
+  );
+  return withBattalions(state, [...state.battalions, battalion], {
+    players,
+    nextBattalionId: state.nextBattalionId + 1,
+  });
+}
+
+/** Bataillon de l'ordre, s'il existe et appartient au joueur. */
+function ownBattalion(
+  state: GameState,
+  id: number,
+  playerIndex: number,
+): BattalionState | OrderError {
+  const battalion = state.battalions.find((b) => b.id === id);
+  if (!battalion) return { code: 'unknownBattalion', message: 'Bataillon inconnu.' };
+  if (battalion.owner !== playerIndex) {
+    return { code: 'notYourBattalion', message: 'Ce bataillon n’est pas le tien.' };
+  }
+  return battalion;
+}
+
+const isError = (value: BattalionState | OrderError): value is OrderError => 'code' in value;
+
+function move(map: SimMap, state: GameState, order: MoveOrder, playerIndex: number): OrderResult {
+  const battalion = ownBattalion(state, order.battalion, playerIndex);
+  if (isError(battalion)) return { ok: false, error: battalion };
+  if (order.waypoints.length > gameConfig.battalions.movement.maxWaypoints) {
+    return reject(
+      'tooManyWaypoints',
+      `Au plus ${String(gameConfig.battalions.movement.maxWaypoints)} points de passage.`,
+    );
+  }
+  const stops = [...order.waypoints, order.destination];
+  if (!stops.every((cell) => isInside(map, cell))) {
+    return reject('targetOutsideMap', 'Une étape est hors de la carte.');
+  }
+  const path: number[] = [];
+  let from = battalion.cell;
+  for (const stop of stops) {
+    const to = cellIndex(map, stop);
+    const leg = findPath(map, from, to, battalion.men);
+    if (leg === null) return reject('noPath', 'Aucun chemin praticable vers cette cellule.');
+    path.push(...leg);
+    from = to;
+  }
+  // Un pas commencé n'est gardé que si le nouvel itinéraire passe par la même cellule.
+  const progress = path[0] !== undefined && path[0] === battalion.path[0] ? battalion.progress : 0;
+  return withBattalions(
+    state,
+    state.battalions.map((b) => (b.id === battalion.id ? { ...b, path, progress } : b)),
+  );
+}
+
+function split(state: GameState, order: SplitOrder, playerIndex: number): OrderResult {
+  const battalion = ownBattalion(state, order.battalion, playerIndex);
+  if (isError(battalion)) return { ok: false, error: battalion };
+  const types = new Set(order.types.length === 0 ? BATTALION_TYPES : order.types);
+  const validTypes = order.types.every((type) => BATTALION_TYPES.includes(type));
+  if (!validTypes || !(order.share > 0 && order.share <= 1)) {
+    return reject('invalidComposition', 'Détachement invalide : part dans ]0, 1] et types connus.');
+  }
+  const detached = emptyComposition();
+  const kept = emptyComposition();
+  for (const type of BATTALION_TYPES) {
+    const men = battalion.men[type];
+    detached[type] = types.has(type) ? Math.round(men * order.share) : 0;
+    kept[type] = men - detached[type];
+  }
+  if (strength(detached) < 1 || strength(kept) <= 0) {
+    return reject('invalidComposition', 'Le détachement doit laisser des hommes des deux côtés.');
+  }
+  const newBattalion: BattalionState = {
+    ...battalion,
+    id: state.nextBattalionId,
+    men: detached,
+    path: [],
+    progress: 0,
+    posture: gameConfig.battalions.defaultPosture,
+    holdTurns: 0,
+  };
+  return withBattalions(
+    state,
+    [
+      ...state.battalions.map((b) => (b.id === battalion.id ? { ...b, men: kept } : b)),
+      newBattalion,
+    ],
+    { nextBattalionId: state.nextBattalionId + 1 },
+  );
+}
+
+function merge(state: GameState, order: MergeOrder, playerIndex: number): OrderResult {
+  const source = ownBattalion(state, order.battalion, playerIndex);
+  if (isError(source)) return { ok: false, error: source };
+  const target = ownBattalion(state, order.into, playerIndex);
+  if (isError(target)) return { ok: false, error: target };
+  if (source.id === target.id || source.cell !== target.cell) {
+    return reject('notSameCell', 'Deux bataillons distincts sur la même cellule fusionnent.');
+  }
+  const sourceMen = strength(source.men);
+  const targetMen = strength(target.men);
+  const total = sourceMen + targetMen;
+  if (total > gameConfig.battalions.maxStrength) {
+    return reject(
+      'tooManyMen',
+      `Un bataillon compte au plus ${String(gameConfig.battalions.maxStrength)} hommes.`,
+    );
+  }
+  const men = emptyComposition();
+  for (const type of BATTALION_TYPES) men[type] = source.men[type] + target.men[type];
+  const weighted = (a: number, b: number) => (a * sourceMen + b * targetMen) / total;
+  const merged: BattalionState = {
+    ...target,
+    men,
+    // GDD § Ravitaillement et renforts : moyenne pondérée moins 50 %.
+    experience:
+      weighted(source.experience, target.experience) * gameConfig.supply.mergeExperienceRetention,
+    // DÉFAUT Q25 : la désorganisation se moyenne aussi.
+    disorganization: weighted(source.disorganization, target.disorganization),
+    holdTurns: Math.min(source.holdTurns, target.holdTurns),
+  };
+  return withBattalions(
+    state,
+    state.battalions
+      .filter((b) => b.id !== source.id)
+      .map((b) => (b.id === target.id ? merged : b)),
+  );
+}
+
+export function applyBattalionOrder(
+  map: SimMap,
+  state: GameState,
+  order: BattalionOrder,
+  playerIndex: number,
+): OrderResult {
+  switch (order.type) {
+    case 'recruit':
+      return recruit(state, order, playerIndex);
+    case 'move':
+      return move(map, state, order, playerIndex);
+    case 'split':
+      return split(state, order, playerIndex);
+    case 'merge':
+      return merge(state, order, playerIndex);
+    case 'setPosture': {
+      const battalion = ownBattalion(state, order.battalion, playerIndex);
+      if (isError(battalion)) return { ok: false, error: battalion };
+      if (!POSTURES.includes(order.posture)) {
+        return reject('invalidPosture', 'Posture inconnue.');
+      }
+      return withBattalions(
+        state,
+        state.battalions.map((b) => (b.id === battalion.id ? { ...b, posture: order.posture } : b)),
+      );
+    }
+  }
+}

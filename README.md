@@ -30,7 +30,7 @@ pnpm install
 
 ## Paquets
 
-- `packages/shared` : types, configuration du jeu (`gameConfig.ts`), format de carte `GameMap` et sa validation, générateur aléatoire déterministe, et la simulation de base (`src/sim/` : territoire, production de troupes et d'Argent, expansion par clic, territoire coupé, outil de rejeu).
+- `packages/shared` : types, configuration du jeu (`gameConfig.ts`), format de carte `GameMap` et sa validation, générateur aléatoire déterministe, et la simulation de base (`src/sim/` : territoire, production de troupes et d'Argent, expansion par clic, territoire coupé, bataillons avec itinéraire, déplacement en 60 micro-ticks, vision et brouillard, capture et entretien, outil de rejeu).
 - `packages/server` : serveur Fastify et Socket.io. Salons privés en mémoire, rejoints par un lien aléatoire ; placement secret des QG ; un tour toutes les 30 s ; classement après 36 tours.
 - `packages/client` : client Vite, React, TailwindCSS et PixiJS. Accueil (créer un salon ou ouvrir un lien), salle d'attente, placement du QG, partie (clic hors de son territoire : poussée d'expansion avec la part choisie), classement. Un rechargement de la page reprend la partie. Molette ou pincement pour zoomer, glisser pour se déplacer. `?demo` affiche la démonstration du rendu du jalon M3 (`&vue=complete` pour la carte entière). Les valeurs de style sont dans `src/theme.ts`. La page `/map.html` reste l'aperçu de débogage de la grille.
 - `packages/mapgen` : générateur de cartes, voir son [README](packages/mapgen/README.md).

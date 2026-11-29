@@ -3,9 +3,13 @@
  */
 import { readFileSync } from 'node:fs';
 import {
+  advanceTurn,
   cellCoord,
   cellIndex,
   createGame,
+  emptyComposition,
+  findPath,
+  pathTurns,
   gameConfig,
   prepareMap,
   runGame,
@@ -152,5 +156,56 @@ describe('carte de Vaour', () => {
     expect(table.at(-1)?.cells).toBeGreaterThanOrEqual(300);
     const last = states.at(-1);
     expect(last && territoryShare(last, P1)).toBeCloseTo((table.at(-1)?.cells ?? 0) / 19_441, 9);
+  });
+});
+
+describe('bataillons sur la vraie carte (jalon M5)', () => {
+  const infantry = { ...emptyComposition(), infantry: 100 };
+
+  /** Fait marcher un bataillon d'infanterie de `from` à `to` et renvoie le tour d'arrivée. */
+  function crossing(from: CellCoord, to: CellCoord): { turns: number; arrival: number } {
+    const created = createGame(map, [{ id: P1, hq: HQ }], 1);
+    if (!created.ok) throw new Error(created.error.message);
+    const start = cellIndex(map, from);
+    const path = findPath(map, start, cellIndex(map, to), infantry) ?? [];
+    let state: GameState = {
+      ...created.state,
+      battalions: [
+        {
+          id: 1,
+          owner: 0,
+          men: infantry,
+          cell: start,
+          path: [],
+          progress: 0,
+          posture: 'march',
+          experience: 0,
+          disorganization: 0,
+          holdTurns: 0,
+        },
+      ],
+      nextBattalionId: 2,
+    };
+    const order: Order = { type: 'move', player: P1, battalion: 1, destination: to, waypoints: [] };
+    let arrival = 0;
+    for (let turn = 1; turn <= 12 && arrival === 0; turn++) {
+      state = advanceTurn(map, state, turn === 1 ? [order] : []).state;
+      if (state.battalions[0]?.cell === cellIndex(map, to)) arrival = turn;
+    }
+    return { turns: pathTurns(map, start, path, infantry), arrival };
+  }
+
+  // GDD § Types et coûts : « L'infanterie traverse la carte en route en environ 7 tours »
+  // (140 cellules à 20 cellules par tour). Tolérance : 7 ± 1 tour, soit ± 15 %. Les routes réelles
+  // serpentent et un pas en diagonale vaut √2 cellule (DÉFAUT Q52) : la traversée la plus courte
+  // par la route, du nord au sud, prend 7,5 tours ; d'ouest en est, 8 tours.
+  it('l’infanterie traverse la carte par la route en environ 7 tours', () => {
+    const northSouth = crossing({ x: 55, y: 2 }, { x: 84, y: 137 });
+    expect(northSouth.turns).toBeGreaterThanOrEqual(6);
+    expect(northSouth.turns).toBeLessThanOrEqual(8);
+    expect(northSouth.arrival).toBe(Math.ceil(northSouth.turns));
+    const westEast = crossing({ x: 2, y: 98 }, { x: 137, y: 96 });
+    expect(westEast.turns).toBeGreaterThanOrEqual(6);
+    expect(westEast.turns).toBeLessThanOrEqual(8.5);
   });
 });

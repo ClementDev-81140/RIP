@@ -48,6 +48,7 @@ pnpm --filter @rip/client preview:png   # redessine docs/refs/map-preview.png
 - `createGame(map, players, seed)`, `applyOrder(map, state, order)` et `advanceTurn(map, state, orders)` sont purs : ils renvoient un nouvel état ou une erreur typée, sans exception pour une donnée de joueur invalide et sans jamais modifier l'état reçu.
 - `GameState` est sérialisable en JSON (objets, tableaux, nombres). Les cellules sont repérées par leur index `y × width + x` ; `owner[i]` vaut 0 (neutre) ou l'indice du joueur + 1.
 - `runGame(map, setup, script)` (`replay.ts`) joue 36 tours et donne un condensé par tour, pour comparer deux exécutions.
+- Bataillons (jalon M5) : `battalions.ts` (effectif, coûts, vitesse du type le plus lent, portée), `pathfinding.ts` (A* sur 8 voisines, coût en tours), `battalionOrders.ts` (recrutement, déplacement, détachement, fusion, posture), `battalionTurn.ts` (60 micro-ticks, capture, entretien et ravitaillement ; `areHostile(a, b)` pour toute règle entre deux camps), `vision.ts` (guetteurs, altitude, forêt). `advanceTurn` renvoie aussi `tracks` : la cellule de chaque bataillon à chaque micro-tick.
 - Tests unitaires sur de petites cartes fabriquées (`src/sim/testing/`, exclu du build) ; tests sur la vraie carte dans `packages/mapgen/src/vaourSim.test.ts` (`shared` n'a pas accès à Node pour lire le fichier).
 
 Playwright demande Chromium : `npx playwright install chromium` dans `packages/client` (et ses bibliothèques système). Les scripts Node (`mapgen`, `preview:png`, `capture`) tournent directement sur les sources TypeScript : imports relatifs en `.ts`, condition d'export `source` pour `@rip/shared`.
@@ -55,7 +56,7 @@ Playwright demande Chromium : `npx playwright install chromium` dans `packages/c
 ## Réseau (`packages/shared/src/net/`, `packages/server`)
 
 - Messages typés dans `net/protocol.ts` : un évènement Socket.io par sens (`CLIENT_EVENT`, `SERVER_EVENT`), charge discriminée par `type`. `parseClientMessage` valide la forme de tout message reçu ; le serveur contrôle aussi le débit et la taille (`gameConfig.server`).
-- Tout état de partie envoyé à un joueur passe par `viewFor(state, playerId)` (`net/view.ts`) : c'est là que viendra le brouillard (M5). Les propriétaires sont codés par plages (`encodeRuns`).
+- Tout état de partie envoyé à un joueur passe par `viewFor(map, state, playerId, tracks)` (`net/view.ts`), seul endroit qui décide de ce qu'un joueur voit. Brouillard : un bataillon ennemi n'y figure qu'aux micro-ticks où une troupe du joueur le voit, avec une taille approximative et son type dominant. Le territoire reste connu de tous. Les propriétaires sont codés par plages (`encodeRuns`).
 - Placement secret : `canPlaceHq` et `autoPlaceHqs` (`sim/placement.ts`) ; un refus est toujours générique et ne révèle rien des autres QG.
 - Le serveur ne lit l'heure que par l'interface `Clock` (`ManualClock` dans les tests). Le hasard du serveur vient de `node:crypto` ; les jetons de session ne sont jamais journalisés (le serveur n'en garde que l'empreinte), les salons apparaissent dans les journaux par une étiquette courte.
 - Tests de salon sur `RoomManager` sans réseau (`rooms.test.ts`), tests du transport avec `socket.io-client` (`sockets.test.ts`).

@@ -3,11 +3,11 @@
  * évènement par sens (`CLIENT_EVENT`, `SERVER_EVENT`), dont la charge est un message typé par son
  * champ `type`. Le client n'envoie que des intentions ; le serveur est la seule autorité.
  */
-import type { CellCoord, PlaceType, PlayerId } from '../types.ts';
-import type { OrderErrorCode } from '../sim/state.ts';
+import type { BattalionType, CellCoord, PlaceType, PlayerId, Posture } from '../types.ts';
+import type { Composition, OrderErrorCode } from '../sim/state.ts';
 import type { RankingEntry } from '../sim/territory.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Évènement Socket.io des messages du client vers le serveur. */
 export const CLIENT_EVENT = 'c';
@@ -34,7 +34,27 @@ export type ClientMessage =
   /** Valide (ou dévalide) son QG pendant le placement. */
   | { readonly type: 'setReady'; readonly ready: boolean }
   /** Ordre d'expansion (GDD § Expansion par clic), appliqué au tour suivant. */
-  | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number };
+  | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number }
+  /** Recrute un bataillon (GDD § Bataillons), appliqué au tour suivant comme tous les ordres. */
+  | { readonly type: 'recruit'; readonly men: Composition }
+  /** Déplace un bataillon vers une destination, par des points de passage éventuels. */
+  | {
+      readonly type: 'move';
+      readonly battalion: number;
+      readonly destination: CellCoord;
+      readonly waypoints: readonly CellCoord[];
+    }
+  /** Détache une part des hommes (de certains types, ou de tous si la liste est vide). */
+  | {
+      readonly type: 'split';
+      readonly battalion: number;
+      readonly share: number;
+      readonly types: readonly BattalionType[];
+    }
+  /** Fond un bataillon dans un autre, sur la même cellule. */
+  | { readonly type: 'merge'; readonly battalion: number; readonly into: number }
+  /** Change la posture d'un bataillon. */
+  | { readonly type: 'setPosture'; readonly battalion: number; readonly posture: Posture };
 
 export type ClientMessageType = ClientMessage['type'];
 
@@ -109,6 +129,36 @@ export interface OwnView {
   readonly reserve: number;
   readonly reserveCap: number;
   readonly money: number;
+  /** Troupes engagées : poussées en cours et hommes des bataillons. */
+  readonly engaged: number;
+  /** Entretien de ses bataillons au prochain tour, en Argent. */
+  readonly upkeep: number;
+}
+
+/** Un de ses propres bataillons : tout est connu. */
+export interface OwnBattalionView {
+  readonly id: number;
+  readonly men: Composition;
+  readonly cell: number;
+  /** Itinéraire restant, prochaine cellule en tête. */
+  readonly path: readonly number[];
+  readonly posture: Posture;
+  readonly experience: number;
+  readonly disorganization: number;
+  /** Cellule à chaque micro-tick du dernier tour (une seule si le bataillon vient d'apparaître). */
+  readonly track: readonly number[];
+}
+
+/**
+ * Bataillon ennemi vu (DÉFAUT Q55) : seulement une taille approximative et le type dominant,
+ * et sa cellule aux micro-ticks où il était vu (-1 sinon). Jamais sa composition exacte.
+ */
+export interface SeenBattalionView {
+  readonly id: number;
+  readonly owner: number;
+  readonly approxStrength: number;
+  readonly dominantType: BattalionType;
+  readonly track: readonly number[];
 }
 
 export interface PlaceView {
@@ -130,13 +180,28 @@ export interface GameView {
   readonly ownerRuns: readonly number[];
   readonly places: readonly PlaceView[];
   readonly ranking: readonly RankingEntry[] | null;
+  /** Ses bataillons. */
+  readonly battalions: readonly OwnBattalionView[];
+  /** Bataillons ennemis vus pendant le dernier tour (brouillard : `viewFor` seul en décide). */
+  readonly seen: readonly SeenBattalionView[];
 }
 
-/** Ordre accepté, en attente du prochain tour. */
-export interface PendingOrderView {
-  readonly target: CellCoord;
-  readonly share: number;
-}
+/**
+ * Ordre accepté, en attente du prochain tour. Pour un déplacement, `path` est l'itinéraire
+ * calculé par le serveur, à afficher tout de suite.
+ */
+export type PendingOrderView =
+  | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number }
+  | { readonly type: 'recruit'; readonly men: Composition }
+  | { readonly type: 'move'; readonly battalion: number; readonly path: readonly number[] }
+  | {
+      readonly type: 'split';
+      readonly battalion: number;
+      readonly share: number;
+      readonly types: readonly BattalionType[];
+    }
+  | { readonly type: 'merge'; readonly battalion: number; readonly into: number }
+  | { readonly type: 'setPosture'; readonly battalion: number; readonly posture: Posture };
 
 export type ServerMessage =
   /** Identité du joueur dans le salon : envoyée à lui seul. */

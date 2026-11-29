@@ -322,7 +322,7 @@ describe('partie en temps réel', () => {
     const target = { x: HQ_A.x + 12, y: HQ_A.y };
     h.send(a, { type: 'expand', target, share: 0.5 });
     expect(h.last(a, 'order')).toEqual({ type: 'order', result: 'accepted' });
-    expect(h.last(a, 'game')?.pending).toEqual([{ target, share: 0.5 }]);
+    expect(h.last(a, 'game')?.pending).toEqual([{ type: 'expand', target, share: 0.5 }]);
     // Rien ne change avant la fin du tour.
     expect(h.game(b)).toEqual(before);
     h.clock.advance(TURN_MS);
@@ -333,6 +333,59 @@ describe('partie en temps réel', () => {
     );
     expect(after.players[0]?.pushes.length).toBeLessThanOrEqual(1);
     expect(h.game(a).own?.reserve).toBeLessThan(150);
+  });
+
+  it('recrute et déplace un bataillon ; le brouillard le cache à l’autre joueur hors de portée', () => {
+    const h = new Harness();
+    const { a, b } = h.started();
+    h.send(a, {
+      type: 'recruit',
+      men: { infantry: 0, cavalry: 30, scouts: 0, engineers: 0, artillery: 0 },
+    });
+    expect(h.last(a, 'order')).toEqual({ type: 'order', result: 'accepted' });
+    expect(h.last(a, 'game')?.pending).toEqual([
+      { type: 'recruit', men: { infantry: 0, cavalry: 30, scouts: 0, engineers: 0, artillery: 0 } },
+    ]);
+    h.clock.advance(TURN_MS);
+    const battalion = h.game(a).battalions[0];
+    expect(battalion?.men.cavalry).toBe(30);
+    expect(battalion?.cell).toBe(cellIndex(map, HQ_A));
+    expect(h.game(b).seen).toEqual([]);
+    expect(h.game(b).battalions).toEqual([]);
+
+    const id = battalion?.id ?? 0;
+    h.send(a, { type: 'move', battalion: id, destination: HQ_B, waypoints: [] });
+    const pending = h.last(a, 'game')?.pending[0];
+    expect(pending?.type).toBe('move');
+    expect(pending?.type === 'move' ? pending.path.at(-1) : null).toBe(cellIndex(map, HQ_B));
+
+    // Portée maximale d'une garnison de B : 4 cellules, doublées au plus par l'altitude.
+    const maxReach = 2 * gameConfig.battalions.types.infantry.vision;
+    const hqB = cellIndex(map, HQ_B);
+    let seenOnce = false;
+    for (let turn = 0; turn < 12; turn++) {
+      const before = h.messages(b).length;
+      h.clock.advance(TURN_MS);
+      const track = h.game(a).battalions[0]?.track ?? [];
+      const closest = Math.min(...track.map((cell) => cellDistance(map, cell, hqB)));
+      for (const message of h.messages(b).slice(before)) {
+        if (message.type !== 'game') continue;
+        if (closest > maxReach) {
+          expect(message.view.seen).toEqual([]);
+          // B n'a aucun bataillon : aucun trajet ne figure dans ses messages.
+          expect(JSON.stringify(message)).not.toContain('"track"');
+        } else if (message.view.seen.length > 0) {
+          seenOnce = true;
+          expect(message.view.seen[0]).toMatchObject({
+            owner: 0,
+            approxStrength: 30,
+            dominantType: 'cavalry',
+          });
+          expect(JSON.stringify(message.view.seen)).not.toContain('"men"');
+        }
+      }
+    }
+    expect(seenOnce).toBe(true);
   });
 
   it('refuse les ordres invalides avec le code de la simulation', () => {

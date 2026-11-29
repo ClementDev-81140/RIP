@@ -1,9 +1,11 @@
 /**
- * Validation et application des ordres (GDD « Expansion par clic »).
+ * Validation et application des ordres (GDD « Expansion par clic », « Bataillons, vision et
+ * ravitaillement »).
  */
 import { gameConfig } from '../gameConfig.ts';
+import { applyBattalionOrder } from './battalionOrders.ts';
 import { cellIndex, isInside, type SimMap } from './simMap.ts';
-import type { GameState, Order, OrderError, OrderResult } from './state.ts';
+import type { ExpandOrder, GameState, Order, OrderError, OrderResult } from './state.ts';
 import { captureCost, frontierCells, toState, toWorld } from './world.ts';
 
 const reject = (code: OrderError['code'], message: string): OrderResult => ({
@@ -23,6 +25,20 @@ export function applyOrder(map: SimMap, state: GameState, order: Order): OrderRe
     return reject('gameOver', 'La partie est terminée.');
   }
   const playerIndex = state.players.findIndex((player) => player.id === order.player);
+  if (playerIndex < 0) {
+    return reject('unknownPlayer', `Joueur inconnu : ${order.player}.`);
+  }
+  return order.type === 'expand'
+    ? applyExpand(map, state, order, playerIndex)
+    : applyBattalionOrder(map, state, order, playerIndex);
+}
+
+function applyExpand(
+  map: SimMap,
+  state: GameState,
+  order: ExpandOrder,
+  playerIndex: number,
+): OrderResult {
   const player = state.players[playerIndex];
   if (!player) {
     return reject('unknownPlayer', `Joueur inconnu : ${order.player}.`);

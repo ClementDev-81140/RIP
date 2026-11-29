@@ -17,6 +17,7 @@ export interface FabricatedPlace {
 export function fabricatedGameMap(
   rows: readonly string[],
   places: readonly FabricatedPlace[],
+  altitude?: (cell: CellCoord) => number,
 ): GameMap {
   const height = rows.length;
   const width = rows[0]?.length ?? 0;
@@ -44,7 +45,9 @@ export function fabricatedGameMap(
     terrain: [...rows],
     roads,
     water,
-    altitude: new Array<number>(width * height).fill(300),
+    altitude: Array.from({ length: width * height }, (_, i) =>
+      altitude ? altitude({ x: i % width, y: Math.floor(i / width) }) : 300,
+    ),
     places: mapPlaces,
     bridges,
     meta: {
@@ -71,6 +74,10 @@ export function uniformMap(
   ]);
 }
 
-export function fabricatedMap(rows: readonly string[], places: readonly FabricatedPlace[]): SimMap {
-  return prepareMap(fabricatedGameMap(rows, places));
+export function fabricatedMap(
+  rows: readonly string[],
+  places: readonly FabricatedPlace[],
+  altitude?: (cell: CellCoord) => number,
+): SimMap {
+  return prepareMap(fabricatedGameMap(rows, places, altitude));
 }

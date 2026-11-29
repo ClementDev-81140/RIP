@@ -30,6 +30,7 @@ const battalionCaptureDir = fileURLToPath(
   new URL('../../../docs/refs/bataillons/', import.meta.url),
 );
 const combatCaptureDir = fileURLToPath(new URL('../../../docs/refs/combat/', import.meta.url));
+const buildingCaptureDir = fileURLToPath(new URL('../../../docs/refs/batiments/', import.meta.url));
 const captures = process.argv.includes('--captures');
 /** Facteur d'accélération des tours : 30 s → 3 s. Le placement garde ses 60 s (il finit dès que
  * les deux joueurs ont validé). */
@@ -205,8 +206,18 @@ interface E2eBattalion {
   withdraw: { kind: string };
   estimate: unknown;
 }
+interface E2eBuilding {
+  id: number;
+  type: string;
+  owner: number;
+  cell: number;
+  level: number;
+  buildTurnsLeft: number;
+  razing: number;
+}
 interface E2eView {
-  own: { index: number } | null;
+  own: { index: number; money: number; limits: { razes: number } } | null;
+  buildings: E2eBuilding[];
   players: { hqCell: number }[];
   battalions: E2eBattalion[];
   seen: { id: number; entrenched: boolean }[];
@@ -290,12 +301,44 @@ async function moveTo(
   throw new Error('Aucune destination acceptée.');
 }
 
+/**
+ * Lance un bâtiment lourd par le menu BÂTIR : choisit `type`, puis clique les cellules `targets`
+ * jusqu'à ce que le serveur accepte (une cellule trop proche d'un bâtiment ou d'un lieu est
+ * refusée). Renvoie la cellule acceptée.
+ */
+async function buildAt(
+  page: Page,
+  frames: readonly string[],
+  type: string,
+  targets: readonly number[],
+  hq: number,
+  captureName?: string,
+): Promise<number> {
+  if (!(await page.getByTestId('build-menu').isVisible())) {
+    await page.getByTestId('build-open').click();
+    await page.getByTestId('build-menu').waitFor();
+  }
+  for (const [i, cell] of targets.slice(0, 16).entries()) {
+    await page.getByTestId(`build-${type}`).click();
+    if (i === 0 && captureName !== undefined) await capture(page, captureName, buildingCaptureDir);
+    const { x, y } = screenOf(cell, hq);
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(500);
+    const pending = lastGame(frames).pending as { type: string; at?: { x: number; y: number } }[];
+    const { x: cx, y: cy } = cellXY(cell);
+    if (pending.some((o) => o.type === 'build' && o.at?.x === cx && o.at.y === cy)) return cell;
+  }
+  throw new Error('Aucune cellule acceptée pour bâtir.');
+}
+
 const turnOf = async (page: Page) => {
   const text = await page.getByLabel('Tour').textContent();
   return Number(/Tour\s+(\d+)/i.exec(text ?? '')?.[1] ?? NaN);
 };
 
 let failed = false;
+let marketCellB = -1;
+let farmCellA = -1;
 const a = await (await browser.newContext({ viewport: VIEWPORT })).newPage();
 const b = await (await browser.newContext({ viewport: VIEWPORT })).newPage();
 const started = performance.now();
@@ -458,6 +501,44 @@ try {
   check((await turnOf(b)) >= startTurn + 1, 'B recharge la page et retrouve la partie');
   await capture(b, 'm4-partie-b');
 
+  console.log('Bâtiments');
+  {
+    const view = viewOf(framesB);
+    const me = view.own?.index ?? 0;
+    const hqOfB = view.players[me]?.hqCell ?? -1;
+    const hqOfA = view.players[1 - me]?.hqCell ?? -1;
+    // Cellules à 3 ou 4 cases du QG, côté opposé à l'adversaire (sur son territoire de départ).
+    const awayFrom = (hq: number, other: number) => {
+      const h = cellXY(hq);
+      const o = cellXY(other);
+      const far = (2 * h.y - o.y) * MAP_WIDTH + (2 * h.x - o.x);
+      return [...ringCells(hq, 3, far), ...ringCells(hq, 4, far)];
+    };
+    const farmA = await buildAt(a, framesA, 'farm', awayFrom(hqOfA, hqOfB), hqOfA, 'm7-menu');
+    check(
+      true,
+      `A lance une ferme par le menu BÂTIR (${String(cellXY(farmA).x)}, ${String(cellXY(farmA).y)})`,
+    );
+    await capture(a, 'm7-ordre', buildingCaptureDir);
+    await a.keyboard.press('Escape');
+    const marketB = await buildAt(b, framesB, 'market', awayFrom(hqOfB, hqOfA), hqOfB);
+    check(true, `B lance un marché (${String(cellXY(marketB).x)}, ${String(cellXY(marketB).y)})`);
+    await b.keyboard.press('Escape');
+    const site = await waitForView(
+      framesA,
+      (v) => v.buildings.some((bd) => bd.cell === farmA && bd.buildTurnsLeft > 0),
+      30_000,
+    );
+    check(
+      (site.own?.money ?? 0) >= 0,
+      'au tour suivant, A voit son chantier de ferme avec sa jauge d’avancement',
+    );
+    await a.waitForTimeout(1500);
+    await capture(a, 'm7-chantier', buildingCaptureDir);
+    marketCellB = marketB;
+    farmCellA = farmA;
+  }
+
   console.log('Combat');
   const startView = viewOf(framesB);
   const indexB = startView.own?.index ?? -1;
@@ -573,6 +654,44 @@ try {
   await a.waitForTimeout(1000);
   await capture(a, 'm6-combat-a', combatCaptureDir);
   await capture(b, 'm6-combat-b', combatCaptureDir);
+
+  console.log('Bâtiments (suite)');
+  {
+    const builtB = await waitForView(
+      framesB,
+      (v) => v.buildings.some((bd) => bd.cell === marketCellB && bd.level >= 1),
+      60_000,
+    );
+    const hqOfB = builtB.players[builtB.own?.index ?? 0]?.hqCell ?? -1;
+    check(true, 'le marché de B est bâti');
+    await b.keyboard.press('Escape');
+    const { x, y } = screenOf(marketCellB, hqOfB);
+    await b.mouse.click(x, y);
+    await b.getByTestId('work-panel').waitFor({ timeout: 5000 });
+    await capture(b, 'm7-fiche', buildingCaptureDir);
+    await b.getByTestId('work-raze').click();
+    await b.waitForTimeout(600);
+    const razeOrder = lastGame(framesB).pending as { type: string }[];
+    check(
+      razeOrder.some((o) => o.type === 'demolish'),
+      'B ouvre la fiche de son marché et le fait raser (ordre accepté)',
+    );
+    const razing = await waitForView(
+      framesB,
+      (v) => v.buildings.some((bd) => bd.cell === marketCellB && (bd.razing >= 0 || bd.level < 1)),
+      30_000,
+    );
+    check(
+      (razing.own?.limits.razes ?? 0) >= 0,
+      'au tour suivant, la démolition du marché est en cours',
+    );
+    await capture(b, 'm7-demolition', buildingCaptureDir);
+    const viewA = viewOf(framesA);
+    const farm = viewA.buildings.find((bd) => bd.cell === farmCellA);
+    check((farm?.level ?? 0) >= 1, 'la ferme de A est bâtie');
+    await a.keyboard.press('Escape');
+    await capture(a, 'm7-ferme', buildingCaptureDir);
+  }
 
   console.log('Fin de partie');
   await phase(a, 'ended');

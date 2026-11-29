@@ -19,7 +19,13 @@ import {
   type Posture,
   type WithdrawCondition,
 } from '@rip/shared';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { estimateText, estimateTone, ownEntrenched, withdrawText } from '../game/combatView.ts';
 import { caps } from '../screens/ui.tsx';
 import { LockIcon, UNIT_TYPES, UnitIcon } from './units.tsx';
@@ -29,7 +35,7 @@ const decimal = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 0 });
 
 const MAX = gameConfig.battalions.maxStrength;
-const LOCKED: readonly BattalionType[] = gameConfig.battalions.recruitment.lockedTypes;
+const CAMP_DISCOUNT = gameConfig.buildings.troopCamp.recruitCostReduction;
 
 /** Rafale : premier pas tout de suite, puis répétition après un court délai, de plus en plus vite. */
 const HOLD_DELAY_MS = 350;
@@ -118,30 +124,49 @@ function HoldButton({
 }
 
 /** Raison pour laquelle le recrutement préparé est impossible, ou `null`. */
-export function recruitProblem(men: Composition, own: OwnView): string | null {
+export function recruitProblem(men: Composition, own: OwnView, hasCamp = false): string | null {
   const total = strength(men);
+  const max = own.limits.maxStrength;
   if (total === 0) return 'Ajoute des hommes.';
-  if (total > MAX) return `Au plus ${String(MAX)} hommes par bataillon.`;
-  const cost = recruitCost(men);
+  if (total > max) return `Au plus ${String(max)} hommes par bataillon.`;
+  if (own.limits.lockedTypes.some((type) => men[type] > 0)) {
+    return 'Le génie et l’artillerie demandent un atelier.';
+  }
+  const cost = campCost(men, hasCamp);
   if (cost.troops > own.reserve) return 'Pas assez de troupes en réserve.';
   if (cost.money > own.money) return 'Pas assez d’Argent.';
   return null;
 }
 
+/** Coût d'un recrutement : l'Argent baisse de 20 % dès qu'on recrute à un camp de troupes. */
+export function campCost(men: Composition, hasCamp: boolean): { troops: number; money: number } {
+  const base = recruitCost(men);
+  return { troops: base.troops, money: base.money * (hasCamp ? 1 - CAMP_DISCOUNT : 1) };
+}
+
 /** Panneau de recrutement (GDD § Interface, Recrutement). */
 export function RecruitPanel({
   own,
+  camps,
+  width,
   send,
   onClose,
 }: {
   own: OwnView;
+  /** Ses camps de troupes (cellule et nom) : on y recrute dès qu'on en a un, sinon au QG. */
+  camps: readonly { readonly cell: number; readonly name: string }[];
+  width: number;
   send: (message: ClientMessage) => void;
   onClose: () => void;
 }) {
   const [men, setMen] = useState<Record<BattalionType, number>>(empty);
+  const [campCell, setCampCell] = useState<number | null>(null);
+  const MAX = own.limits.maxStrength;
+  const LOCKED = own.limits.lockedTypes;
+  const camp = camps.find((c) => c.cell === campCell) ?? camps[0] ?? null;
   const total = strength(men);
-  const cost = recruitCost(men);
-  const problem = recruitProblem(men, own);
+  const cost = campCost(men, camp !== null);
+  const problem = recruitProblem(men, own, camp !== null);
   const change = (type: BattalionType, value: number) => {
     setMen((current) => {
       const others = total - current[type];
@@ -220,6 +245,28 @@ export function RecruitPanel({
           );
         })}
       </ul>
+      {camps.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1" data-testid="recruit-camps">
+          <span className="mr-1 text-[12px] text-[var(--hud-muted-text)]">Camp</span>
+          {camps.map((c) => (
+            <button
+              key={c.cell}
+              type="button"
+              aria-pressed={camp?.cell === c.cell}
+              onClick={() => {
+                setCampCell(c.cell);
+              }}
+              className={`rounded-[6px] px-2 py-1 text-[11px] ${
+                camp?.cell === c.cell
+                  ? 'bg-[var(--hud-validate)] text-[var(--hud-validate-text)]'
+                  : 'bg-[var(--hud-button)] text-[var(--hud-button-text)]'
+              }`}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="mt-3 text-[12px] text-[var(--hud-muted-text)]">
         Coût {whole.format(cost.troops)} troupes · {decimal.format(cost.money)} Argent · entretien{' '}
         {decimal.format(
@@ -239,7 +286,11 @@ export function RecruitPanel({
           data-testid="recruit-send"
           disabled={problem !== null}
           onClick={() => {
-            send({ type: 'recruit', men: { ...men } });
+            send({
+              type: 'recruit',
+              men: { ...men },
+              ...(camp ? { at: { x: camp.cell % width, y: Math.floor(camp.cell / width) } } : {}),
+            });
             setMen(empty());
           }}
           className={`${caps} flex-1 rounded-[10px] bg-[var(--hud-validate)] py-2 text-[14px] text-[var(--hud-validate-text)] shadow-[0_3px_0_var(--hud-validate-shade)] disabled:opacity-40`}
@@ -255,7 +306,8 @@ export function RecruitPanel({
         </button>
       </div>
       <p className="mt-2 text-[11px] leading-4 text-[var(--hud-muted-text)]">
-        Le bataillon apparaît au QG au prochain tour. Maintiens + ou − pour ajouter en rafale.
+        Le bataillon apparaît {camp ? `au camp (${camp.name}), Argent −20 %,` : 'au QG'} au prochain
+        tour. Maintiens + ou − pour ajouter en rafale.
       </p>
     </section>
   );
@@ -347,6 +399,8 @@ export function BattalionDetail({
   onPosture,
   onArrivalPosture,
   onClose,
+  maxStrength = MAX,
+  extra,
 }: {
   battalion: OwnBattalionView;
   battalions: readonly OwnBattalionView[];
@@ -361,6 +415,10 @@ export function BattalionDetail({
   onPosture: (posture: Posture) => void;
   onArrivalPosture: (posture: Posture | null) => void;
   onClose: () => void;
+  /** Effectif maximal (camp de niveau 2 : 150). */
+  maxStrength?: number | undefined;
+  /** Outils ajoutés en bas de la fiche (génie, démolition). */
+  extra?: ReactNode;
 }) {
   const [splitShare, setSplitShare] = useState<number>(SPLIT_SHARES[1]);
   const routed = battalion.routed;
@@ -378,7 +436,7 @@ export function BattalionDetail({
     (other) =>
       other.id !== battalion.id &&
       other.cell === battalion.cell &&
-      strength(other.men) + total <= MAX,
+      strength(other.men) + total <= maxStrength,
   );
   return (
     <section
@@ -559,6 +617,8 @@ export function BattalionDetail({
           </div>
         </>
       )}
+
+      {extra}
 
       <p className="mt-3 text-[11px] leading-4 text-[var(--hud-muted-text)]">
         Clique sur la carte pour l’envoyer. Maj + clic ajoute un point de passage

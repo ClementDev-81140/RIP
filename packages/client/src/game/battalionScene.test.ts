@@ -1,6 +1,6 @@
 import { emptyComposition, gameConfig, type GameView } from '@rip/shared';
 import { describe, expect, it } from 'vitest';
-import { recruitProblem } from '../hud/BattalionPanels.tsx';
+import { campCost, recruitProblem } from '../hud/BattalionPanels.tsx';
 import { blockColumns, blockLayout, dashSegments } from '../scene/battalions.ts';
 import {
   battalionAt,
@@ -269,6 +269,22 @@ describe('recrutement', () => {
     expect(recruitProblem(men(60), own)).toMatch(/troupes/);
     expect(recruitProblem(men(0, 15), own)).toMatch(/Argent/);
     expect(recruitProblem(men(101), { ...own, reserve: 500, money: 500 })).toMatch(/100/);
+  });
+
+  it('suit les limites données par les bâtiments (camp de niveau 2, atelier)', () => {
+    const rich = { ...own, reserve: 900, money: 900 };
+    const camp2 = { ...rich, limits: { ...own.limits, maxStrength: 150, lockedTypes: [] } };
+    expect(recruitProblem(men(140), camp2)).toBeNull();
+    const engineers = { ...emptyComposition(), engineers: 5 };
+    expect(
+      recruitProblem(engineers, { ...rich, limits: { ...own.limits, lockedTypes: ['engineers'] } }),
+    ).toMatch(/atelier/);
+    expect(recruitProblem(engineers, camp2)).toBeNull();
+  });
+
+  it('au camp, l’Argent baisse de 20 %', () => {
+    expect(campCost(men(10), true).money).toBeCloseTo(campCost(men(10), false).money * 0.8, 9);
+    expect(campCost(men(10), true).troops).toBe(campCost(men(10), false).troops);
   });
 });
 

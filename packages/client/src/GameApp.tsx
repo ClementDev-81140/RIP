@@ -14,6 +14,7 @@ import {
   type CellCoord,
   type ClientMessage,
   type GameMap,
+  type HeavyBuildingType,
   type Posture,
   type SimMap,
 } from '@rip/shared';
@@ -38,8 +39,19 @@ import {
   lossReplays,
   ownPlaces,
 } from './game/combatView.ts';
+import {
+  bridgeTargets,
+  buildableCells,
+  buildingSprites,
+  heavyOptions,
+  ownWorkAt,
+  recruitCamps,
+  riverHorizontalAt,
+  structureLines,
+} from './game/buildingView.ts';
 import { playerColors, sceneMarkers, sceneOwners } from './game/sceneData.ts';
 import { BattalionDetail, BattalionList, RecruitPanel } from './hud/BattalionPanels.tsx';
+import { BuildMenu, EngineerTools, WorkPanel, type BattalionTool } from './hud/BuildPanels.tsx';
 import { CombatLog } from './hud/CombatLog.tsx';
 import { Hud } from './hud/Hud.tsx';
 import { roomFromUrl } from './net/session.ts';
@@ -81,6 +93,22 @@ const PLACE_NAMES = new Map(
 const placeName = (cell: number) =>
   PLACE_NAMES.get(cell) ?? `(${String(cell % map.width)}, ${String(Math.floor(cell / map.width))})`;
 
+/** Nom d'un camp : le lieu le plus proche (« camp près de Vaour »). */
+const campName = (cell: number) => {
+  const x = cell % map.width;
+  const y = Math.floor(cell / map.width);
+  let best: string | null = null;
+  let distance = Infinity;
+  for (const place of map.places) {
+    const d = Math.hypot(place.cell.x - x, place.cell.y - y);
+    if (d < distance) {
+      distance = d;
+      best = place.name;
+    }
+  }
+  return best === null ? placeName(cell) : `près de ${best}`;
+};
+
 export function GameApp() {
   const client = useRoomClient();
   const { room, game, send } = client;
@@ -103,12 +131,25 @@ export function GameApp() {
     readonly count: number;
   } | null>(null);
   const blocksRef = useRef<ReturnType<typeof battalionBlocks>>([]);
+  /** Menu des bâtiments lourds, et le type choisi en attente d'une cellule (jalon M7). */
+  const [buildOpen, setBuildOpen] = useState(false);
+  const [buildType, setBuildType] = useState<HeavyBuildingType | null>(null);
+  /** Outil du bataillon choisi en attente d'une cible (rive d'un pont, démolition). */
+  const [tool, setTool] = useState<BattalionTool>(null);
+  /** Cellule d'un de ses bâtiments ou d'une de ses structures dont la fiche est ouverte. */
+  const [workCell, setWorkCell] = useState<number | null>(null);
 
   const select = (id: number | null) => {
     setSelected(id);
     setWaypoints([]);
     setArrivalPosture(null);
     setChargeWarning(null);
+    setTool(null);
+    if (id !== null) {
+      setWorkCell(null);
+      setBuildOpen(false);
+      setBuildType(null);
+    }
   };
 
   /**
@@ -131,12 +172,40 @@ export function GameApp() {
   clickRef.current = (cell, { shift }) => {
     if (phase === 'placement') send({ type: 'placeHq', cell });
     if (phase !== 'playing' || !game?.view.own) return;
+    const index = cell.y * map.width + cell.x;
+    if (buildOpen && buildType !== null) {
+      send({ type: 'build', building: buildType, at: cell });
+      setBuildType(null);
+      return;
+    }
+    const toolOf = game.view.battalions.find((b) => b.id === selected);
+    if (toolOf && tool === 'bridge') {
+      send({ type: 'buildLight', battalion: toolOf.id, structure: 'bridge', at: cell });
+      setTool(null);
+      return;
+    }
+    if (toolOf && tool === 'demolish') {
+      send({ type: 'demolish', at: cell, battalion: toolOf.id });
+      const dx = Math.abs((toolOf.cell % map.width) - cell.x);
+      const dy = Math.abs(Math.floor(toolOf.cell / map.width) - cell.y);
+      // Le bataillon frappe depuis une cellule voisine : il s'y rend s'il est plus loin.
+      if (Math.max(dx, dy) > 1) {
+        send({ type: 'move', battalion: toolOf.id, destination: cell, waypoints: [] });
+      }
+      setTool(null);
+      return;
+    }
     const hit = battalionAt(blocksRef.current, cell, SELECT_RADIUS_CELLS);
     if (hit !== null && hit !== selected && !shift) {
       select(hit);
       return;
     }
     if (selected === null) {
+      if (ownWorkAt(game.view, index)) {
+        setWorkCell(index);
+        return;
+      }
+      setWorkCell(null);
       send({ type: 'expand', target: cell, share });
       return;
     }
@@ -169,6 +238,10 @@ export function GameApp() {
         setRecruitOpen(false);
         setArrivalPosture(null);
         setChargeWarning(null);
+        setBuildOpen(false);
+        setBuildType(null);
+        setTool(null);
+        setWorkCell(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -248,6 +321,51 @@ export function GameApp() {
     if (!sceneReady || !scene) return;
     scene.setCombatMarkers(game && phase === 'playing' ? combatMarkers(game.view, map.width) : []);
   }, [sceneReady, game, phase]);
+
+  // Bâtiments, structures, chantiers et ponts détruits (jalon M7).
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!sceneReady || !scene) return;
+    if (!game || phase === 'placement' || phase === 'lobby') {
+      scene.setWorks({ heavy: [], light: [], pendingHeavy: [], pendingLight: [] });
+      scene.setBrokenBridges([], () => false);
+      return;
+    }
+    scene.setWorks(buildingSprites(game.view, colors, simMap(), game.pending));
+    scene.setBrokenBridges(game.view.brokenBridges, (cell) => riverHorizontalAt(simMap(), cell));
+  }, [sceneReady, game, phase, colors]);
+
+  // Surbrillance : cellules où bâtir, rives d'un pont, cible de démolition, fiche ouverte.
+  const selectedBattalion = game?.view.battalions.find((b) => b.id === selected) ?? null;
+  const bridgeRings = useMemo(
+    () =>
+      game && selectedBattalion && selectedBattalion.men.engineers > 0
+        ? bridgeTargets(simMap(), game.view, selectedBattalion)
+        : [],
+    [game, selectedBattalion],
+  );
+  const buildCells = useMemo(
+    () =>
+      game && buildOpen && buildType !== null
+        ? buildableCells(game.view, rawOwners, simMap())
+        : null,
+    [game, buildOpen, buildType, rawOwners],
+  );
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!sceneReady || !scene) return;
+    if (phase !== 'playing') {
+      scene.setBuildTargets(null);
+      return;
+    }
+    const rings: number[] = [];
+    if (tool === 'bridge') rings.push(...bridgeRings);
+    if (selectedBattalion && selectedBattalion.demolishTarget >= 0) {
+      rings.push(selectedBattalion.demolishTarget);
+    }
+    if (workCell !== null) rings.push(workCell);
+    scene.setBuildTargets(buildCells, rings);
+  }, [sceneReady, phase, buildCells, tool, bridgeRings, selectedBattalion, workCell]);
 
   // Lecture du tour : le trajet du dernier tour résolu est rejoué pendant le tour en cours.
   const playback = useRef<{ turn: number; start: number; length: number } | null>(null);
@@ -369,7 +487,11 @@ export function GameApp() {
               money: game.view.own?.money ?? 0,
               secondsLeft: phase === 'playing' ? turnSeconds : null,
               ...(game.view.own
-                ? { engaged: game.view.own.engaged, upkeep: game.view.own.upkeep }
+                ? {
+                    engaged: game.view.own.engaged,
+                    upkeep: game.view.own.upkeep,
+                    limits: game.view.own.limits,
+                  }
                 : {}),
             }}
             units={
@@ -379,6 +501,22 @@ export function GameApp() {
                     open: recruitOpen,
                     onOpen: () => {
                       setRecruitOpen((open) => !open);
+                      setBuildOpen(false);
+                      setBuildType(null);
+                    },
+                  }
+                : undefined
+            }
+            build={
+              game.view.own && phase === 'playing'
+                ? {
+                    open: buildOpen,
+                    onOpen: () => {
+                      setBuildOpen((open) => !open);
+                      setBuildType(null);
+                      setRecruitOpen(false);
+                      select(null);
+                      setWorkCell(null);
                     },
                   }
                 : undefined
@@ -404,15 +542,18 @@ export function GameApp() {
             {phase === 'playing' && (
               <CombatLog
                 turn={game.view.turn}
-                lines={combatLines(game.view, {
-                  player: (index) => {
-                    const id = game.view.players[index]?.id;
-                    return (
-                      room.players.find((p) => p.id === id)?.name ?? `Joueur ${String(index + 1)}`
-                    );
-                  },
-                  place: placeName,
-                })}
+                lines={(() => {
+                  const names = {
+                    player: (index: number) => {
+                      const id = game.view.players[index]?.id;
+                      return (
+                        room.players.find((p) => p.id === id)?.name ?? `Joueur ${String(index + 1)}`
+                      );
+                    },
+                    place: placeName,
+                  };
+                  return [...combatLines(game.view, names), ...structureLines(game.view, names)];
+                })()}
                 onLocate={(cell) => {
                   sceneRef.current?.centerOn({
                     x: cell % map.width,
@@ -425,6 +566,11 @@ export function GameApp() {
           {phase === 'playing' && game.view.own && recruitOpen && (
             <RecruitPanel
               own={game.view.own}
+              camps={recruitCamps(game.view, rawOwners).map((cell) => ({
+                cell,
+                name: campName(cell),
+              }))}
+              width={map.width}
               send={send}
               onClose={() => {
                 setRecruitOpen(false);
@@ -456,9 +602,62 @@ export function GameApp() {
                   onClose={() => {
                     select(null);
                   }}
+                  maxStrength={game.view.own?.limits.maxStrength}
+                  extra={
+                    <EngineerTools
+                      view={game.view}
+                      battalion={battalion}
+                      tool={tool}
+                      bridgeTargets={bridgeRings.length}
+                      onBuildHere={(structure) => {
+                        send({
+                          type: 'buildLight',
+                          battalion: battalion.id,
+                          structure,
+                          at: {
+                            x: battalion.cell % map.width,
+                            y: Math.floor(battalion.cell / map.width),
+                          },
+                        });
+                      }}
+                      onTool={setTool}
+                      onStopDemolish={() => {
+                        send({
+                          type: 'cancel',
+                          battalion: battalion.id,
+                          at: {
+                            x: battalion.demolishTarget % map.width,
+                            y: Math.floor(battalion.demolishTarget / map.width),
+                          },
+                        });
+                      }}
+                    />
+                  }
                 />
               ) : null;
             })()}
+          {phase === 'playing' && game.view.own && buildOpen && (
+            <BuildMenu
+              options={heavyOptions(game.view)}
+              chosen={buildType}
+              onChoose={setBuildType}
+              onClose={() => {
+                setBuildOpen(false);
+                setBuildType(null);
+              }}
+            />
+          )}
+          {phase === 'playing' && selected === null && !buildOpen && workCell !== null && (
+            <WorkPanel
+              view={game.view}
+              cell={workCell}
+              width={map.width}
+              send={send}
+              onClose={() => {
+                setWorkCell(null);
+              }}
+            />
+          )}
           {phase === 'playing' && chargeWarning && (
             <ChargeWarning
               count={chargeWarning.count}

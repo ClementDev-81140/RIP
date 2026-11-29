@@ -5,7 +5,7 @@
  * l'Argent, les troupes engagées, l'entretien et le choix de la part engagée.
  * Couleurs et police : variables CSS issues de `theme.hud`.
  */
-import { gameConfig, type BattalionType } from '@rip/shared';
+import { gameConfig, type BattalionType, type OwnLimitsView } from '@rip/shared';
 import type { ReactNode } from 'react';
 import { demoHud } from '../fixtures/demo.ts';
 import { LockIcon, UNIT_TYPES, UnitIcon } from './units.tsx';
@@ -23,6 +23,14 @@ export interface HudData {
   /** Troupes engagées (poussées et bataillons) et entretien par tour (jalon M5). */
   readonly engaged?: number;
   readonly upkeep?: number;
+  /** Limites données par ses bâtiments (jalon M7). */
+  readonly limits?: OwnLimitsView;
+}
+
+/** Bouton BÂTIR (jalon M7) : ouvre le menu des bâtiments lourds. */
+export interface HudBuild {
+  readonly open: boolean;
+  readonly onOpen: () => void;
 }
 
 /** Barre des unités active (jalon M5) : compteur par type, clic pour ouvrir le recrutement. */
@@ -40,6 +48,7 @@ export interface HudProps {
   readonly onMenu?: () => void;
   readonly menuLabel?: string;
   readonly units?: HudUnits | undefined;
+  readonly build?: HudBuild | undefined;
 }
 
 const whole = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
@@ -50,8 +59,16 @@ const caps = 'uppercase tracking-[0.12em]';
 
 const LOCKED: readonly BattalionType[] = gameConfig.battalions.recruitment.lockedTypes;
 
-export function Hud({ data = demoHud, gaugeExtra, onMenu, menuLabel = 'Menu', units }: HudProps) {
+export function Hud({
+  data = demoHud,
+  gaugeExtra,
+  onMenu,
+  menuLabel = 'Menu',
+  units,
+  build,
+}: HudProps) {
   const { turn, victoryThreshold, territoryShare, troops, troopCapacity } = data;
+  const locked: readonly BattalionType[] = data.limits?.lockedTypes ?? LOCKED;
   const secondsLeft = data.secondsLeft ?? null;
   return (
     <div className="pointer-events-none absolute inset-0 select-none font-[family-name:var(--hud-font)] text-[var(--hud-text)]">
@@ -89,24 +106,24 @@ export function Hud({ data = demoHud, gaugeExtra, onMenu, menuLabel = 'Menu', un
           className="pointer-events-auto flex items-stretch gap-[14px] rounded-[14px] bg-[var(--hud-bar)] p-[14px] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"
         >
           {UNIT_TYPES.map((unit) => {
-            const locked = LOCKED.includes(unit.type);
+            const isLocked = locked.includes(unit.type);
             const count = units?.counts[unit.type];
             return (
               <button
                 key={unit.short}
                 type="button"
-                disabled={units === undefined || locked}
-                title={locked ? `${unit.name} : il faut un atelier` : unit.name}
+                disabled={units === undefined || isLocked}
+                title={isLocked ? `${unit.name} : il faut un atelier` : unit.name}
                 data-testid={`unit-${unit.type}`}
                 aria-expanded={units ? units.open : undefined}
                 onClick={units?.onOpen}
                 className={`${caps} relative flex w-[70px] flex-col items-center justify-between gap-2 rounded-[9px] bg-[var(--hud-button)] pt-4 pb-2 text-[13px] text-[var(--hud-button-text)] ${
-                  units && locked ? 'opacity-50' : ''
+                  units && isLocked ? 'opacity-50' : ''
                 }`}
               >
                 {count !== undefined && (
                   <span className="absolute top-1 right-2 text-[11px] tabular-nums tracking-normal text-[var(--hud-text)]">
-                    {locked ? <LockIcon /> : whole.format(count)}
+                    {isLocked ? <LockIcon /> : whole.format(count)}
                   </span>
                 )}
                 <UnitIcon shape={unit.shape} />
@@ -114,6 +131,22 @@ export function Hud({ data = demoHud, gaugeExtra, onMenu, menuLabel = 'Menu', un
               </button>
             );
           })}
+          <button
+            type="button"
+            disabled={build === undefined}
+            data-testid="build-open"
+            aria-expanded={build ? build.open : undefined}
+            onClick={build?.onOpen}
+            title="Bâtiments lourds"
+            className={`${caps} relative flex w-[70px] flex-col items-center justify-between gap-2 rounded-[9px] pt-4 pb-2 text-[13px] ${
+              build?.open
+                ? 'bg-[var(--hud-validate)] text-[var(--hud-validate-text)]'
+                : 'bg-[var(--hud-button)] text-[var(--hud-button-text)]'
+            } disabled:opacity-50`}
+          >
+            <BuildIcon />
+            Bâtir
+          </button>
           <button
             type="button"
             disabled
@@ -154,9 +187,34 @@ export function Hud({ data = demoHud, gaugeExtra, onMenu, menuLabel = 'Menu', un
               )}
             </p>
           )}
+          {data.limits && (
+            <p
+              className="mt-1 flex gap-3 text-[11px] text-[var(--hud-muted-text)]"
+              data-testid="limits"
+              title="Limites données par tes bâtiments"
+            >
+              <span>Poussées {data.limits.maxPushes}</span>
+              <span>Bataillon {data.limits.maxStrength} h</span>
+              <span>
+                Démolitions {data.limits.razes}/{data.limits.maxRazes}
+              </span>
+            </p>
+          )}
           {gaugeExtra}
         </section>
       </div>
     </div>
+  );
+}
+
+/** Silhouette d'un bloc extrudé et de son ombre (même dessin que les bâtiments sur la carte). */
+function BuildIcon() {
+  return (
+    <svg width="28" height="24" viewBox="0 0 28 24" aria-hidden>
+      <path d="M8 20 L22 20 L26 24 L12 24 Z" fill="#0c0b0b" opacity="0.45" />
+      <path d="M4 10 L8 6 L22 6 L22 20 L4 20 Z" fill="#5e5b56" />
+      <path d="M8 2 L22 2 L22 14 L8 14 Z" fill="#b4b0a7" transform="translate(-4 4)" />
+      <rect x="2" y="19" width="22" height="2" fill="currentColor" />
+    </svg>
   );
 }

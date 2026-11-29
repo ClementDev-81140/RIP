@@ -8,10 +8,12 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "build": "vite build",
     "preview": "vite preview",
-    "preview:png": "node --conditions=source scripts/mapPreview.ts"
+    "preview:png": "node --conditions=source scripts/mapPreview.ts",
+    "capture": "node --conditions=source scripts/capture.ts"
   },
   "dependencies": {
     "@rip/shared": "workspace:*",
+    "pixi.js": "^8.23.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -21,6 +23,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "playwright": "^1.65.1",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.0"
   }

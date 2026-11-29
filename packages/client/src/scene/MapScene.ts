@@ -1,0 +1,248 @@
+/**
+ * Scène de la carte : application Pixi, couches dans l'ordre du GDD, caméra (molette, pincement,
+ * glisser) et bascule du niveau de détail. Tout est construit une fois au chargement ; une image
+ * ne fait que déplacer le conteneur du monde.
+ */
+import type { BuildingLayer, GameMap } from '@rip/shared';
+import { Application, Container } from 'pixi.js';
+import { demoBattalions, demoOwners } from '../fixtures/demo.ts';
+import { theme, type Lod } from '../theme.ts';
+import {
+  buildBackground,
+  buildBattalions,
+  buildBridges,
+  buildBuildings,
+  buildForests,
+  buildOrders,
+  buildPlaceLabels,
+  buildRelief,
+  buildRoads,
+  buildTerritories,
+  buildWater,
+  type PerLod,
+  type PlaceLabel,
+} from './buildLayers.ts';
+import {
+  clampCamera,
+  gameScale,
+  lodFor,
+  panBy,
+  wheelFactor,
+  zoomAt,
+  type Camera,
+  type Viewport,
+  type WorldSize,
+} from './camera.ts';
+import { createLayers } from './layers.ts';
+
+export interface MapSceneOptions {
+  readonly map: GameMap;
+  readonly buildings: BuildingLayer;
+  /** Vue initiale : vue de jeu centrée sur Vaour (défaut) ou carte entière. */
+  readonly initialView?: 'game' | 'strategic';
+}
+
+/** Hameaux et lieux-dits disparaissent en vue lointaine ; Vaour reste. */
+const visibleInLod = (label: PlaceLabel, lod: Lod) =>
+  lod === 'game' || label.place.type === 'vaour';
+
+export class MapScene {
+  private readonly app = new Application();
+  private readonly world = new Container({ label: 'world' });
+  private camera: Camera = { centerX: 0, centerY: 0, scale: 1 };
+  private lod: Lod | null = null;
+  private labels: PlaceLabel[] = [];
+  private perLod: PerLod<Container>[] = [];
+  private paths: Container | null = null;
+  private worldSize: WorldSize = { width: 0, height: 0 };
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private readonly cleanups: (() => void)[] = [];
+  private destroyed = false;
+  private initialized = false;
+
+  /** Monte la scène dans `host`. Résout quand la première image est prête. */
+  async mount(host: HTMLElement, options: MapSceneOptions): Promise<void> {
+    await this.app.init({
+      resizeTo: host,
+      background: theme.background.outside,
+      antialias: true,
+      autoDensity: true,
+      resolution: Math.min(2, window.devicePixelRatio),
+      preference: 'webgl',
+    });
+    this.initialized = true;
+    if (this.destroyed) {
+      this.app.destroy(true);
+      return;
+    }
+    host.appendChild(this.app.canvas);
+    this.app.stage.addChild(this.world);
+    this.build(options.map, options.buildings);
+    this.resetView(options.initialView ?? 'game', options.map);
+    this.listen(this.app.canvas);
+    const onResize = () => {
+      this.setCamera(this.camera);
+    };
+    this.app.renderer.on('resize', onResize);
+    this.cleanups.push(() => this.app.renderer.off('resize', onResize));
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    for (const cleanup of this.cleanups) cleanup();
+    this.cleanups.length = 0;
+    if (this.initialized) {
+      this.app.destroy(true, { children: true, texture: true });
+    }
+  }
+
+  private build(map: GameMap, buildingLayer: BuildingLayer): void {
+    const U = theme.worldPxPerCell;
+    this.worldSize = { width: map.width * U, height: map.height * U };
+    const layers = createLayers(this.world);
+    layers.background.addChild(buildBackground(map));
+    layers.relief.addChild(buildRelief(map));
+    const forests = buildForests(map);
+    layers.forests.addChild(forests.game, forests.strategic);
+    const { container: roads, paths } = buildRoads(map);
+    this.paths = paths;
+    // Ponts dans la couche « Rivières et ponts » (GDD), assez grands pour dépasser de la route.
+    layers.water.addChild(buildWater(map), buildBridges(map));
+    layers.roads.addChild(roads);
+    const territories = buildTerritories(map, demoOwners(map.width, map.height));
+    layers.territories.addChild(
+      territories.fill,
+      territories.outline.game,
+      territories.outline.strategic,
+    );
+    layers.places.addChild(buildBuildings(buildingLayer));
+    this.labels = buildPlaceLabels(map);
+    for (const label of this.labels) layers.places.addChild(label.node);
+    layers.battalions.addChild(buildBattalions(demoBattalions));
+    layers.orders.addChild(buildOrders(demoBattalions));
+    this.perLod = [forests, territories.outline];
+  }
+
+  private viewport(): Viewport {
+    return { width: this.app.screen.width, height: this.app.screen.height };
+  }
+
+  /** Vue de jeu centrée sur Vaour, ou carte entière. */
+  resetView(view: 'game' | 'strategic', map: GameMap): void {
+    const U = theme.worldPxPerCell;
+    const vaour = map.places.find((place) => place.type === 'vaour');
+    const center = vaour
+      ? { x: (vaour.cell.x + 0.5) * U, y: (vaour.cell.y + 0.5) * U }
+      : { x: this.worldSize.width / 2, y: this.worldSize.height / 2 };
+    const scale = view === 'game' ? gameScale(this.viewport()) : 0;
+    this.setCamera({ centerX: center.x, centerY: center.y, scale });
+  }
+
+  private setCamera(camera: Camera): void {
+    const viewport = this.viewport();
+    this.camera = clampCamera(camera, viewport, this.worldSize);
+    const { centerX, centerY, scale } = this.camera;
+    this.world.scale.set(scale);
+    this.world.position.set(
+      viewport.width / 2 - centerX * scale,
+      viewport.height / 2 - centerY * scale,
+    );
+    for (const label of this.labels) label.node.scale.set(1 / scale);
+    const lod = lodFor(this.camera, viewport);
+    if (lod !== this.lod) {
+      this.lod = lod;
+      for (const pair of this.perLod) {
+        pair.game.visible = lod === 'game';
+        pair.strategic.visible = lod === 'strategic';
+      }
+      if (this.paths) this.paths.visible = lod === 'game';
+      for (const label of this.labels) label.node.visible = visibleInLod(label, lod);
+    }
+  }
+
+  /** État courant, pour le HUD et les captures automatiques. */
+  get state(): { camera: Camera; lod: Lod | null } {
+    return { camera: this.camera, lod: this.lod };
+  }
+
+  private listen(canvas: HTMLCanvasElement): void {
+    canvas.style.touchAction = 'none';
+    const local = (event: PointerEvent | WheelEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    };
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const { x, y } = local(event);
+      const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      this.setCamera(
+        zoomAt(this.camera, this.viewport(), this.worldSize, wheelFactor(delta), x, y),
+      );
+    };
+    const onDown = (event: PointerEvent) => {
+      canvas.setPointerCapture(event.pointerId);
+      this.pointers.set(event.pointerId, local(event));
+    };
+    const onMove = (event: PointerEvent) => {
+      const previous = this.pointers.get(event.pointerId);
+      if (previous === undefined) return;
+      const current = local(event);
+      if (this.pointers.size === 1) {
+        this.setCamera(
+          panBy(
+            this.camera,
+            this.viewport(),
+            this.worldSize,
+            current.x - previous.x,
+            current.y - previous.y,
+          ),
+        );
+      } else {
+        // Pincement : zoom du rapport des écarts autour du milieu, plus le déplacement du milieu.
+        const other = [...this.pointers].find(([id]) => id !== event.pointerId)?.[1];
+        if (other !== undefined) {
+          const before = Math.hypot(previous.x - other.x, previous.y - other.y);
+          const after = Math.hypot(current.x - other.x, current.y - other.y);
+          const midBefore = { x: (previous.x + other.x) / 2, y: (previous.y + other.y) / 2 };
+          const midAfter = { x: (current.x + other.x) / 2, y: (current.y + other.y) / 2 };
+          const zoomed =
+            before > 0
+              ? zoomAt(
+                  this.camera,
+                  this.viewport(),
+                  this.worldSize,
+                  after / before,
+                  midBefore.x,
+                  midBefore.y,
+                )
+              : this.camera;
+          this.setCamera(
+            panBy(
+              zoomed,
+              this.viewport(),
+              this.worldSize,
+              midAfter.x - midBefore.x,
+              midAfter.y - midBefore.y,
+            ),
+          );
+        }
+      }
+      this.pointers.set(event.pointerId, current);
+    };
+    const onUp = (event: PointerEvent) => {
+      this.pointers.delete(event.pointerId);
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onUp);
+    this.cleanups.push(() => {
+      canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+    });
+  }
+}

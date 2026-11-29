@@ -12,24 +12,39 @@ pnpm install
 
 ## Commandes
 
-| Commande                          | Rôle                                                         |
-| --------------------------------- | ------------------------------------------------------------ |
-| `pnpm lint`                       | ESLint et vérification Prettier                              |
-| `pnpm format`                     | Formatage Prettier                                           |
-| `pnpm typecheck`                  | Vérification des types de tous les paquets                   |
-| `pnpm test`                       | Tests Vitest                                                 |
-| `pnpm build`                      | Build de tous les paquets                                    |
-| `pnpm --filter @rip/client dev`   | Client en développement                                      |
-| `pnpm --filter @rip/server start` | Serveur (après `pnpm build`), `GET /health` sur le port 3000 |
-| `pnpm --filter @rip/mapgen start` | Générateur de cartes (après `pnpm build`)                    |
+| Commande                                | Rôle                                                         |
+| --------------------------------------- | ------------------------------------------------------------ |
+| `pnpm lint`                             | ESLint et vérification Prettier                              |
+| `pnpm format`                           | Formatage Prettier                                           |
+| `pnpm typecheck`                        | Vérification des types de tous les paquets                   |
+| `pnpm test`                             | Tests Vitest                                                 |
+| `pnpm build`                            | Build de tous les paquets                                    |
+| `pnpm --filter @rip/client dev`         | Client en développement                                      |
+| `pnpm --filter @rip/server start`       | Serveur (après `pnpm build`), `GET /health` sur le port 3000 |
+| `pnpm --filter mapgen fetch-data`       | Télécharge les données brutes de la carte (réseau)           |
+| `pnpm --filter mapgen generate`         | Régénère `packages/mapgen/maps/vaour.json`, sans réseau      |
+| `pnpm --filter @rip/client preview:png` | Redessine `docs/refs/map-preview.png`                        |
 
 ## Paquets
 
-- `packages/shared` : types, configuration du jeu (`gameConfig.ts`), générateur aléatoire déterministe.
+- `packages/shared` : types, configuration du jeu (`gameConfig.ts`), format de carte `GameMap` et sa validation, générateur aléatoire déterministe.
 - `packages/server` : serveur Fastify.
-- `packages/client` : client Vite, React et TailwindCSS.
-- `packages/mapgen` : générateur de cartes.
+- `packages/client` : client Vite, React et TailwindCSS. La page `/map.html` (avec `pnpm --filter @rip/client dev`) affiche la carte pour la déboguer.
+- `packages/mapgen` : générateur de cartes, voir son [README](packages/mapgen/README.md).
 
 ## Données cartographiques
 
-Les cartes seront générées à partir des données © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright), disponibles sous licence [ODbL](https://opendatacommons.org/licenses/odbl/). Toute carte distribuée devra en porter la mention.
+La carte de Vaour (140 × 140 cellules de 25 m) est produite par `packages/mapgen` :
+
+- les données brutes sont commitées dans `packages/mapgen/data/raw/`, avec leur date de récupération dans `metadata.json` ;
+- la carte générée est `packages/mapgen/maps/vaour.json`, régénérée à l'identique sans réseau ;
+- l'aperçu est `docs/refs/map-preview.png`.
+
+![Aperçu de la carte de Vaour](docs/refs/map-preview.png)
+
+Sources et licences :
+
+- routes, forêts, cours d'eau, ponts, lieux et bâtiments : © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright), sous licence [ODbL](https://opendatacommons.org/licenses/odbl/). `vaour.json` est une base de données dérivée, elle aussi sous ODbL ;
+- relief : IGN RGE ALTI®, via le service d'altimétrie de la Géoplateforme, sous [Licence Ouverte Etalab 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
+
+Toute carte distribuée doit porter ces mentions.

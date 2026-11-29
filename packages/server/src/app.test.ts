@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { buildApp } from './app.js';
+import { buildApp } from './app.ts';
 
 describe('GET /health', () => {
   const app = buildApp();

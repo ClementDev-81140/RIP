@@ -13,6 +13,9 @@
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
-    "types": []
+    "types": [],
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "customConditions": ["source"]
   }
 }

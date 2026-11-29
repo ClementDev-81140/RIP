@@ -10,14 +10,14 @@
  * - Les pourcentages sont exprimés en fractions (10 % → 0.1) et les multiplicateurs
  *   tels quels (×1,4 → 1.4). Une valeur `null` signifie « impossible ».
  */
-import { deepFreeze } from './deepFreeze.js';
+import { deepFreeze } from './deepFreeze.ts';
 import type {
   BattalionType,
   HeavyBuildingType,
   LightStructureType,
   PlaceType,
   TerrainType,
-} from './types.js';
+} from './types.ts';
 
 /** Classe de déplacement : le GDD donne les vitesses sur route, plaine et forêt. */
 export type MovementClass = 'road' | 'plain' | 'forest';
@@ -61,12 +61,21 @@ export const gameConfig = deepFreeze({
     max: 8,
   },
 
-  // § Vision et identité (carte de 3,5 km) et § Départ d'un joueur (cellules de 25 m, 140 × 140)
+  // § Vision et identité (carte de 3,5 km, Vaour au centre), § Départ d'un joueur (cellules de 25 m,
+  // 140 × 140) et § Expansion par clic (« forte pente »)
   map: {
     sideMeters: 3500,
     cellSizeMeters: 25,
     widthCells: 140,
     heightCells: 140,
+    /** « Vaour au centre de la carte » : tolérance de la validation (prompt M1). */
+    vaourMaxCenterDistanceCells: 5,
+    /** Pente (dénivelé ÷ distance) à partir de laquelle une cellule est une « forte pente » (DÉFAUT Q34). */
+    steepSlopeThreshold: 0.2,
+    /** Un lieu-dit entouré d'au moins ce nombre de bâtiments proches devient un hameau (Q37, tranchée). */
+    hamletMinBuildings: 3,
+    /** Distance maximale entre deux bâtiments (ou le lieu et un bâtiment) d'un même groupe (DÉFAUT Q38). */
+    hamletBuildingLinkMeters: 50,
   },
 
   // § Horloge et modes de jeu, § Résolution d'un tour
@@ -147,7 +156,7 @@ export const gameConfig = deepFreeze({
   expansion: {
     /** Parts de la réserve que le joueur peut engager dans une poussée. */
     commitmentShares: [0.1, 0.25, 0.5, 1],
-    /** Coût en troupes d'une cellule neutre (pente et pont : DÉFAUT Q6). */
+    /** Coût en troupes d'une cellule neutre (pente et pont : Q6, tranchée). */
     neutralCellCost: {
       road: 0.5,
       plain: 1,
@@ -198,7 +207,7 @@ export const gameConfig = deepFreeze({
     },
     troopCamp: {
       recruitCostReduction: 0.2,
-      // Le « +20 % d'effectif max » du niveau 2 contredit les 150 hommes : voir Q2 et battalions.
+      // Niveau 2 : bataillons de 150 hommes au maximum (Q2, tranchée), voir battalions.
     },
     commandPost: {
       extraPushes: 1,
@@ -246,7 +255,7 @@ export const gameConfig = deepFreeze({
   // § Bataillons, vision et ravitaillement, § Types et coûts, § Caractéristiques par type, § Sièges
   battalions: {
     maxStrength: 100,
-    /** DÉFAUT Q2 : 150 hommes, et non +20 %, avec un camp de troupes de niveau 2. */
+    /** 150 hommes avec un camp de troupes de niveau 2 (Q2, tranchée). */
     maxStrengthWithTroopCampLevel2: 150,
     types: {
       infantry: {
@@ -293,7 +302,7 @@ export const gameConfig = deepFreeze({
         troopCost: 1,
         moneyCost: 4,
         upkeep: 0.4,
-        /** DÉFAUT Q5 : la vitesse en plaine du tableau est conservée. */
+        /** Route et plaine seulement, jamais en forêt ni sur pente (Q5, tranchée). */
         speed: { road: 8, plain: 3, forest: null },
         vision: 3,
         attack: 2,
@@ -301,7 +310,7 @@ export const gameConfig = deepFreeze({
         structureDamage: 2.5,
       },
     } as const satisfies Record<BattalionType, BattalionTypeConfig>,
-    /** Classe de déplacement de chaque terrain (pente et pont : DÉFAUT Q6, rivière : DÉFAUT Q4). */
+    /** Classe de déplacement de chaque terrain (pente et pont : Q6, rivière : Q4, tranchées). */
     movementClassByTerrain: {
       road: 'road',
       bridge: 'road',
@@ -310,7 +319,7 @@ export const gameConfig = deepFreeze({
       slope: 'forest',
       river: null,
     } as const satisfies Record<TerrainType, MovementClass | null>,
-    // Les « ×3 contre les structures » du génie et de l'artillerie ne sont pas repris : voir Q9.
+    // Dégâts contre les structures : seul le tableau du § Sièges fait foi (Q9, tranchée).
     specialRules: {
       cavalry: {
         /** Attaque au premier tour de contact en charge (DÉFAUT Q10 : se cumule avec la posture). */

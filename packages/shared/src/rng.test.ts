@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRng } from './rng.js';
+import { createRng } from './rng.ts';
 
 // Premières valeurs publiées de mulberry32 pour la graine 1.
 const REFERENCE_SEED_1 = [0.6270739405881613, 0.002735721180215478, 0.5274470399599522];

@@ -1,6 +1,28 @@
-export * from './types.js';
-export { gameConfig } from './gameConfig.js';
-export type { GameConfig, MovementClass } from './gameConfig.js';
-export { createRng } from './rng.js';
-export type { Rng } from './rng.js';
-export { deepFreeze } from './deepFreeze.js';
+export * from './types.ts';
+export { gameConfig } from './gameConfig.ts';
+export type { GameConfig, MovementClass } from './gameConfig.ts';
+export { createRng } from './rng.ts';
+export type { Rng } from './rng.ts';
+export { deepFreeze } from './deepFreeze.ts';
+export {
+  EMPTY_CELL_CODE,
+  MAP_PLACE_TYPES,
+  MAP_SCHEMA_VERSION,
+  ROAD_CLASSES,
+  ROAD_CODES,
+  TERRAIN_CODES,
+  WATER_CODES,
+  WATER_TYPES,
+  getAltitude,
+  getTerrain,
+} from './map/gameMap.ts';
+export type {
+  GameMap,
+  MapMeta,
+  MapPlace,
+  MapPlaceType,
+  MapSource,
+  RoadClass,
+  WaterType,
+} from './map/gameMap.ts';
+export { validateGameMap } from './map/validateGameMap.ts';

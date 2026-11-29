@@ -191,7 +191,8 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Défaut** :
   - un bataillon ennemi vu montre une taille arrondie à 10 hommes près (au moins 10) et son type dominant ;
   - sa position est envoyée micro-tick par micro-tick, seulement aux instants où il est vu ;
-  - le fantôme « dernière position connue » est un choix du client.
+  - le fantôme « dernière position connue » est un choix du client : il reste 3 tours, en grisé, puis s'efface (valeur d'affichage dans `GameApp.tsx`, pas une règle) ;
+  - le voile du brouillard est dessiné par le client avec les mêmes fonctions que le serveur (`visibleCells`, à partir de ses bataillons et de ses garnisons) : il n'apprend rien que la vue ne contienne déjà.
 - **Remarque** : l'identifiant du bataillon est envoyé. Les identifiants sont numérotés pour toute la partie, ce qui laisse deviner combien de bataillons ont été recrutés en tout.
 
 ### Q56. Capture par les bataillons : détails

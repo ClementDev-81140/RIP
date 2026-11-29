@@ -1,12 +1,14 @@
 /**
  * HUD de base (GDD § Interface) : bandeau de tour, bouton MENU, barre des unités, bouton
- * VALIDER et jauge de troupes. Les unités et VALIDER restent inactifs (bataillons : M5 ; mode
- * asynchrone : plus tard). En partie, la jauge porte l'Argent et le choix de la part engagée.
+ * VALIDER et jauge de troupes. En partie, la barre des unités compte les hommes par type et ouvre
+ * le recrutement (M5) ; VALIDER reste inactif (mode asynchrone : plus tard). La jauge porte
+ * l'Argent, les troupes engagées, l'entretien et le choix de la part engagée.
  * Couleurs et police : variables CSS issues de `theme.hud`.
  */
-import { gameConfig } from '@rip/shared';
+import { gameConfig, type BattalionType } from '@rip/shared';
 import type { ReactNode } from 'react';
 import { demoHud } from '../fixtures/demo.ts';
+import { LockIcon, UNIT_TYPES, UnitIcon } from './units.tsx';
 
 export interface HudData {
   /** Tour en cours (1 à 36), ou dernier tour joué en fin de partie. */
@@ -18,6 +20,16 @@ export interface HudData {
   readonly money?: number;
   /** Secondes avant la fin du tour, en temps réel. */
   readonly secondsLeft?: number | null;
+  /** Troupes engagées (poussées et bataillons) et entretien par tour (jalon M5). */
+  readonly engaged?: number;
+  readonly upkeep?: number;
+}
+
+/** Barre des unités active (jalon M5) : compteur par type, clic pour ouvrir le recrutement. */
+export interface HudUnits {
+  readonly counts: Readonly<Record<BattalionType, number>>;
+  readonly onOpen: () => void;
+  readonly open: boolean;
 }
 
 export interface HudProps {
@@ -27,39 +39,18 @@ export interface HudProps {
   /** Bouton MENU actif. */
   readonly onMenu?: () => void;
   readonly menuLabel?: string;
+  readonly units?: HudUnits | undefined;
 }
 
 const whole = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
 
-/** Les cinq types d'unités et leur forme (GDD § Unités). */
-const UNIT_TYPES = [
-  { short: 'INF', name: 'Infanterie', shape: 'circle' },
-  { short: 'CAV', name: 'Cavalerie', shape: 'triangle' },
-  { short: 'ÉCL', name: 'Éclaireurs', shape: 'diamond' },
-  { short: 'GÉN', name: 'Génie', shape: 'hexagon' },
-  { short: 'ART', name: 'Artillerie', shape: 'square' },
-] as const;
-
-type UnitShape = (typeof UNIT_TYPES)[number]['shape'];
-
-function UnitIcon({ shape }: { shape: UnitShape }) {
-  const fill = 'var(--hud-unit-icon)';
-  return (
-    <svg viewBox="-13 -13 26 26" className="h-6 w-6" aria-hidden="true">
-      {shape === 'circle' && <circle r="11" fill={fill} />}
-      {shape === 'triangle' && <polygon points="0,-12 -12,10 12,10" fill={fill} />}
-      {shape === 'diamond' && <polygon points="0,-13 -11,0 0,13 11,0" fill={fill} />}
-      {shape === 'hexagon' && <polygon points="-6,-11 6,-11 12,0 6,11 -6,11 -12,0" fill={fill} />}
-      {shape === 'square' && <rect x="-10" y="-10" width="20" height="20" fill={fill} />}
-    </svg>
-  );
-}
-
 const caps = 'uppercase tracking-[0.12em]';
 
-export function Hud({ data = demoHud, gaugeExtra, onMenu, menuLabel = 'Menu' }: HudProps) {
+const LOCKED: readonly BattalionType[] = gameConfig.battalions.recruitment.lockedTypes;
+
+export function Hud({ data = demoHud, gaugeExtra, onMenu, menuLabel = 'Menu', units }: HudProps) {
   const { turn, victoryThreshold, territoryShare, troops, troopCapacity } = data;
   const secondsLeft = data.secondsLeft ?? null;
   return (
@@ -97,18 +88,32 @@ export function Hud({ data = demoHud, gaugeExtra, onMenu, menuLabel = 'Menu' }: 
           aria-label="Unités et validation"
           className="pointer-events-auto flex items-stretch gap-[14px] rounded-[14px] bg-[var(--hud-bar)] p-[14px] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"
         >
-          {UNIT_TYPES.map((unit) => (
-            <button
-              key={unit.short}
-              type="button"
-              disabled
-              title={unit.name}
-              className={`${caps} flex w-[70px] flex-col items-center justify-between gap-2 rounded-[9px] bg-[var(--hud-button)] pt-4 pb-2 text-[13px] text-[var(--hud-button-text)]`}
-            >
-              <UnitIcon shape={unit.shape} />
-              {unit.short}
-            </button>
-          ))}
+          {UNIT_TYPES.map((unit) => {
+            const locked = LOCKED.includes(unit.type);
+            const count = units?.counts[unit.type];
+            return (
+              <button
+                key={unit.short}
+                type="button"
+                disabled={units === undefined || locked}
+                title={locked ? `${unit.name} : il faut un atelier` : unit.name}
+                data-testid={`unit-${unit.type}`}
+                aria-expanded={units ? units.open : undefined}
+                onClick={units?.onOpen}
+                className={`${caps} relative flex w-[70px] flex-col items-center justify-between gap-2 rounded-[9px] bg-[var(--hud-button)] pt-4 pb-2 text-[13px] text-[var(--hud-button-text)] ${
+                  units && locked ? 'opacity-50' : ''
+                }`}
+              >
+                {count !== undefined && (
+                  <span className="absolute top-1 right-2 text-[11px] tabular-nums tracking-normal text-[var(--hud-text)]">
+                    {locked ? <LockIcon /> : whole.format(count)}
+                  </span>
+                )}
+                <UnitIcon shape={unit.shape} />
+                {unit.short}
+              </button>
+            );
+          })}
           <button
             type="button"
             disabled
@@ -137,6 +142,18 @@ export function Hud({ data = demoHud, gaugeExtra, onMenu, menuLabel = 'Menu' }: 
               style={{ width: `${String(Math.min(100, (100 * troops) / troopCapacity))}%` }}
             />
           </div>
+          {data.engaged !== undefined && (
+            <p className="mt-2 flex text-[12px] text-[var(--hud-muted-text)]" data-testid="engaged">
+              <span className="flex-1 whitespace-nowrap">
+                Engagées {whole.format(data.engaged)}
+              </span>
+              {data.upkeep !== undefined && data.upkeep > 0 && (
+                <span className="whitespace-nowrap">
+                  Entretien {whole.format(data.upkeep)} / tour
+                </span>
+              )}
+            </p>
+          )}
           {gaugeExtra}
         </section>
       </div>

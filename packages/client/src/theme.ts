@@ -185,6 +185,24 @@ export const theme = {
     markerRadiusCells: 0.2,
     markerDotCells: 0.06,
     arrowCells: 0.38,
+    /** Au plus 20 points par rang : un bataillon de 100 hommes fait 20 × 5 (maquette M3). */
+    maxColumns: 20,
+    /** Écart entre les sous-blocs de types différents, en cellules. */
+    groupGapCells: 0.12,
+    /** Dernière position connue d'un ennemi (GDD § Couches, Brouillard : « en grisé »). */
+    ghostAlpha: 0.35,
+    /** Cadre du bataillon sélectionné. */
+    selected: 0xf2eee4,
+    selectedWidthCells: 0.06,
+    selectedPaddingCells: 0.22,
+    /** Point de passage d'un ordre en préparation. */
+    waypointRadiusCells: 0.28,
+  },
+
+  /** GDD § Couches, Brouillard : voile sombre sur ce que le joueur ne voit pas. */
+  fog: {
+    color: 0x141312,
+    alpha: 0.5,
   },
 
   /** HUD (React) : variables CSS appliquées au démarrage. */

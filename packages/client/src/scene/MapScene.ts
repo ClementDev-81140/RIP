@@ -33,6 +33,8 @@ import {
   type Viewport,
   type WorldSize,
 } from './camera.ts';
+import type { BattalionBlock, RouteLine } from '../game/battalionScene.ts';
+import { buildBattalionBlocks, buildRoutes, FogVeil } from './battalions.ts';
 import { createLayers, type LayerId } from './layers.ts';
 import { buildHqMarkers, buildPushes, NO_MARKERS, type SceneMarkers } from './markers.ts';
 import type { Point } from './polylines.ts';
@@ -70,8 +72,12 @@ export class MapScene {
   private map: GameMap | null = null;
   private territoryNodes: { fill: Container; outline: PerLod<Container> } | null = null;
   private markerNodes: Container[] = [];
+  private battalionNode: Container | null = null;
+  private routeNode: Container | null = null;
+  private fog: FogVeil | null = null;
   /** Appelé au clic (sans glisser) sur une cellule de la carte. */
-  onCellClick: ((cell: Point) => void) | null = null;
+  /** Clic sur une cellule ; `shift` : touche Maj enfoncée (point de passage). */
+  onCellClick: ((cell: Point, modifiers: { readonly shift: boolean }) => void) | null = null;
 
   /** Monte la scène dans `host`. Résout quand la première image est prête. */
   async mount(host: HTMLElement, options: MapSceneOptions): Promise<void> {
@@ -173,6 +179,36 @@ export class MapScene {
     layers.places.addChild(hqs);
     layers.orders.addChild(pushes);
     this.markerNodes = [hqs, pushes];
+  }
+
+  /** Remplace les blocs de bataillons (siens, ennemis vus, fantômes). */
+  setBattalions(blocks: readonly BattalionBlock[]): void {
+    const { layers } = this;
+    if (!layers) return;
+    this.battalionNode?.destroy();
+    this.battalionNode = buildBattalionBlocks(blocks);
+    layers.battalions.addChild(this.battalionNode);
+  }
+
+  /** Remplace les itinéraires de ses bataillons. */
+  setRoutes(routes: readonly RouteLine[]): void {
+    const { layers } = this;
+    if (!layers) return;
+    this.routeNode?.destroy();
+    this.routeNode = buildRoutes(routes);
+    layers.orders.addChild(this.routeNode);
+  }
+
+  /** Voile du brouillard : `visible[i]` = 1 si la cellule est vue, `null` pour l'ôter. */
+  setFog(visible: ArrayLike<number> | null): void {
+    const { layers, map } = this;
+    if (!layers || !map) return;
+    if (!this.fog) {
+      if (visible === null) return;
+      this.fog = new FogVeil(map.width, map.height);
+      layers.fog.addChild(this.fog.sprite);
+    }
+    this.fog.update(visible);
   }
 
   /** Centre la vue sur une cellule, en vue de jeu. */
@@ -316,7 +352,7 @@ export class MapScene {
       if (press && !press.moved && event.type === 'pointerup' && this.pointers.size === 0) {
         const { x, y } = local(event);
         const cell = this.cellAt(x, y);
-        if (cell) this.onCellClick?.(cell);
+        if (cell) this.onCellClick?.(cell, { shift: event.shiftKey });
       }
       press = null;
     };

@@ -1,18 +1,36 @@
 /**
- * Client de jeu (jalon M4) : la carte reste montée d'un bout à l'autre, les écrans de salon
- * passent par-dessus. Accueil → salle d'attente → placement secret des QG → partie → classement.
+ * Client de jeu (jalons M4 et M5) : la carte reste montée d'un bout à l'autre, les écrans de
+ * salon passent par-dessus. Accueil → salle d'attente → placement secret des QG → partie →
+ * classement. En partie : poussées, recrutement, sélection et déplacement des bataillons,
+ * brouillard ; le dernier tour résolu est rejoué micro-tick par micro-tick pendant le tour.
  */
 import {
+  decodeRuns,
   gameConfig,
+  prepareMap,
   victoryThreshold,
+  visibleCells,
   type BuildingLayer,
+  type CellCoord,
   type ClientMessage,
   type GameMap,
+  type SimMap,
 } from '@rip/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import vaourBuildings from '../../mapgen/maps/vaour-buildings.json';
 import vaourMap from '../../mapgen/maps/vaour.json';
+import {
+  battalionAt,
+  battalionBlocks,
+  battalionRoutes,
+  menByType,
+  ownViewers,
+  playbackTick,
+  updateGhosts,
+  type Ghost,
+} from './game/battalionScene.ts';
 import { playerColors, sceneMarkers, sceneOwners } from './game/sceneData.ts';
+import { BattalionDetail, BattalionList, RecruitPanel } from './hud/BattalionPanels.tsx';
 import { Hud } from './hud/Hud.tsx';
 import { roomFromUrl } from './net/session.ts';
 import { useRoomClient, useSecondsLeft, type RoomClient } from './net/useRoomClient.ts';
@@ -34,6 +52,17 @@ const sharePercent = new Intl.NumberFormat('fr-FR', {
   maximumFractionDigits: 1,
 });
 const SHARES = gameConfig.expansion.commitmentShares;
+const MAX_WAYPOINTS = gameConfig.battalions.movement.maxWaypoints;
+/** Rafraîchissement des bataillons et du brouillard pendant la lecture du tour. */
+const PLAYBACK_FRAME_MS = 100;
+/** Un clic à moins de cette distance (cellules) du centre d'un de ses bataillons le sélectionne. */
+const SELECT_RADIUS_CELLS = 1.5;
+/** Les fantômes (dernières positions connues) s'effacent après ce nombre de tours. */
+const GHOST_TURNS = 3;
+
+let simMapCache: SimMap | null = null;
+/** Carte de simulation (altitude pour la vision), préparée une fois à la demande. */
+const simMap = (): SimMap => (simMapCache ??= prepareMap(map));
 
 export function GameApp() {
   const client = useRoomClient();
@@ -46,12 +75,63 @@ export function GameApp() {
   const invitedRoom = useMemo(roomFromUrl, []);
   const phase = room?.phase ?? null;
 
-  // Clic sur la carte : dernière version des données, sans remonter la scène.
-  const clickRef = useRef<(cell: { x: number; y: number }) => void>(() => undefined);
-  clickRef.current = (cell) => {
-    if (phase === 'placement') send({ type: 'placeHq', cell });
-    if (phase === 'playing' && game?.view.own) send({ type: 'expand', target: cell, share });
+  const [selected, setSelected] = useState<number | null>(null);
+  const [waypoints, setWaypoints] = useState<readonly CellCoord[]>([]);
+  const [recruitOpen, setRecruitOpen] = useState(false);
+  const blocksRef = useRef<ReturnType<typeof battalionBlocks>>([]);
+
+  const select = (id: number | null) => {
+    setSelected(id);
+    setWaypoints([]);
   };
+
+  // Clic sur la carte : dernière version des données, sans remonter la scène.
+  const clickRef = useRef<(cell: CellCoord, modifiers: { readonly shift: boolean }) => void>(
+    () => undefined,
+  );
+  clickRef.current = (cell, { shift }) => {
+    if (phase === 'placement') send({ type: 'placeHq', cell });
+    if (phase !== 'playing' || !game?.view.own) return;
+    const hit = battalionAt(blocksRef.current, cell, SELECT_RADIUS_CELLS);
+    if (hit !== null && hit !== selected && !shift) {
+      select(hit);
+      return;
+    }
+    if (selected === null) {
+      send({ type: 'expand', target: cell, share });
+      return;
+    }
+    if (shift) {
+      if (waypoints.length < MAX_WAYPOINTS) setWaypoints([...waypoints, cell]);
+      return;
+    }
+    send({ type: 'move', battalion: selected, destination: cell, waypoints: [...waypoints] });
+    setWaypoints([]);
+  };
+
+  // Échap : désélectionne et efface les points de passage.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelected(null);
+        setWaypoints([]);
+        setRecruitOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  // Le bataillon sélectionné a disparu (fusion, autre partie) : plus de sélection.
+  const ownBattalions = game?.view.battalions;
+  useEffect(() => {
+    if (selected !== null && !ownBattalions?.some((b) => b.id === selected)) {
+      setSelected(null);
+      setWaypoints([]);
+    }
+  }, [ownBattalions, selected]);
 
   useEffect(() => {
     const element = host.current;
@@ -60,8 +140,8 @@ export function GameApp() {
     let cancelled = false;
     void scene.mount(element, { map, buildings, initialView: 'strategic' }).then(() => {
       if (cancelled) return;
-      scene.onCellClick = (cell) => {
-        clickRef.current(cell);
+      scene.onCellClick = (cell, modifiers) => {
+        clickRef.current(cell, modifiers);
       };
       sceneRef.current = scene;
       element.dataset.ready = 'true';
@@ -101,6 +181,74 @@ export function GameApp() {
       scene.setMarkers(NO_MARKERS);
     }
   }, [sceneReady, phase, client.yourHq, game, owners, colors]);
+
+  // Propriétaires bruts (indice de joueur + 1) : garnisons qui voient, pour le brouillard.
+  const rawOwners = useMemo(
+    () => (game ? decodeRuns(game.view.ownerRuns, map.width * map.height) : null),
+    [game],
+  );
+
+  // Lecture du tour : le trajet du dernier tour résolu est rejoué pendant le tour en cours.
+  const playback = useRef<{ turn: number; start: number; length: number } | null>(null);
+  const ghosts = useRef<Map<number, Ghost>>(new Map());
+  const view = game?.view ?? null;
+  useEffect(() => {
+    if (!view) {
+      playback.current = null;
+      ghosts.current = new Map();
+      return;
+    }
+    if (playback.current?.turn === view.turn) return;
+    const now = performance.now();
+    const length = game?.nextTurnAt != null ? game.nextTurnAt - now : 0;
+    playback.current = { turn: view.turn, start: now, length };
+    ghosts.current = updateGhosts(ghosts.current, view, GHOST_TURNS);
+  }, [view, game?.nextTurnAt]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!sceneReady || !scene) return;
+    if (!game || phase === 'placement' || phase === 'lobby') {
+      scene.setBattalions([]);
+      scene.setRoutes([]);
+      scene.setFog(null);
+      blocksRef.current = [];
+      return;
+    }
+    const { view: current, pending } = game;
+    const showFog = current.own !== null && phase === 'playing';
+    let lastFogTick = -1;
+    const draw = () => {
+      const run = playback.current;
+      const tick = run ? playbackTick(performance.now(), run.start, run.length) : Infinity;
+      const at = Number.isFinite(tick) ? tick : gameConfig.clock.microTicksPerTurn;
+      const blocks = battalionBlocks(current, colors, at, map.width, selected, ghosts.current);
+      blocksRef.current = blocks;
+      scene.setBattalions(blocks);
+      scene.setRoutes(
+        battalionRoutes(
+          current,
+          pending,
+          at,
+          map.width,
+          selected === null ? null : { battalion: selected, waypoints },
+        ),
+      );
+      const fogTick = Math.floor(at);
+      if (fogTick !== lastFogTick) {
+        lastFogTick = fogTick;
+        scene.setFog(showFog ? visibleCells(simMap(), ownViewers(current, rawOwners, at)) : null);
+      }
+      return at >= gameConfig.clock.microTicksPerTurn;
+    };
+    if (draw()) return;
+    const timer = setInterval(() => {
+      if (draw()) clearInterval(timer);
+    }, PLAYBACK_FRAME_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [sceneReady, game, phase, colors, selected, waypoints, rawOwners]);
 
   // Au début de la partie (ou au retour dans une partie), la vue se centre sur son QG.
   const centeredFor = useRef<string | null>(null);
@@ -150,7 +298,21 @@ export function GameApp() {
               troopCapacity: game.view.own?.reserveCap ?? 1,
               money: game.view.own?.money ?? 0,
               secondsLeft: phase === 'playing' ? turnSeconds : null,
+              ...(game.view.own
+                ? { engaged: game.view.own.engaged, upkeep: game.view.own.upkeep }
+                : {}),
             }}
+            units={
+              game.view.own && phase === 'playing'
+                ? {
+                    counts: menByType(game.view),
+                    open: recruitOpen,
+                    onOpen: () => {
+                      setRecruitOpen((open) => !open);
+                    },
+                  }
+                : undefined
+            }
             onMenu={() => {
               setMenuOpen((open) => !open);
             }}
@@ -160,7 +322,40 @@ export function GameApp() {
               ) : null
             }
           />
-          <Scoreboard client={client} colors={colors} />
+          <div className="pointer-events-none absolute top-[110px] left-[20px] flex w-[200px] flex-col gap-3">
+            <Scoreboard client={client} colors={colors} />
+            {phase === 'playing' && (
+              <BattalionList
+                battalions={game.view.battalions}
+                selected={selected}
+                onSelect={select}
+              />
+            )}
+          </div>
+          {phase === 'playing' && game.view.own && recruitOpen && (
+            <RecruitPanel
+              own={game.view.own}
+              send={send}
+              onClose={() => {
+                setRecruitOpen(false);
+              }}
+            />
+          )}
+          {phase === 'playing' &&
+            (() => {
+              const battalion = game.view.battalions.find((b) => b.id === selected);
+              return battalion ? (
+                <BattalionDetail
+                  battalion={battalion}
+                  battalions={game.view.battalions}
+                  waypoints={waypoints.length}
+                  send={send}
+                  onClose={() => {
+                    select(null);
+                  }}
+                />
+              ) : null;
+            })()}
           {menuOpen && (
             <GameMenu
               send={send}
@@ -220,7 +415,7 @@ function Scoreboard({ client, colors }: { client: RoomClient; colors: readonly n
   return (
     <section
       aria-label="Joueurs"
-      className="pointer-events-none absolute top-[110px] left-[20px] w-[200px] rounded-[10px] bg-[var(--hud-panel)] px-4 py-3 text-[var(--hud-text)]"
+      className="rounded-[10px] bg-[var(--hud-panel)] px-4 py-3 text-[var(--hud-text)]"
     >
       <ul className="space-y-1" data-testid="scoreboard">
         {game.view.players.map((player, i) => {
@@ -245,7 +440,7 @@ function Scoreboard({ client, colors }: { client: RoomClient; colors: readonly n
       </ul>
       {game.view.own && (
         <p className="mt-2 text-[11px] leading-4 text-[var(--hud-muted-text)]">
-          Clique hors de ton territoire pour lancer une poussée.
+          Clique hors de ton territoire pour lancer une poussée, sur un bataillon pour le choisir.
         </p>
       )}
     </section>

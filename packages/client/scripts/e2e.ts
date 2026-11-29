@@ -1,5 +1,5 @@
 /**
- * Test de bout en bout des jalons M4 et M5 : un serveur de jeu, le client Vite et deux
+ * Test de bout en bout des jalons M4 à M6 : un serveur de jeu, le client Vite et deux
  * navigateurs (contextes Playwright séparés) jouent une partie complète en temps accéléré.
  *
  *   pnpm --filter @rip/client e2e              → test complet (environ 2 minutes)
@@ -10,8 +10,11 @@
  * deux QG, expansion du joueur A vue par B au tour suivant, aucune trace du QG de A dans les
  * messages reçus par B avant le lancement, recrutement des deux côtés (boutons +/− maintenus,
  * curseur), sélection et déplacement d'un bataillon avec point de passage, aucun bataillon de A
- * dans les messages de B tant qu'il est loin, rechargement de B (reprise de la partie), 36 tours
- * jusqu'au classement. Demande Chromium (`npx playwright install chromium`) : hors CI.
+ * dans les messages de B tant qu'il est loin, rechargement de B (reprise de la partie), combat
+ * (M6) : B tient le milieu entre les deux QG avec la posture à l'arrivée « Tenir » et s'y
+ * retranche, A règle sa condition de repli, s'approche, charge, voit l'avertissement de charge
+ * contre une position retranchée, confirme ; les deux joueurs voient le combat (pertes,
+ * journal, repères), puis 36 tours jusqu'au classement. Demande Chromium (`npx playwright install chromium`) : hors CI.
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -26,6 +29,7 @@ const captureDir = fileURLToPath(new URL('../../../docs/refs/salons/', import.me
 const battalionCaptureDir = fileURLToPath(
   new URL('../../../docs/refs/bataillons/', import.meta.url),
 );
+const combatCaptureDir = fileURLToPath(new URL('../../../docs/refs/combat/', import.meta.url));
 const captures = process.argv.includes('--captures');
 /** Facteur d'accélération des tours : 30 s → 3 s. Le placement garde ses 60 s (il finit dès que
  * les deux joueurs ont validé). */
@@ -191,6 +195,101 @@ async function shareOf(page: Page, name: string): Promise<number> {
   return 100 * Number(value ?? NaN);
 }
 
+interface E2eBattalion {
+  id: number;
+  cell: number;
+  path: number[];
+  posture: string;
+  holdingTurns: number;
+  contactTurns: number;
+  withdraw: { kind: string };
+  estimate: unknown;
+}
+interface E2eView {
+  own: { index: number } | null;
+  players: { hqCell: number }[];
+  battalions: E2eBattalion[];
+  seen: { id: number; entrenched: boolean }[];
+  combats: { kind: string; battalion?: number; owner?: number; lost?: number }[];
+}
+const viewOf = (frames: readonly string[]) => lastGame(frames).view as unknown as E2eView;
+
+/** Attend qu'une condition sur la dernière vue reçue soit vraie (au plus `timeout` ms). */
+async function waitForView(
+  frames: readonly string[],
+  predicate: (view: E2eView) => boolean,
+  timeout = TIMEOUT,
+): Promise<E2eView> {
+  const end = performance.now() + timeout;
+  while (performance.now() < end) {
+    const view = viewOf(frames);
+    if (predicate(view)) return view;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error('Délai dépassé en attendant la vue attendue.');
+}
+
+const MAP_WIDTH = 140;
+const cellXY = (cell: number) => ({ x: cell % MAP_WIDTH, y: Math.floor(cell / MAP_WIDTH) });
+
+/**
+ * Point de l'écran d'une cellule, la vue étant centrée sur son QG (centrage au début de la
+ * partie et après un rechargement) au zoom de la vue de jeu.
+ */
+function screenOf(cell: number, hq: number): { x: number; y: number } {
+  const cellPx = Math.min(VIEWPORT.width, VIEWPORT.height) / 56;
+  const c = cellXY(cell);
+  const h = cellXY(hq);
+  return {
+    x: VIEWPORT.width / 2 + (c.x - h.x) * cellPx,
+    y: VIEWPORT.height / 2 + (c.y - h.y) * cellPx,
+  };
+}
+
+/** Cellules à exactement `ring` cases (diagonales comprises) de `center`, de la plus proche de `toward`. */
+function ringCells(center: number, ring: number, toward: number): number[] {
+  const c = cellXY(center);
+  const t = cellXY(toward);
+  const cells: number[] = [];
+  for (let dy = -ring; dy <= ring; dy++) {
+    for (let dx = -ring; dx <= ring; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+      cells.push((c.y + dy) * MAP_WIDTH + c.x + dx);
+    }
+  }
+  const d = (cell: number) => Math.hypot(cellXY(cell).x - t.x, cellXY(cell).y - t.y);
+  return cells.sort((a, b) => d(a) - d(b));
+}
+
+/** Choisit son premier bataillon dans la liste (fiche ouverte). */
+async function selectFirst(page: Page) {
+  const detail = page.getByTestId('battalion-detail');
+  if (await detail.isVisible()) return;
+  await page.locator('[data-testid="battalion-list"] button').first().click();
+  await detail.waitFor();
+}
+
+/**
+ * Envoie son premier bataillon vers une des cellules `targets` (la première acceptée : le
+ * serveur refuse une destination infranchissable). Renvoie la cellule choisie.
+ */
+async function moveTo(
+  page: Page,
+  frames: readonly string[],
+  targets: readonly number[],
+  hq: number,
+): Promise<number> {
+  for (const cell of targets.slice(0, 8)) {
+    const { x, y } = screenOf(cell, hq);
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(600);
+    if (await page.getByTestId('charge-warning').isVisible()) return cell;
+    const pending = lastGame(frames).pending as { type: string; path?: number[] }[];
+    if (pending.some((order) => order.type === 'move' && order.path?.at(-1) === cell)) return cell;
+  }
+  throw new Error('Aucune destination acceptée.');
+}
+
 const turnOf = async (page: Page) => {
   const text = await page.getByLabel('Tour').textContent();
   return Number(/Tour\s+(\d+)/i.exec(text ?? '')?.[1] ?? NaN);
@@ -231,9 +330,11 @@ try {
   await a.getByTestId('launch').click();
   await phase(a, 'placement');
   await phase(b, 'placement');
-  const placedA = await placeHq(a, { x: VIEWPORT.width * 0.3, y: VIEWPORT.height * 0.3 });
+  // Vue d'ensemble : environ 6,5 px par cellule. QG à une quarantaine de cellules l'un de l'autre,
+  // pour que le milieu reste cliquable des deux côtés en vue de jeu (combat, M6).
+  const placedA = await placeHq(a, { x: VIEWPORT.width * 0.375, y: VIEWPORT.height * 0.285 });
   await a.getByTestId('ready').click();
-  const placedB = await placeHq(b, { x: VIEWPORT.width * 0.7, y: VIEWPORT.height * 0.72 });
+  const placedB = await placeHq(b, { x: VIEWPORT.width * 0.57, y: VIEWPORT.height * 0.33 });
   check(true, `A : ${placedA} B : ${placedB}`);
   const framesBeforeLaunch = framesB.length;
   await capture(b, 'm4-placement');
@@ -356,6 +457,122 @@ try {
   await phase(b, 'playing');
   check((await turnOf(b)) >= startTurn + 1, 'B recharge la page et retrouve la partie');
   await capture(b, 'm4-partie-b');
+
+  console.log('Combat');
+  const startView = viewOf(framesB);
+  const indexB = startView.own?.index ?? -1;
+  const indexA = 1 - indexB;
+  const hqA = startView.players[indexA]?.hqCell ?? -1;
+  const hqB = startView.players[indexB]?.hqCell ?? -1;
+  const pa = cellXY(hqA);
+  const pb = cellXY(hqB);
+  // Milieu entre les QG, loin de tout lieu (pas de garnison dans le combat).
+  const places = (lastGame(framesB).view.places as { cell: number }[]).map((p) => p.cell);
+  const farFromPlaces = (cell: number) =>
+    places.every(
+      (place) =>
+        Math.max(
+          Math.abs(cellXY(place).x - cellXY(cell).x),
+          Math.abs(cellXY(place).y - cellXY(cell).y),
+        ) > 4,
+    );
+  const middle0 = Math.round((pa.y + pb.y) / 2) * MAP_WIDTH + Math.round((pa.x + pb.x) / 2);
+  const middle =
+    [
+      middle0,
+      ...ringCells(middle0, 1, hqB),
+      ...ringCells(middle0, 2, hqB),
+      ...ringCells(middle0, 3, hqB),
+    ].find(farFromPlaces) ?? middle0;
+  // B tient le milieu : posture à l'arrivée « Tenir ».
+  await selectFirst(b);
+  await b.getByTestId('arrival-hold').click();
+  const holdCell = await moveTo(
+    b,
+    framesB,
+    [middle, ...ringCells(middle, 1, hqB), ...ringCells(middle, 2, hqB)].filter(farFromPlaces),
+    hqB,
+  );
+  const pendingHold = lastGame(framesB).pending as { type: string; arrivalPosture?: unknown }[];
+  check(
+    pendingHold.some((order) => order.type === 'move' && order.arrivalPosture === 'hold'),
+    `B envoie son bataillon au milieu (${String(cellXY(holdCell).x)}, ${String(cellXY(holdCell).y)}) avec « Tenir » à l’arrivée`,
+  );
+  // A règle sa condition de repli (rapport de force) et s'approche à deux cases.
+  await selectFirst(a);
+  await a.getByTestId('withdraw-ratio').click();
+  await a.getByTestId('withdraw-send').click();
+  await a.waitForTimeout(500);
+  const withdrawPending = lastGame(framesA).pending as {
+    type: string;
+    withdraw?: { kind: string };
+  }[];
+  check(
+    withdrawPending.some((o) => o.type === 'setWithdraw' && o.withdraw?.kind === 'ratio') ||
+      viewOf(framesA).battalions[0]?.withdraw.kind === 'ratio',
+    'A choisit de se replier selon le rapport de force (ordre accepté)',
+  );
+  const staging = await moveTo(a, framesA, ringCells(holdCell, 2, hqA), hqA);
+  check(
+    true,
+    `A s’approche à deux cases (${String(cellXY(staging).x)}, ${String(cellXY(staging).y)})`,
+  );
+
+  await waitForView(
+    framesB,
+    (view) =>
+      view.battalions.some(
+        (bat) => bat.cell === holdCell && bat.posture === 'hold' && bat.holdingTurns >= 2,
+      ),
+    150_000,
+  );
+  check(true, 'B tient le milieu depuis deux tours : il est retranché');
+  const seenView = await waitForView(
+    framesA,
+    (view) =>
+      view.battalions.some((bat) => bat.cell === staging && bat.path.length === 0) &&
+      view.seen.some((enemy) => enemy.entrenched),
+    60_000,
+  );
+  check(
+    seenView.battalions[0]?.estimate !== null,
+    'A est arrivé, voit B retranché et lit son estimation du rapport de force',
+  );
+  await capture(a, 'm6-estimation', combatCaptureDir);
+
+  // Charge : posture à l'arrivée « Charge » sur le bataillon de B → avertissement.
+  await selectFirst(a);
+  await a.getByTestId('arrival-charge').click();
+  const { x: hx, y: hy } = screenOf(holdCell, hqA);
+  await a.mouse.click(hx, hy);
+  await a.getByTestId('charge-warning').waitFor({ timeout: 5000 });
+  check(true, 'A charge une position retranchée : l’avertissement s’affiche avant l’envoi');
+  await capture(a, 'm6-avertissement', combatCaptureDir);
+  await a.getByTestId('charge-confirm').click();
+  await a.waitForTimeout(600);
+  const charge = lastGame(framesA).pending as { type: string; arrivalPosture?: unknown }[];
+  check(
+    charge.some((order) => order.type === 'move' && order.arrivalPosture === 'charge'),
+    'A confirme : la charge part',
+  );
+
+  const fought = (view: E2eView, owner: number) =>
+    view.combats.some((c) => c.kind === 'battalion' && c.owner === owner && (c.lost ?? 0) > 0);
+  const combatA = await waitForView(framesA, (view) => fought(view, indexA), 90_000);
+  const combatB = await waitForView(framesB, (view) => fought(view, indexB), 30_000);
+  const lostA = combatA.combats.find((c) => c.kind === 'battalion' && c.owner === indexA)?.lost;
+  const lostB = combatB.combats.find((c) => c.kind === 'battalion' && c.owner === indexB)?.lost;
+  check(
+    (lostA ?? 0) > 0 && (lostB ?? 0) > 0,
+    `les deux navigateurs se battent en temps réel : A perd ${String(lostA)}, B perd ${String(lostB)}`,
+  );
+  await a.getByTestId('combat-log').waitFor({ timeout: 10_000 });
+  await b.getByTestId('combat-log').waitFor({ timeout: 10_000 });
+  const logA = (await a.getByTestId('combat-log').textContent()) ?? '';
+  check(logA.includes('Bataillon'), 'les deux joueurs voient le journal des combats');
+  await a.waitForTimeout(1000);
+  await capture(a, 'm6-combat-a', combatCaptureDir);
+  await capture(b, 'm6-combat-b', combatCaptureDir);
 
   console.log('Fin de partie');
   await phase(a, 'ended');

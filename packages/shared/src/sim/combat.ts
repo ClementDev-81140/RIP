@@ -15,7 +15,7 @@
 import { gameConfig } from '../gameConfig.ts';
 import { createRng } from '../rng.ts';
 import { BATTALION_TYPES, type BattalionType } from '../types.ts';
-import { speedOn, strength, visionRange } from './battalions.ts';
+import { dominantType, speedOn, strength, visionRange } from './battalions.ts';
 import { retreatPath } from './retreat.ts';
 import { seenBy, type Viewer } from './vision.ts';
 import { cellDistance, type SimMap } from './simMap.ts';
@@ -140,6 +140,7 @@ export function startCombat(world: World): CombatTurn & {
   readonly records: CombatRecord[];
   readonly besieged: Set<number>;
   readonly menAtStart: number[];
+  readonly compositionAtStart: Readonly<Record<BattalionType, number>>[];
 } {
   const { map } = world;
   const ticks = gameConfig.clock.microTicksPerTurn;
@@ -537,6 +538,7 @@ export function startCombat(world: World): CombatTurn & {
     records,
     besieged,
     menAtStart: total0,
+    compositionAtStart: men0,
   };
   return result;
 }
@@ -791,6 +793,7 @@ export function finishCombat(
       owner: battalion.owner,
       cell: battalion.cell,
       menBefore: startMen,
+      dominantType: dominantType(combat.compositionAtStart[i] ?? battalion.men),
       lost: startMen - strength(battalion.men),
       enemies: [...record.enemies].sort((a, b) => a - b),
       outcome: outcome ?? 'fighting',

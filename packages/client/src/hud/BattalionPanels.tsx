@@ -17,8 +17,10 @@ import {
   type OwnBattalionView,
   type OwnView,
   type Posture,
+  type WithdrawCondition,
 } from '@rip/shared';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { estimateText, estimateTone, ownEntrenched, withdrawText } from '../game/combatView.ts';
 import { caps } from '../screens/ui.tsx';
 import { LockIcon, UNIT_TYPES, UnitIcon } from './units.tsx';
 
@@ -40,6 +42,11 @@ export const POSTURE_NAMES: Record<Posture, string> = {
   hold: 'Tenir',
   retreat: 'Repli',
 };
+
+const LIMITS = gameConfig.combat.withdrawLimits;
+/** Pas des curseurs de la condition de repli. */
+const SHARE_STEP = 0.05;
+const RATIO_STEP = 0.5;
 
 /** Parts proposées pour détacher un sous-groupe. */
 const SPLIT_SHARES = [0.25, 0.5, 0.75] as const;
@@ -257,6 +264,15 @@ export function RecruitPanel({
 const shapeOf = (type: BattalionType) =>
   UNIT_TYPES.find((unit) => unit.type === type)?.shape ?? 'circle';
 
+/** Deux traits croisés : au contact (même repère que sur la carte). */
+export function ClashIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 10 10" aria-hidden className="inline-block">
+      <path d="M1 1 L9 9 M9 1 L1 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Liste de ses bataillons (GDD § Interface : à gauche). */
 export function BattalionList({
   battalions,
@@ -294,7 +310,17 @@ export function BattalionList({
                 <UnitIcon shape={shapeOf(type)} small />
                 <span className="flex-1">Bataillon {battalion.id}</span>
                 <span className="tabular-nums">{strength(battalion.men)}</span>
-                {battalion.path.length > 0 && <span title="En marche">→</span>}
+                {battalion.routed ? (
+                  <span title="En déroute" className="text-[var(--menu-danger)]">
+                    ↩
+                  </span>
+                ) : battalion.contactTurns > 0 ? (
+                  <span title="Au contact" data-testid={`contact-${String(battalion.id)}`}>
+                    <ClashIcon />
+                  </span>
+                ) : (
+                  battalion.path.length > 0 && <span title="En marche">→</span>
+                )}
                 {battalion.disorganization > 0 && (
                   <span title="Désorganisé" className="text-[var(--menu-danger)]">
                     !
@@ -314,16 +340,39 @@ export function BattalionDetail({
   battalion,
   battalions,
   waypoints,
+  arrivalPosture,
+  places,
+  width,
   send,
+  onPosture,
+  onArrivalPosture,
   onClose,
 }: {
   battalion: OwnBattalionView;
   battalions: readonly OwnBattalionView[];
   waypoints: number;
+  /** Posture à prendre à l'arrivée du prochain déplacement (`null` : garder la sienne). */
+  arrivalPosture: Posture | null;
+  /** Ses lieux, du plus proche au plus loin, pour le lieu de repli. */
+  places: readonly { readonly cell: number; readonly name: string }[];
+  width: number;
   send: (message: ClientMessage) => void;
+  /** Changement de posture : passe par l'avertissement de charge contre un retranché. */
+  onPosture: (posture: Posture) => void;
+  onArrivalPosture: (posture: Posture | null) => void;
   onClose: () => void;
 }) {
   const [splitShare, setSplitShare] = useState<number>(SPLIT_SHARES[1]);
+  const routed = battalion.routed;
+  const tone = estimateTone(battalion.estimate);
+  const setWithdraw = (withdraw: WithdrawCondition, retreatTo: number) => {
+    send({
+      type: 'setWithdraw',
+      battalion: battalion.id,
+      withdraw,
+      retreatTo: retreatTo < 0 ? null : { x: retreatTo % width, y: Math.floor(retreatTo / width) },
+    });
+  };
   const total = strength(battalion.men);
   const mergeable = battalions.filter(
     (other) =>
@@ -361,6 +410,35 @@ export function BattalionDetail({
         Expérience {percent.format(battalion.experience)}
         {battalion.disorganization > 0 &&
           ` · désorganisé ${percent.format(battalion.disorganization)}`}
+        {ownEntrenched(battalion) && ' · retranché'}
+      </p>
+      {routed ? (
+        <p
+          data-testid="battalion-routed"
+          className="mt-2 rounded-[6px] bg-[var(--hud-panel)] px-2 py-1 text-[12px] leading-4 text-[var(--menu-danger)]"
+        >
+          En déroute : il n’obéit plus et fuit vers son lieu de repli.
+        </p>
+      ) : (
+        battalion.contactTurns > 0 && (
+          <p className="mt-2 text-[12px] text-[var(--hud-text)]" data-testid="battalion-contact">
+            Au contact depuis {battalion.contactTurns} tour{battalion.contactTurns > 1 ? 's' : ''}
+            {battalion.combatStartMen > 0 &&
+              ` · ${percent.format(1 - total / battalion.combatStartMen)} de pertes`}
+          </p>
+        )
+      )}
+      <p
+        data-testid="battalion-estimate"
+        className={`mt-1 text-[12px] leading-4 ${
+          tone === 'bad'
+            ? 'text-[var(--menu-danger)]'
+            : tone === null
+              ? 'text-[var(--hud-muted-text)]'
+              : 'text-[var(--hud-text)]'
+        }`}
+      >
+        {estimateText(battalion.estimate)}
       </p>
 
       <h3 className={`${caps} mt-3 mb-1 text-[11px] text-[var(--hud-muted-text)]`}>Posture</h3>
@@ -372,10 +450,11 @@ export function BattalionDetail({
             role="radio"
             aria-checked={battalion.posture === posture}
             data-testid={`posture-${posture}`}
+            disabled={routed}
             onClick={() => {
-              send({ type: 'setPosture', battalion: battalion.id, posture });
+              onPosture(posture);
             }}
-            className={`rounded-[6px] py-1 text-[11px] ${
+            className={`rounded-[6px] py-1 text-[11px] disabled:opacity-40 ${
               battalion.posture === posture
                 ? 'bg-[var(--hud-validate)] text-[var(--hud-validate-text)]'
                 : 'bg-[var(--hud-button)] text-[var(--hud-button-text)]'
@@ -385,6 +464,47 @@ export function BattalionDetail({
           </button>
         ))}
       </div>
+
+      <h3 className={`${caps} mt-3 mb-1 text-[11px] text-[var(--hud-muted-text)]`}>
+        Posture à l’arrivée
+      </h3>
+      <div className="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Posture à l’arrivée">
+        {[null, ...POSTURES].map((posture) => (
+          <button
+            key={posture ?? 'keep'}
+            type="button"
+            role="radio"
+            aria-checked={arrivalPosture === posture}
+            data-testid={`arrival-${posture ?? 'keep'}`}
+            disabled={routed}
+            title={posture === null ? 'Garder la posture actuelle' : undefined}
+            onClick={() => {
+              onArrivalPosture(posture);
+            }}
+            className={`rounded-[6px] py-1 text-[10px] disabled:opacity-40 ${
+              arrivalPosture === posture
+                ? 'bg-[var(--hud-validate)] text-[var(--hud-validate-text)]'
+                : 'bg-[var(--hud-button)] text-[var(--hud-button-text)]'
+            }`}
+          >
+            {posture === null ? '=' : POSTURE_NAMES[posture]}
+          </button>
+        ))}
+      </div>
+      {battalion.arrivalPosture !== null && battalion.path.length > 0 && (
+        <p className="mt-1 text-[11px] text-[var(--hud-muted-text)]">
+          Ordre en cours : {POSTURE_NAMES[battalion.arrivalPosture].toLowerCase()} à l’arrivée.
+        </p>
+      )}
+
+      <WithdrawEditor
+        key={battalion.id}
+        withdraw={battalion.withdraw}
+        retreatTo={battalion.retreatTo}
+        places={places}
+        disabled={routed}
+        onChange={setWithdraw}
+      />
 
       <h3 className={`${caps} mt-3 mb-1 text-[11px] text-[var(--hud-muted-text)]`}>Détacher</h3>
       <div className="flex gap-1">
@@ -408,7 +528,7 @@ export function BattalionDetail({
         <button
           type="button"
           data-testid="split-send"
-          disabled={total < 2}
+          disabled={total < 2 || routed}
           onClick={() => {
             send({ type: 'split', battalion: battalion.id, share: splitShare, types: [] });
           }}
@@ -446,5 +566,139 @@ export function BattalionDetail({
         désélectionne.
       </p>
     </section>
+  );
+}
+
+/**
+ * Condition et lieu de repli (GDD § Combat, ordres) : se replier à une part de l'effectif du début
+ * du combat, ou quand l'ennemi est un certain nombre de fois plus fort ; vers un de ses lieux ou le
+ * plus proche. Le lieu s'applique tout de suite, la condition au bouton « Appliquer ».
+ */
+function WithdrawEditor({
+  withdraw,
+  retreatTo,
+  places,
+  disabled,
+  onChange,
+}: {
+  withdraw: WithdrawCondition;
+  retreatTo: number;
+  places: readonly { readonly cell: number; readonly name: string }[];
+  disabled: boolean;
+  onChange: (withdraw: WithdrawCondition, retreatTo: number) => void;
+}) {
+  const [draft, setDraft] = useState<WithdrawCondition>(withdraw);
+  // Chaque vue reçue apporte un nouvel objet : ne réinitialiser le brouillon que si la condition
+  // appliquée par le serveur change vraiment.
+  const applied = JSON.stringify(withdraw);
+  useEffect(() => {
+    setDraft(JSON.parse(applied) as WithdrawCondition);
+  }, [applied]);
+  const changed =
+    draft.kind !== withdraw.kind ||
+    (draft.kind === 'losses' && withdraw.kind === 'losses'
+      ? Math.abs(draft.remainingShare - withdraw.remainingShare) > 1e-9
+      : draft.kind === 'ratio' && withdraw.kind === 'ratio'
+        ? Math.abs(draft.ratio - withdraw.ratio) > 1e-9
+        : false);
+  const tab = (kind: WithdrawCondition['kind'], label: string) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={draft.kind === kind}
+      data-testid={`withdraw-${kind}`}
+      disabled={disabled}
+      onClick={() => {
+        if (draft.kind === kind) return;
+        setDraft(
+          kind === 'losses'
+            ? { kind, remainingShare: gameConfig.combat.defaultWithdrawThreshold }
+            : { kind, ratio: 2 },
+        );
+      }}
+      className={`flex-1 rounded-[6px] py-1 text-[11px] disabled:opacity-40 ${
+        draft.kind === kind
+          ? 'bg-[var(--hud-validate)] text-[var(--hud-validate-text)]'
+          : 'bg-[var(--hud-button)] text-[var(--hud-button-text)]'
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div data-testid="withdraw-editor">
+      <h3 className={`${caps} mt-3 mb-1 text-[11px] text-[var(--hud-muted-text)]`}>Repli</h3>
+      <div className="flex gap-1" role="radiogroup" aria-label="Condition de repli">
+        {tab('losses', 'Pertes')}
+        {tab('ratio', 'Rapport')}
+      </div>
+      {draft.kind === 'losses' ? (
+        <input
+          type="range"
+          aria-label="Part restante"
+          data-testid="withdraw-slider"
+          disabled={disabled}
+          min={LIMITS.minRemainingShare}
+          max={LIMITS.maxRemainingShare}
+          step={SHARE_STEP}
+          value={draft.remainingShare}
+          onChange={(event) => {
+            setDraft({ kind: 'losses', remainingShare: Number(event.target.value) });
+          }}
+          className="mt-2 w-full accent-[var(--hud-validate)]"
+        />
+      ) : (
+        <input
+          type="range"
+          aria-label="Rapport de force"
+          data-testid="withdraw-slider"
+          disabled={disabled}
+          min={LIMITS.minRatio}
+          max={LIMITS.maxRatio}
+          step={RATIO_STEP}
+          value={draft.ratio}
+          onChange={(event) => {
+            setDraft({ kind: 'ratio', ratio: Number(event.target.value) });
+          }}
+          className="mt-2 w-full accent-[var(--hud-validate)]"
+        />
+      )}
+      <p className="text-[11px] leading-4 text-[var(--hud-muted-text)]">{withdrawText(draft)}</p>
+      {changed && (
+        <button
+          type="button"
+          data-testid="withdraw-send"
+          disabled={disabled}
+          onClick={() => {
+            onChange(draft, retreatTo);
+          }}
+          className={`${caps} mt-1 w-full rounded-[6px] bg-[var(--hud-validate)] py-1 text-[11px] text-[var(--hud-validate-text)]`}
+        >
+          Appliquer
+        </button>
+      )}
+      <label className="mt-2 flex items-center gap-2 text-[11px] text-[var(--hud-muted-text)]">
+        Vers
+        <select
+          data-testid="retreat-to"
+          disabled={disabled}
+          value={retreatTo}
+          onChange={(event) => {
+            onChange(withdraw, Number(event.target.value));
+          }}
+          className="min-w-0 flex-1 rounded-[6px] bg-[var(--hud-button)] px-1 py-1 text-[11px] text-[var(--hud-button-text)]"
+        >
+          <option value={-1}>le lieu ami le plus proche</option>
+          {places.map((place) => (
+            <option key={place.cell} value={place.cell}>
+              {place.name}
+            </option>
+          ))}
+          {retreatTo >= 0 && !places.some((place) => place.cell === retreatTo) && (
+            <option value={retreatTo}>lieu perdu (le plus proche)</option>
+          )}
+        </select>
+      </label>
+    </div>
   );
 }

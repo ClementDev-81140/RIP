@@ -331,6 +331,17 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
   - pour chacun de ses bataillons, il donne la fourchette « puissance ennemie ÷ la sienne » contre les ennemis vus à 3 cellules au plus ; rien si aucun n'est vu ;
   - un ennemi vu retranché (forêt, ou « tenir » depuis 2 tours) est signalé, pour avertir avant une charge.
 
+### Q65. Affichage du combat dans le client
+
+- **Statut** : ouverte
+- **GDD** (§ Ordres du joueur, § Interface) : posture à l'arrivée, condition et lieu de repli, « avertissement si le joueur charge une position retranchée » ; rien sur la forme du journal ni sur le dessin du combat.
+- **Défaut** (choix d'affichage du client, pas des règles ; valeurs dans `theme.ts` et `combatView.ts`) :
+  - l'avertissement s'ouvre quand l'ordre mène une charge (posture « Charge », ou posture à l'arrivée « Charge ») vers une cellule à 2 cases au plus (contact + 1) de la dernière position vue d'un ennemi retranché. Le joueur confirme ou annule. Sans vision, pas d'avertissement : c'est le prix du brouillard ;
+  - la condition de repli se règle par pas de 5 % (part restante, 25 à 90 %) ou de 0,5 (rapport, 1 à 5), bornes de `combat.withdrawLimits`. Elle part au bouton « Appliquer » ; le lieu de repli part dès qu'on le choisit (ses lieux, du plus proche au plus loin) ;
+  - le journal montre les combats du dernier tour : ses bataillons, puis les ennemis, puis les sièges ; 4 lignes, dépliables. Un clic centre la vue ;
+  - pendant la lecture du tour, les pertes tombent régulièrement du début à la fin du tour (le serveur les retire en fin de tour, Q57). Un bataillon anéanti laisse un bloc pâli qui fond sur place ;
+  - repères : deux traits croisés entre deux bataillons au contact (ou encore au contact en fin de tour) ; un cercle en pointillé autour d'un lieu assiégé. Un bataillon en déroute a des points pâlis et un cadre rouge ; un retranché a un trait sous son bloc.
+
 ## Diplomatie et horloge
 
 ### Q28. Fuseau horaire du mode asynchrone

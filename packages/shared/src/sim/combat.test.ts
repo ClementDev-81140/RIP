@@ -325,7 +325,12 @@ describe('C6 — forêt retranchée (GDD § Postures, échec de charge)', () => 
       [1, { x: 30, y: 10 }, { infantry: 100 }, { posture: 'hold', holdingTurns: 2 }],
     ]);
     const { state: one, results } = run(map, start, 1);
-    expect(report(results[0], 1)).toMatchObject({ failedCharge: true, lost: 40 });
+    expect(report(results[0], 1)).toMatchObject({
+      failedCharge: true,
+      lost: 40,
+      dominantType: 'cavalry',
+    });
+    expect(report(results[0], 2)).toMatchObject({ dominantType: 'infantry' });
     expect(exactLoss(one, 2, 100)).toBeCloseTo(
       gddLoss(100 * 0.8 * 0.6 * 0.7, (1.3 + 0.2) * 1.4),
       6,

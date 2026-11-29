@@ -274,6 +274,8 @@ export interface BattalionCombatReport {
   /** Cellule à la fin du tour (ou de sa destruction). */
   readonly cell: number;
   readonly menBefore: number;
+  /** Type dominant au début du tour (déjà montré par la vue pour un ennemi vu). */
+  readonly dominantType: BattalionType;
   readonly lost: number;
   /** Joueurs adverses rencontrés pendant le tour. */
   readonly enemies: readonly number[];

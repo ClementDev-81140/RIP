@@ -7,6 +7,7 @@
 import type { BattalionType } from '@rip/shared';
 import { Graphics, Sprite, Texture } from 'pixi.js';
 import type { BattalionBlock, BlockGroup, RouteLine } from '../game/battalionScene.ts';
+import type { CombatMarker } from '../game/combatView.ts';
 import { theme } from '../theme.ts';
 import type { Point } from './polylines.ts';
 
@@ -110,7 +111,31 @@ export function buildBattalionBlocks(blocks: readonly BattalionBlock[]): Graphic
     const cx = block.center.x;
     const cy = block.center.y;
     for (const dot of layout.dots) shape(g, dot.type, (cx + dot.dx) * U, (cy + dot.dy) * U, r);
-    g.fill({ color: playerColor(block.player), alpha: block.ghost ? style.ghostAlpha : 1 });
+    const combat = theme.combat;
+    const alpha = block.ghost
+      ? style.ghostAlpha
+      : block.fading
+        ? combat.fadingAlpha
+        : block.routed
+          ? combat.routedAlpha
+          : 1;
+    g.fill({ color: playerColor(block.player), alpha });
+    if (layout.dots.length === 0) continue;
+    if (block.routed && !block.ghost) {
+      const padX = layout.halfWidth + style.selectedPaddingCells / 2;
+      const padY = layout.halfHeight + style.selectedPaddingCells / 2;
+      g.rect((cx - padX) * U, (cy - padY) * U, 2 * padX * U, 2 * padY * U).stroke({
+        width: combat.routedWidthCells * U,
+        color: combat.routed,
+      });
+    }
+    if (block.entrenched && !block.ghost) {
+      const y = cy + layout.halfHeight + combat.entrenchedGapCells;
+      const half = layout.halfWidth + style.dotRadiusCells;
+      g.moveTo((cx - half) * U, y * U)
+        .lineTo((cx + half) * U, y * U)
+        .stroke({ width: combat.entrenchedWidthCells * U, color: combat.entrenched, cap: 'round' });
+    }
     if (block.selected) {
       const padX = layout.halfWidth + style.selectedPaddingCells;
       const padY = layout.halfHeight + style.selectedPaddingCells;
@@ -119,6 +144,41 @@ export function buildBattalionBlocks(blocks: readonly BattalionBlock[]): Graphic
         color: style.selected,
       });
     }
+  }
+  return g;
+}
+
+/** Repères de combat : traits croisés pour une mêlée, cercle en pointillé autour d'un siège. */
+export function buildCombatMarkers(markers: readonly CombatMarker[]): Graphics {
+  const g = new Graphics();
+  const style = theme.combat;
+  for (const marker of markers) {
+    const x = marker.center.x * U;
+    const y = marker.center.y * U;
+    if (marker.kind === 'siege') {
+      const radius = style.siegeRadiusCells * U;
+      const step = (2 * Math.PI) / style.siegeDashes;
+      for (let k = 0; k < style.siegeDashes; k++) {
+        const a0 = k * step;
+        g.moveTo(x + radius * Math.cos(a0), y + radius * Math.sin(a0)).arc(
+          x,
+          y,
+          radius,
+          a0,
+          a0 + step * 0.55,
+        );
+      }
+      g.stroke({ width: style.siegeWidthCells * U, color: style.siege, cap: 'butt' });
+    }
+    const h = style.clashHalfCells * U;
+    const cross = () =>
+      g
+        .moveTo(x - h, y - h)
+        .lineTo(x + h, y + h)
+        .moveTo(x + h, y - h)
+        .lineTo(x - h, y + h);
+    cross().stroke({ width: style.clashOutlineCells * U, color: style.clashOutline, cap: 'round' });
+    cross().stroke({ width: style.clashWidthCells * U, color: style.clash, cap: 'round' });
   }
   return g;
 }

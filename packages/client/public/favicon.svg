@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Variante compacte du logo : cercle, losange magenta, R en blanc cassé. -->
+  <rect width="64" height="64" rx="12" fill="#232120" />
+  <g fill="none" stroke="#eee9dc" stroke-width="4" stroke-linecap="round">
+    <path d="M38.2 9.6 A23 23 0 0 1 49.8 46.4" />
+    <path d="M14.2 46.4 A23 23 0 0 1 25.8 9.6" />
+  </g>
+  <path d="M32 3 L37.5 11 L32 19 L26.5 11 Z" fill="#ff00ff" />
+  <path d="M23 47 V22 H34 C41 22 44 25.5 44 30.5 C44 34.5 42 37 38.5 38 L44.5 47 H37.5 L32.5 39 H29.5 V47 Z M29.5 33.5 H33.5 C36 33.5 37.3 32.4 37.3 30.5 C37.3 28.6 36 27.5 33.5 27.5 H29.5 Z" fill="#eee9dc" />
+  <path d="M18 52 H46 L44 55 H20 Z" fill="#c8c4ba" />
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="RIP">
+  <!-- Piste n°2 retenue (GDD § Couleur de marque et logo) : cercle, losange magenta au sommet,
+       village sur ses champs, lettres RIP en blanc cassé. -->
+  <g fill="none" stroke="#eee9dc" stroke-width="6" stroke-linecap="round">
+    <path d="M119.35 22.38 A80 80 0 0 1 153.53 159.45" />
+    <path d="M46.47 159.45 A80 80 0 0 1 80.65 22.38" />
+  </g>
+  <path d="M100 4 L111 22 L100 40 L89 22 Z" fill="#ff00ff" />
+  <text x="100" y="121" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"
+    font-size="60" font-weight="900" letter-spacing="2" fill="#eee9dc">RIP</text>
+  <g fill="#c8c4ba">
+    <path d="M60 166 V157 L66 152 L72 157 V166 Z" />
+    <path d="M75 166 V155 L84 149 L93 155 V166 Z" />
+    <path d="M96 166 V151 L101 147 V134 L104 125 L107 134 V147 L112 151 V166 Z" />
+    <path d="M115 166 V156 L122 151 L129 156 V166 Z" />
+    <path d="M132 166 V159 L137 155 L142 159 V166 Z" />
+  </g>
+  <g fill="#eee9dc">
+    <path d="M58 170 H142 L138 174 H62 Z" />
+    <path d="M66 178 H134 L128 182 H72 Z" opacity="0.8" />
+    <path d="M76 186 H124 L118 190 H82 Z" opacity="0.6" />
+  </g>
+</svg>

@@ -6,7 +6,8 @@
  *   pnpm --filter @rip/client capture --fps    → mesure en déplacement continu, sans capture
  *   pnpm --filter @rip/client capture --fps --gpu   → idem avec le GPU de la machine (fenêtre visible)
  *
- * Démarre le serveur de développement Vite, ouvre Chromium sans fenêtre (Playwright) dans une
+ * Ouvre la démonstration du rendu (`?demo`, données fictives du jalon M3) : démarre le serveur
+ * de développement Vite, ouvre Chromium sans fenêtre (Playwright) dans une
  * fenêtre de 1400 × 1400 comme les maquettes, attend la première image de la scène puis capture.
  * Par défaut, WebGL passe par SwiftShader (rendu logiciel, sans GPU) : les images par seconde
  * mesurées ainsi sont un plancher, pas celles d'un portable. `--gpu` ouvre une vraie fenêtre de
@@ -155,8 +156,8 @@ try {
   console.log(`Rendu WebGL : ${renderer}`);
   if (measureFps) {
     for (const [label, query] of [
-      ['vue de jeu', ''],
-      ['vue complète', '?vue=complete'],
+      ['vue de jeu', '?demo'],
+      ['vue complète', '?demo&vue=complete'],
     ] as const) {
       await openView(page, `${base}${query}`);
       const result = await measurePanning(page, 6);
@@ -166,11 +167,11 @@ try {
       );
     }
   } else {
-    await openView(page, base);
+    await openView(page, `${base}?demo`);
     await page.screenshot({ path: `${outputDir}client-zoom.png` });
     await zoomToMax(page);
     await page.screenshot({ path: `${outputDir}client-zoom-max.png` });
-    await openView(page, `${base}?vue=complete`);
+    await openView(page, `${base}?demo&vue=complete`);
     await page.screenshot({ path: `${outputDir}client-complete.png` });
     console.log(
       `Captures écrites dans ${outputDir} (client-zoom.png, client-zoom-max.png, client-complete.png).`,

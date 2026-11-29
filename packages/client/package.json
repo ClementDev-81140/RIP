@@ -9,13 +9,15 @@
     "build": "vite build",
     "preview": "vite preview",
     "preview:png": "node --conditions=source scripts/mapPreview.ts",
-    "capture": "node --conditions=source scripts/capture.ts"
+    "capture": "node --conditions=source scripts/capture.ts",
+    "e2e": "node --conditions=source scripts/e2e.ts"
   },
   "dependencies": {
     "@rip/shared": "workspace:*",
     "pixi.js": "^8.23.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

@@ -13,7 +13,7 @@ docs/prompts/          un prompt par jalon (Mx.md)
 docs/refs/             brief initial, captures War March One, pistes de logo (branding/), map-preview.png
 packages/shared        types, gameConfig.ts, formats GameMap et BuildingLayer, validateGameMap (src/map/), utilitaires (rng), simulation (src/sim/)
 packages/server        serveur Fastify + Socket.io : rooms.ts (salons, placement, boucle de tours, en mémoire), sockets.ts (origine, débit, taille, forme), clock.ts (horloge injectée), security.ts (jetons, identifiants)
-packages/client        Vite + React + TailwindCSS + PixiJS : src/scene/ (MapScene, couches, caméra), src/hud/, src/theme.ts (seules valeurs de style), src/fixtures/ (démo M3) ; map.html : débogage de la grille
+packages/client        Vite + React + TailwindCSS + PixiJS : GameApp.tsx (écrans de salon et partie), src/net/ (connexion, session), src/screens/, src/game/ (vue → scène), src/scene/ (MapScene, couches, caméra, repères), src/hud/, src/theme.ts (seules valeurs de style), src/fixtures/ (démo M3, `?demo`) ; scripts/e2e.ts (test de bout en bout) ; map.html : débogage de la grille
 packages/mapgen        générateur de cartes : data/raw/ (données brutes commitées), maps/vaour.json et maps/vaour-buildings.json (générés), README.md (règles)
 .github/workflows/     CI : lint, typecheck, test et build sur chaque pull request et chaque poussée sur main
 .github/pull_request_template.md   modèle de résumé de PR
@@ -30,8 +30,9 @@ pnpm format       # Prettier --write
 pnpm typecheck    # tsc --noEmit dans chaque paquet
 pnpm test         # Vitest (packages/*/src/**/*.test.ts)
 pnpm build        # build de chaque paquet
-pnpm --filter @rip/client dev      # la carte en PixiJS et le HUD ; ?vue=complete pour la carte entière ; /map.html pour la grille
 pnpm --filter @rip/server dev      # serveur de jeu sur les sources (port 3000 ; RIP_TIME_SCALE=10 pour des tours de 3 s)
+pnpm --filter @rip/client dev      # client (port 5173, relaie /socket.io) ; ?demo pour la démonstration M3 (&vue=complete) ; /map.html pour la grille
+pnpm --filter @rip/client e2e      # deux navigateurs jouent une partie accélérée (Chromium, hors CI ; --captures)
 pnpm --filter @rip/server start    # après build
 pnpm --filter mapgen fetch-data    # télécharge OSM et le relief IGN dans packages/mapgen/data/raw/ (réseau)
 pnpm --filter mapgen fetch-footprints  # télécharge seulement les empreintes des bâtiments (réseau)

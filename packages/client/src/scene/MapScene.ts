@@ -33,13 +33,20 @@ import {
   type Viewport,
   type WorldSize,
 } from './camera.ts';
-import { createLayers } from './layers.ts';
+import { createLayers, type LayerId } from './layers.ts';
+import { buildHqMarkers, buildPushes, NO_MARKERS, type SceneMarkers } from './markers.ts';
+import type { Point } from './polylines.ts';
+
+/** Au-delà de ce déplacement (pixels d'écran), un appui est un glisser et non un clic. */
+const CLICK_TOLERANCE_PX = 6;
 
 export interface MapSceneOptions {
   readonly map: GameMap;
   readonly buildings: BuildingLayer;
   /** Vue initiale : vue de jeu centrée sur Vaour (défaut) ou carte entière. */
   readonly initialView?: 'game' | 'strategic';
+  /** Données de démonstration du jalon M3 (territoires, bataillons, ordres) : captures. */
+  readonly demo?: boolean;
 }
 
 /** Hameaux et lieux-dits disparaissent en vue lointaine ; Vaour reste. */
@@ -59,6 +66,12 @@ export class MapScene {
   private readonly cleanups: (() => void)[] = [];
   private destroyed = false;
   private initialized = false;
+  private layers: Record<LayerId, Container> | null = null;
+  private map: GameMap | null = null;
+  private territoryNodes: { fill: Container; outline: PerLod<Container> } | null = null;
+  private markerNodes: Container[] = [];
+  /** Appelé au clic (sans glisser) sur une cellule de la carte. */
+  onCellClick: ((cell: Point) => void) | null = null;
 
   /** Monte la scène dans `host`. Résout quand la première image est prête. */
   async mount(host: HTMLElement, options: MapSceneOptions): Promise<void> {
@@ -77,7 +90,7 @@ export class MapScene {
     }
     host.appendChild(this.app.canvas);
     this.app.stage.addChild(this.world);
-    this.build(options.map, options.buildings);
+    this.build(options.map, options.buildings, options.demo ?? false);
     this.resetView(options.initialView ?? 'game', options.map);
     this.listen(this.app.canvas);
     const onResize = () => {
@@ -96,10 +109,12 @@ export class MapScene {
     }
   }
 
-  private build(map: GameMap, buildingLayer: BuildingLayer): void {
+  private build(map: GameMap, buildingLayer: BuildingLayer, demo: boolean): void {
     const U = theme.worldPxPerCell;
     this.worldSize = { width: map.width * U, height: map.height * U };
+    this.map = map;
     const layers = createLayers(this.world);
+    this.layers = layers;
     layers.background.addChild(buildBackground(map));
     layers.relief.addChild(buildRelief(map));
     const forests = buildForests(map);
@@ -109,18 +124,78 @@ export class MapScene {
     // Ponts dans la couche « Rivières et ponts » (GDD), assez grands pour dépasser de la route.
     layers.water.addChild(buildWater(map), buildBridges(map));
     layers.roads.addChild(roads);
-    const territories = buildTerritories(map, demoOwners(map.width, map.height));
+    layers.places.addChild(buildBuildings(buildingLayer));
+    this.labels = buildPlaceLabels(map);
+    for (const label of this.labels) layers.places.addChild(label.node);
+    this.perLod = [forests];
+    if (demo) {
+      this.setOwners(demoOwners(map.width, map.height));
+      layers.battalions.addChild(buildBattalions(demoBattalions));
+      layers.orders.addChild(buildOrders(demoBattalions));
+    }
+  }
+
+  /**
+   * Remplace les territoires : `owners[i]` est le joueur (1 à 8, couleur du GDD) qui tient la
+   * cellule i, 0 si personne. Environ 15 ms pour toute la carte.
+   */
+  setOwners(owners: ArrayLike<number> | null): void {
+    const { layers, map } = this;
+    if (!layers || !map) return;
+    if (this.territoryNodes) {
+      const old = this.territoryNodes;
+      this.perLod = this.perLod.filter((pair) => pair !== old.outline);
+      for (const node of [old.fill, old.outline.game, old.outline.strategic]) {
+        node.destroy({ children: true });
+      }
+      this.territoryNodes = null;
+    }
+    if (owners === null) return;
+    const territories = buildTerritories(map, Uint8Array.from(owners));
     layers.territories.addChild(
       territories.fill,
       territories.outline.game,
       territories.outline.strategic,
     );
-    layers.places.addChild(buildBuildings(buildingLayer));
-    this.labels = buildPlaceLabels(map);
-    for (const label of this.labels) layers.places.addChild(label.node);
-    layers.battalions.addChild(buildBattalions(demoBattalions));
-    layers.orders.addChild(buildOrders(demoBattalions));
-    this.perLod = [forests, territories.outline];
+    this.territoryNodes = territories;
+    this.perLod.push(territories.outline);
+    territories.outline.game.visible = this.lod !== 'strategic';
+    territories.outline.strategic.visible = this.lod === 'strategic';
+  }
+
+  /** Remplace les QG, le QG proposé et les poussées en cours. */
+  setMarkers(markers: SceneMarkers = NO_MARKERS): void {
+    const { layers } = this;
+    if (!layers) return;
+    for (const node of this.markerNodes) node.destroy();
+    const hqs = buildHqMarkers(markers);
+    const pushes = buildPushes(markers);
+    layers.places.addChild(hqs);
+    layers.orders.addChild(pushes);
+    this.markerNodes = [hqs, pushes];
+  }
+
+  /** Centre la vue sur une cellule, en vue de jeu. */
+  centerOn(cell: Point): void {
+    const U = theme.worldPxPerCell;
+    this.setCamera({
+      centerX: (cell.x + 0.5) * U,
+      centerY: (cell.y + 0.5) * U,
+      scale: Math.max(this.camera.scale, gameScale(this.viewport())),
+    });
+  }
+
+  /** Cellule sous un point de l'écran (pixels du canevas), ou `null` hors de la carte. */
+  cellAt(x: number, y: number): Point | null {
+    const { map } = this;
+    if (!map) return null;
+    const U = theme.worldPxPerCell;
+    const { scale } = this.camera;
+    const cell = {
+      x: Math.floor((x - this.world.position.x) / scale / U),
+      y: Math.floor((y - this.world.position.y) / scale / U),
+    };
+    return cell.x >= 0 && cell.y >= 0 && cell.x < map.width && cell.y < map.height ? cell : null;
   }
 
   private viewport(): Viewport {
@@ -179,14 +254,21 @@ export class MapScene {
         zoomAt(this.camera, this.viewport(), this.worldSize, wheelFactor(delta), x, y),
       );
     };
+    // Clic : un seul doigt ou bouton, relâché sans avoir glissé.
+    let press: { x: number; y: number; moved: boolean } | null = null;
     const onDown = (event: PointerEvent) => {
       canvas.setPointerCapture(event.pointerId);
-      this.pointers.set(event.pointerId, local(event));
+      const point = local(event);
+      this.pointers.set(event.pointerId, point);
+      press = this.pointers.size === 1 && event.button === 0 ? { ...point, moved: false } : null;
     };
     const onMove = (event: PointerEvent) => {
       const previous = this.pointers.get(event.pointerId);
       if (previous === undefined) return;
       const current = local(event);
+      if (press && Math.hypot(current.x - press.x, current.y - press.y) > CLICK_TOLERANCE_PX) {
+        press.moved = true;
+      }
       if (this.pointers.size === 1) {
         this.setCamera(
           panBy(
@@ -231,6 +313,12 @@ export class MapScene {
     };
     const onUp = (event: PointerEvent) => {
       this.pointers.delete(event.pointerId);
+      if (press && !press.moved && event.type === 'pointerup' && this.pointers.size === 0) {
+        const { x, y } = local(event);
+        const cell = this.cellAt(x, y);
+        if (cell) this.onCellClick?.(cell);
+      }
+      press = null;
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('pointerdown', onDown);

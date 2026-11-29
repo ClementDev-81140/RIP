@@ -70,7 +70,7 @@ const sleep = (ms: number) =>
     setTimeout(resolve, ms);
   });
 
-async function overpass(query: string): Promise<unknown> {
+export async function overpass(query: string): Promise<unknown> {
   let delay = 5000;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const endpoint = OVERPASS_ENDPOINTS[(attempt - 1) % OVERPASS_ENDPOINTS.length] ?? '';

@@ -25,5 +25,7 @@ export type {
   RoadClass,
   WaterType,
 } from './map/gameMap.ts';
+export { BUILDING_LAYER_SCHEMA_VERSION } from './map/buildingLayer.ts';
+export type { BuildingLayer, BuildingRect } from './map/buildingLayer.ts';
 export { validateGameMap } from './map/validateGameMap.ts';
 export * from './sim/index.ts';

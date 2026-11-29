@@ -27,7 +27,7 @@ pnpm install
 
 ## Paquets
 
-- `packages/shared` : types, configuration du jeu (`gameConfig.ts`), format de carte `GameMap` et sa validation, générateur aléatoire déterministe.
+- `packages/shared` : types, configuration du jeu (`gameConfig.ts`), format de carte `GameMap` et sa validation, générateur aléatoire déterministe, et la simulation de base (`src/sim/` : territoire, production de troupes et d'Argent, expansion par clic, territoire coupé, outil de rejeu).
 - `packages/server` : serveur Fastify.
 - `packages/client` : client Vite, React et TailwindCSS. La page `/map.html` (avec `pnpm --filter @rip/client dev`) affiche la carte pour la déboguer.
 - `packages/mapgen` : générateur de cartes, voir son [README](packages/mapgen/README.md).

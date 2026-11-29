@@ -11,7 +11,7 @@ docs/ROADMAP.md        jalons, dépendances, état et mode de revue
 docs/AUTONOMIE.md      règles d'autonomie de l'agent
 docs/prompts/          un prompt par jalon (Mx.md)
 docs/refs/             brief initial, captures War March One, pistes de logo (branding/), map-preview.png
-packages/shared        types, gameConfig.ts, format GameMap et validateGameMap (src/map/), utilitaires (rng), puis la simulation
+packages/shared        types, gameConfig.ts, format GameMap et validateGameMap (src/map/), utilitaires (rng), simulation (src/sim/)
 packages/server        serveur Fastify (GET /health)
 packages/client        Vite + React + TailwindCSS ; map.html : page de débogage de la carte (Canvas 2D)
 packages/mapgen        générateur de cartes : data/raw/ (données brutes commitées), maps/vaour.json (carte générée), README.md (règles)
@@ -36,6 +36,14 @@ pnpm --filter mapgen fetch-data    # télécharge OSM et le relief IGN dans pack
 pnpm --filter mapgen generate      # régénère packages/mapgen/maps/vaour.json, sans réseau, à l'identique
 pnpm --filter @rip/client preview:png   # redessine docs/refs/map-preview.png
 ```
+
+## Simulation (`packages/shared/src/sim/`)
+
+- `prepareMap(gameMap)` dérive une fois la carte de simulation (`SimMap`, lecture seule, hors de l'état).
+- `createGame(map, players, seed)`, `applyOrder(map, state, order)` et `advanceTurn(map, state, orders)` sont purs : ils renvoient un nouvel état ou une erreur typée, sans exception pour une donnée de joueur invalide et sans jamais modifier l'état reçu.
+- `GameState` est sérialisable en JSON (objets, tableaux, nombres). Les cellules sont repérées par leur index `y × width + x` ; `owner[i]` vaut 0 (neutre) ou l'indice du joueur + 1.
+- `runGame(map, setup, script)` (`replay.ts`) joue 36 tours et donne un condensé par tour, pour comparer deux exécutions.
+- Tests unitaires sur de petites cartes fabriquées (`src/sim/testing/`, exclu du build) ; tests sur la vraie carte dans `packages/mapgen/src/vaourSim.test.ts` (`shared` n'a pas accès à Node pour lire le fichier).
 
 Les scripts Node (`mapgen`, `preview:png`) tournent directement sur les sources TypeScript : imports relatifs en `.ts`, condition d'export `source` pour `@rip/shared`.
 

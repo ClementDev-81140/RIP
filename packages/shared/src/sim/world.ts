@@ -1,0 +1,153 @@
+/**
+ * Copie de travail d'un état, modifiable pendant la résolution d'un tour, et règles
+ * d'expansion qui la lisent (GDD « Expansion par clic »). Rien de ce module n'est
+ * exposé dans l'état : `toState` reconstruit un `GameState` neuf.
+ */
+import { gameConfig } from '../gameConfig.ts';
+import type { PlaceType, PlayerId } from '../types.ts';
+import { forEachNeighbor, type SimMap } from './simMap.ts';
+import type { GameState, PushState } from './state.ts';
+
+export interface WorkPush {
+  id: number;
+  targetCell: number;
+  troops: number;
+}
+
+export interface WorkPlayer {
+  id: PlayerId;
+  reserve: number;
+  money: number;
+  hqCell: number;
+  pushes: WorkPush[];
+}
+
+export interface WorkPlace {
+  cell: number;
+  type: PlaceType;
+  garrison: number;
+}
+
+export interface World {
+  readonly map: SimMap;
+  owner: number[];
+  cutTurns: number[];
+  players: WorkPlayer[];
+  places: WorkPlace[];
+  /** Nombre de cellules de chaque joueur. */
+  cellCount: number[];
+  /** Index dans `places` du lieu à garnison de chaque cellule qui en porte un. */
+  placeAt: Map<number, number>;
+}
+
+export function toWorld(map: SimMap, state: GameState): World {
+  if (state.mapId !== map.id) {
+    throw new Error(`Carte différente de celle de la partie (${state.mapId} ≠ ${map.id}).`);
+  }
+  const cellCount = new Array<number>(state.players.length).fill(0);
+  for (const owner of state.owner) {
+    if (owner > 0) cellCount[owner - 1] = (cellCount[owner - 1] ?? 0) + 1;
+  }
+  const places = state.places.map((place) => ({ ...place }));
+  return {
+    map,
+    owner: [...state.owner],
+    cutTurns: [...state.cutTurns],
+    players: state.players.map((player) => ({
+      ...player,
+      pushes: player.pushes.map((push) => ({ ...push })),
+    })),
+    places,
+    cellCount,
+    placeAt: new Map(places.map((place, index) => [place.cell, index])),
+  };
+}
+
+export function toState(world: World, base: GameState, changes: Partial<GameState>): GameState {
+  return {
+    ...base,
+    owner: world.owner,
+    cutTurns: world.cutTurns,
+    players: world.players.map((player) => ({
+      id: player.id,
+      reserve: player.reserve,
+      money: player.money,
+      hqCell: player.hqCell,
+      pushes: player.pushes.map((push): PushState => ({ ...push })),
+    })),
+    places: world.places.map((place) => ({ ...place })),
+    ...changes,
+  };
+}
+
+/** Densité locale de défense d'un joueur (DÉFAUT Q21). */
+export function defenseDensity(world: World, playerIndex: number): number {
+  const cells = world.cellCount[playerIndex] ?? 0;
+  const reserve = world.players[playerIndex]?.reserve ?? 0;
+  return cells > 0 ? (gameConfig.expansion.defenseDensityReserveShare * reserve) / cells : 0;
+}
+
+/**
+ * Coût en troupes de la capture d'une cellule par un joueur, ou `null` si elle ne peut pas
+ * être capturée par une poussée.
+ */
+export function captureCost(world: World, cell: number, playerIndex: number): number | null {
+  const terrainCost = world.map.neutralCost[cell] ?? null;
+  const owner = world.owner[cell] ?? 0;
+  if (terrainCost === null || owner === playerIndex + 1) {
+    return null;
+  }
+  const placeIndex = world.placeAt.get(cell);
+  const place = placeIndex === undefined ? undefined : world.places[placeIndex];
+  if (owner === 0) {
+    // Lieu neutre : sa garnison se défend (DÉFAUT Q39).
+    return terrainCost + (place?.garrison ?? 0);
+  }
+  // Lieu ennemi tenu : infranchissable pour une poussée (DÉFAUT Q22).
+  if (place && place.garrison > 0) {
+    return null;
+  }
+  return (
+    gameConfig.expansion.enemyCellCostMultiplier * terrainCost + defenseDensity(world, owner - 1)
+  );
+}
+
+/** Nombre de voisines (par un côté) de la cellule qui appartiennent au joueur. */
+export function ownedNeighbors(world: World, cell: number, playerIndex: number): number {
+  let count = 0;
+  forEachNeighbor(world.map, cell, (n) => {
+    if (world.owner[n] === playerIndex + 1) count++;
+  });
+  return count;
+}
+
+/** Cellules hors du territoire du joueur et voisines de celui-ci par un côté. */
+export function frontierCells(world: World, playerIndex: number): Set<number> {
+  const frontier = new Set<number>();
+  world.owner.forEach((owner, cell) => {
+    if (owner === playerIndex + 1) {
+      forEachNeighbor(world.map, cell, (n) => {
+        if (world.owner[n] !== playerIndex + 1) frontier.add(n);
+      });
+    }
+  });
+  return frontier;
+}
+
+/** Fait passer une cellule au joueur, avec les effets sur le décompte des cellules et le lieu éventuel. */
+export function transferCell(world: World, cell: number, playerIndex: number): void {
+  const previous = world.owner[cell] ?? 0;
+  if (previous > 0) {
+    // La réserve du défenseur ne perd rien quand il perd une cellule (DÉFAUT Q41).
+    world.cellCount[previous - 1] = (world.cellCount[previous - 1] ?? 0) - 1;
+  }
+  const placeIndex = world.placeAt.get(cell);
+  const place = placeIndex === undefined ? undefined : world.places[placeIndex];
+  if (place) {
+    // La garnison a été payée par la poussée : le lieu change de main sans garnison (DÉFAUT Q39).
+    place.garrison = 0;
+  }
+  world.owner[cell] = playerIndex + 1;
+  world.cutTurns[cell] = 0;
+  world.cellCount[playerIndex] = (world.cellCount[playerIndex] ?? 0) + 1;
+}

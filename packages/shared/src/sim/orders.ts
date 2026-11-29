@@ -1,0 +1,67 @@
+/**
+ * Validation et application des ordres (GDD « Expansion par clic »).
+ */
+import { gameConfig } from '../gameConfig.ts';
+import { cellIndex, isInside, type SimMap } from './simMap.ts';
+import type { GameState, Order, OrderError, OrderResult } from './state.ts';
+import { captureCost, frontierCells, toState, toWorld } from './world.ts';
+
+const reject = (code: OrderError['code'], message: string): OrderResult => ({
+  ok: false,
+  error: { code, message },
+});
+
+/**
+ * Valide un ordre et renvoie le nouvel état, ou une erreur typée. Ne lève pas d'exception pour un
+ * ordre invalide et ne modifie jamais l'état reçu.
+ */
+export function applyOrder(map: SimMap, state: GameState, order: Order): OrderResult {
+  if (state.mapId !== map.id) {
+    return reject('wrongMap', 'Cette partie se joue sur une autre carte.');
+  }
+  if (state.turn >= gameConfig.clock.turnsPerGame) {
+    return reject('gameOver', 'La partie est terminée.');
+  }
+  const playerIndex = state.players.findIndex((player) => player.id === order.player);
+  const player = state.players[playerIndex];
+  if (!player) {
+    return reject('unknownPlayer', `Joueur inconnu : ${order.player}.`);
+  }
+  if (!(gameConfig.expansion.commitmentShares as readonly number[]).includes(order.share)) {
+    return reject(
+      'invalidShare',
+      `Part de réserve invalide : ${String(order.share)} (attendu : 10, 25, 50 ou 100 %).`,
+    );
+  }
+  if (!isInside(map, order.target)) {
+    return reject('targetOutsideMap', 'La cible est hors de la carte.');
+  }
+  const targetCell = cellIndex(map, order.target);
+  if (state.owner[targetCell] === playerIndex + 1) {
+    return reject('targetOwned', 'La cible est déjà dans ton territoire.');
+  }
+  if (player.pushes.length >= gameConfig.start.simultaneousPushes) {
+    return reject(
+      'tooManyPushes',
+      `Déjà ${String(gameConfig.start.simultaneousPushes)} poussées en cours.`,
+    );
+  }
+  const troops = player.reserve * order.share;
+  if (troops <= 0) {
+    return reject('noTroops', 'Aucune troupe en réserve à engager.');
+  }
+  const world = toWorld(map, state);
+  const canGrow = [...frontierCells(world, playerIndex)].some(
+    (cell) => captureCost(world, cell, playerIndex) !== null,
+  );
+  if (!canGrow) {
+    return reject('noFrontier', 'Aucune cellule capturable au bord de ton territoire.');
+  }
+
+  const worker = world.players[playerIndex];
+  if (worker) {
+    worker.reserve -= troops;
+    worker.pushes.push({ id: state.nextPushId, targetCell, troops });
+  }
+  return { ok: true, state: toState(world, state, { nextPushId: state.nextPushId + 1 }) };
+}

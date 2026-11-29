@@ -57,13 +57,55 @@ describe('reconstruction des tracés', () => {
   });
 
   it('supprime les petites boucles de la grille (bloc de 2 × 2, lasso)', () => {
+    // Un bloc de 2 × 2 isolé est aminci en un petit trait ouvert, sans boucle.
     const block = network(['....', '.00.', '.00.', '....']);
-    expect(extractChains(block.width, block.height, block.rankAt)).toHaveLength(0);
+    const blockChains = extractChains(block.width, block.height, block.rankAt);
+    expect(blockChains).toHaveLength(1);
+    expect(blockChains[0]?.closed).toBe(false);
+    expect(blockChains[0]?.cells.length).toBeLessThanOrEqual(3);
     // Une route droite avec un bloc de 2 × 2 accroché : seule la route reste.
     const lasso = network(['0000000', '...00..', '...00..']);
     const chains = extractChains(lasso.width, lasso.height, lasso.rankAt);
     expect(chains.flatMap((c) => c.cells)).not.toContain(7 + 4);
     expect(new Set(chains.flatMap((c) => c.cells))).toEqual(new Set([0, 1, 2, 3, 4, 5, 6]));
+  });
+
+  it('amincit une route large de trois cellules en un seul tracé, sans échelle', () => {
+    const wide = network(['.........', '000000000', '000000000', '000000000', '.........']);
+    const chains = extractChains(wide.width, wide.height, wide.rankAt);
+    expect(chains).toHaveLength(1);
+    const cells = chains[0]?.cells ?? [];
+    // Une cellule par colonne : un seul tracé de bout en bout.
+    expect(new Set(cells.map((c) => c % wide.width)).size).toBe(cells.length);
+    expect(cells.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it('ne coupe pas une route principale collée à un chemin (cas réel de Vaour)', () => {
+    // Route principale (2) en escalier, chemin (0) longeant le haut de la marche.
+    const { width, height, rankAt } = network(['.20.', '.20.', '.220', '..20', '..2.', '..2.']);
+    const main = extractChains(width, height, rankAt).filter((c) => c.rank === 2);
+    expect(main).toHaveLength(1);
+    expect(main[0]?.cells).toEqual([1, 5, 9, 10, 14, 18, 22]);
+  });
+
+  it('garde les boucles et les carrefours en amincissant', () => {
+    const ring = network(['000000', '000000', '00..00', '00..00', '000000', '000000']);
+    const loop = extractChains(ring.width, ring.height, ring.rankAt);
+    expect(loop).toHaveLength(1);
+    expect(loop[0]?.closed).toBe(true);
+    const cross = network([
+      '....00....',
+      '....00....',
+      '....00....',
+      '....00....',
+      '0000000000',
+      '0000000000',
+      '....00....',
+      '....00....',
+      '....00....',
+      '....00....',
+    ]);
+    expect(extractChains(cross.width, cross.height, cross.rankAt)).toHaveLength(4);
   });
 
   it('sépare les classes : la branche secondaire part de la route principale', () => {

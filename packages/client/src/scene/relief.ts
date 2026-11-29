@@ -45,7 +45,12 @@ export function gaussianBlur(
 const channels = (color: number) =>
   [(color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff] as const;
 
-/** Image des terrasses : `pxPerCell` pixels par cellule. */
+/**
+ * Image des terrasses : `pxPerCell` pixels par cellule. Les traits entre terrasses sont
+ * antialiasés : chaque pixel est couvert selon sa distance (en pixels) à la courbe de niveau la
+ * plus proche, estimée par l'écart d'altitude divisé par la pente locale. Le trait reste ainsi
+ * lisse, sans marches de pixels, même agrandi au zoom maximal (filtrage bilinéaire).
+ */
 export function reliefImage(
   altitude: ArrayLike<number>,
   width: number,
@@ -56,7 +61,8 @@ export function reliefImage(
   const smooth = gaussianBlur(altitude, width, height, relief.smoothingCells);
   const outW = width * pxPerCell;
   const outH = height * pxPerCell;
-  const band = new Int16Array(outW * outH);
+  // Altitude de chaque pixel en nombre de terrasses (interpolation bilinéaire du champ lissé).
+  const level = new Float32Array(outW * outH);
   const at = (x: number, y: number) =>
     smooth[Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))] ?? 0;
   for (let py = 0; py < outH; py++) {
@@ -70,31 +76,42 @@ export function reliefImage(
       const value =
         (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) +
         (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
-      band[py * outW + px] = Math.floor((value - relief.baseMeters) / relief.terraceMeters);
+      level[py * outW + px] = (value - relief.baseMeters) / relief.terraceMeters;
+    }
+  }
+  // Couverture du trait : 1 sur la courbe, décroissante jusqu'à 0 à une demi-largeur + ½ pixel.
+  const coverage = new Float32Array(outW * outH);
+  const half = relief.edgeWidthPx / 2;
+  for (let py = 0; py < outH; py++) {
+    for (let px = 0; px < outW; px++) {
+      const i = py * outW + px;
+      const t = level[i] ?? 0;
+      const right = level[px < outW - 1 ? i + 1 : i] ?? t;
+      const left = level[px > 0 ? i - 1 : i] ?? t;
+      const down = level[py < outH - 1 ? i + outW : i] ?? t;
+      const up = level[py > 0 ? i - outW : i] ?? t;
+      const slope = Math.hypot(right - left, down - up) / 2;
+      if (slope === 0) continue;
+      const distance = Math.abs(t - Math.round(t)) / slope;
+      coverage[i] = Math.min(1, Math.max(0, half + 0.5 - distance));
     }
   }
   const data = new Uint8ClampedArray(outW * outH * 4);
   const background = channels(theme.background.map);
   const edgeColor = channels(relief.edge);
-  const isEdge = new Uint8Array(outW * outH);
+  const offset = relief.highlightOffsetPx;
   for (let py = 0; py < outH; py++) {
     for (let px = 0; px < outW; px++) {
       const i = py * outW + px;
-      const b = band[i] ?? 0;
-      if ((px < outW - 1 && band[i + 1] !== b) || (py < outH - 1 && band[i + outW] !== b))
-        isEdge[i] = 1;
-    }
-  }
-  for (let py = 0; py < outH; py++) {
-    for (let px = 0; px < outW; px++) {
-      const i = py * outW + px;
-      const lift = Math.min(relief.maxTerraces, Math.max(0, band[i] ?? 0)) * relief.liftPerTerrace;
-      const lit = px >= 2 && py >= 2 && isEdge[i] === 0 && isEdge[i - 2 * outW - 2] === 1;
+      const edge = coverage[i] ?? 0;
+      const band = Math.floor(level[i] ?? 0);
+      const lift = Math.min(relief.maxTerraces, Math.max(0, band)) * relief.liftPerTerrace;
+      // Reflet : le trait décalé vers le sud-est, hors du trait lui-même.
+      const lit =
+        px >= offset && py >= offset ? (coverage[i - offset * outW - offset] ?? 0) * (1 - edge) : 0;
       for (let c = 0; c < 3; c++) {
-        data[i * 4 + c] =
-          isEdge[i] === 1
-            ? (edgeColor[c] ?? 0)
-            : (background[c] ?? 0) + lift + (lit ? relief.edgeHighlight : 0);
+        const plain = (background[c] ?? 0) + lift + lit * relief.edgeHighlight;
+        data[i * 4 + c] = Math.round(plain + ((edgeColor[c] ?? 0) - plain) * edge);
       }
       data[i * 4 + 3] = 255;
     }

@@ -1,7 +1,8 @@
 /**
  * Captures automatiques du client (jalon M3) et mesure d'images par seconde.
  *
- *   pnpm --filter @rip/client capture          → docs/refs/rendu/client-zoom.png et client-complete.png
+ *   pnpm --filter @rip/client capture          → docs/refs/rendu/client-zoom.png, client-zoom-max.png
+ *                                                et client-complete.png
  *   pnpm --filter @rip/client capture --fps    → mesure en déplacement continu, sans capture
  *   pnpm --filter @rip/client capture --fps --gpu   → idem avec le GPU de la machine (fenêtre visible)
  *
@@ -11,14 +12,22 @@
  * mesurées ainsi sont un plancher, pas celles d'un portable. `--gpu` ouvre une vraie fenêtre de
  * Chromium sur le GPU de la machine.
  */
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright';
 import { createServer } from 'vite';
+import { theme } from '../src/theme.ts';
 
 const clientDir = fileURLToPath(new URL('..', import.meta.url));
 const outputDir = fileURLToPath(new URL('../../../docs/refs/rendu/', import.meta.url));
+const mapFile = fileURLToPath(new URL('../../mapgen/maps/vaour.json', import.meta.url));
 const SIZE = 1400;
 const measureFps = process.argv.includes('--fps');
+/**
+ * Cellule sur une frontière de territoire de la démonstration (joueur 1 et terrain libre), à
+ * 8 cellules au sud-est de Vaour : la capture au zoom maximal y est centrée.
+ */
+const BORDER_CELL = { x: 78, y: 76 };
 const useGpu = process.argv.includes('--gpu');
 
 async function openView(page: Page, url: string): Promise<void> {
@@ -36,6 +45,33 @@ async function openView(page: Page, url: string): Promise<void> {
         });
       }),
   );
+}
+
+/**
+ * Depuis la vue de jeu (centrée sur Vaour), zoome à la molette sur `BORDER_CELL` jusqu'au zoom
+ * maximal, puis glisse la carte pour amener cette cellule au centre de l'écran.
+ */
+async function zoomToMax(page: Page): Promise<void> {
+  const map = JSON.parse(readFileSync(mapFile, 'utf8')) as {
+    places: { type: string; cell: { x: number; y: number } }[];
+  };
+  const cell = map.places.find((place) => place.type === 'vaour')?.cell;
+  if (cell === undefined) throw new Error('Vaour introuvable dans la carte.');
+  const vaour = { x: cell.x + 0.5, y: cell.y + 0.5 };
+  const pxPerCell = SIZE / theme.camera.gameViewCells;
+  const target = {
+    x: SIZE / 2 + (BORDER_CELL.x + 0.5 - vaour.x) * pxPerCell,
+    y: SIZE / 2 + (BORDER_CELL.y + 0.5 - vaour.y) * pxPerCell,
+  };
+  await page.mouse.move(target.x, target.y);
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(50);
+  }
+  await page.mouse.down();
+  await page.mouse.move(SIZE / 2, SIZE / 2, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
 }
 
 /** Glisse la carte en continu pendant `seconds` et mesure l'intervalle entre deux images. */
@@ -132,9 +168,13 @@ try {
   } else {
     await openView(page, base);
     await page.screenshot({ path: `${outputDir}client-zoom.png` });
+    await zoomToMax(page);
+    await page.screenshot({ path: `${outputDir}client-zoom-max.png` });
     await openView(page, `${base}?vue=complete`);
     await page.screenshot({ path: `${outputDir}client-complete.png` });
-    console.log(`Captures écrites dans ${outputDir} (client-zoom.png, client-complete.png).`);
+    console.log(
+      `Captures écrites dans ${outputDir} (client-zoom.png, client-zoom-max.png, client-complete.png).`,
+    );
   }
 } finally {
   await browser.close();

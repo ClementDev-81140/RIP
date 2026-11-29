@@ -35,7 +35,7 @@ pnpm --filter @rip/server start    # après build
 pnpm --filter mapgen fetch-data    # télécharge OSM et le relief IGN dans packages/mapgen/data/raw/ (réseau)
 pnpm --filter mapgen fetch-footprints  # télécharge seulement les empreintes des bâtiments (réseau)
 pnpm --filter mapgen generate      # régénère maps/vaour.json et maps/vaour-buildings.json, sans réseau, à l'identique
-pnpm --filter @rip/client capture  # captures docs/refs/rendu/client-zoom.png et client-complete.png (Playwright)
+pnpm --filter @rip/client capture  # captures docs/refs/rendu/client-zoom.png, client-zoom-max.png et client-complete.png (Playwright)
 pnpm --filter @rip/client capture --fps   # images par seconde en déplacement (SwiftShader ; --gpu pour le vrai GPU)
 pnpm --filter @rip/client preview:png   # redessine docs/refs/map-preview.png
 ```

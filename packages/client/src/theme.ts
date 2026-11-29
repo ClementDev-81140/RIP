@@ -46,16 +46,20 @@ export const theme = {
     /** Lissage de l'altitude avant découpage, en cellules (écart type). */
     smoothingCells: 1.2,
     edge: 0x171615,
-    /** Reflet clair décalé sous le trait (sur 255). */
+    /** Largeur du trait entre terrasses, en pixels de texture (antialiasé). */
+    edgeWidthPx: 1,
+    /** Reflet clair décalé sous le trait (sur 255), et son décalage en pixels de texture. */
     edgeHighlight: 8,
+    highlightOffsetPx: 2,
   },
 
   /** Nuages de points ternes (GDD : vert-gris désaturé, jamais un aplat). */
   forest: {
     seed: 7,
     colors: [0x465449, 0x3a473e, 0x526154],
-    alpha: 0.85,
-    game: { dotsPerCell: 18, radiusMinCells: 0.045, radiusMaxCells: 0.095 },
+    /** Opacité et taille en vue de jeu relevées pour rester lisibles sous les territoires. */
+    alpha: 0.95,
+    game: { dotsPerCell: 18, radiusMinCells: 0.055, radiusMaxCells: 0.115 },
     strategic: { dotsPerCell: 4, radiusMinCells: 0.07, radiusMaxCells: 0.14 },
   },
 
@@ -87,22 +91,31 @@ export const theme = {
     roof: 0x9e9b94,
     wall: 0x54514d,
     shadow: 0x0c0b0b,
-    shadowAlpha: 0.55,
-    /** Hauteur apparente : base + part de la racine de la surface, ± variation, en cellules. */
+    /**
+     * Ombre douce : `shadowSteps` ombres superposées de plus en plus courtes, d'opacité cumulée
+     * `shadowAlpha` au pied du bloc, qui s'estompe vers le bout de l'ombre.
+     */
+    shadowAlpha: 0.42,
+    shadowSteps: 3,
+    /** Hauteur apparente : base + part de la racine de la surface, puis ± `heightVariation`. */
     heightBaseCells: 0.1,
     heightPerSqrtAreaCells: 0.3,
-    heightJitterCells: 0.05,
+    heightVariation: 0.2,
     /** Décalage de l'ombre (vers le sud-est) par unité de hauteur. */
     shadowOffset: { x: 0.9, y: 1.1 },
+    /** Retrait de chaque bloc (somme des deux côtés), pour un joint visible entre voisins. */
+    gapCells: 0.04,
     /** Taille minimale dessinée d'un côté, en cellules. */
     minSideCells: 0.14,
   },
 
-  /** Territoires : aplat translucide, contour net. */
+  /** Territoires : aplat translucide, contour net, frontières lisses. */
   territories: {
     fillAlpha: 0.14,
     outlineAlpha: 0.92,
     outlineCells: { game: 0.07, strategic: 0.12 },
+    /** Lissage des frontières : tolérance de simplification (cellules) et passes de Chaikin. */
+    contour: { toleranceCells: 0.3, smoothingPasses: 3 },
   },
 
   /** Couleurs des joueurs (GDD § Couleurs des joueurs), du joueur 1 au joueur 8. */

@@ -2,13 +2,27 @@
  * Résolution d'un tour (GDD « Résolution d'un tour », « Troupes », « Argent », « Expansion par
  * clic », « Territoire coupé »).
  *
- * Ordre des étapes (DÉFAUT Q40, complété par Q56) : ordres, déplacement des bataillons en
- * 60 micro-ticks, poussées, capture par les bataillons, territoire coupé, production, entretien et
- * ravitaillement des bataillons, garnisons.
+ * Ordre des étapes (DÉFAUT Q40, complété par Q56 et Q66) : ordres, déplacement des bataillons en
+ * 60 micro-ticks sur la carte vivante (ponts, barrages), combats, sièges, poussées, capture par les
+ * bataillons, territoire coupé, bâtiments des cellules qui ont changé de main, structures
+ * (ponts pris, démolitions, chantiers), production, entretien et ravitaillement, renforts,
+ * garnisons.
  */
 import { gameConfig } from '../gameConfig.ts';
 import type { PlaceType } from '../types.ts';
-import { captureByBattalions, moveBattalions, upkeepAndSupply } from './battalionTurn.ts';
+import {
+  captureByBattalions,
+  moveBattalions,
+  reinforce,
+  upkeepAndSupply,
+} from './battalionTurn.ts';
+import {
+  advanceStructures,
+  farmCount,
+  liveMap,
+  marketIncome,
+  transferBuildings,
+} from './buildings.ts';
 import { areHostile, captureSieges, finishCombat, startCombat } from './combat.ts';
 import { applyOrder } from './orders.ts';
 import { cellDistance, forEachNeighbor, type SimMap } from './simMap.ts';
@@ -122,12 +136,45 @@ function advancePushes(world: World, turn: number): void {
 const placeOwner = (world: World, cell: number): number => (world.owner[cell] ?? 0) - 1;
 
 /**
- * Territoire coupé (DÉFAUT Q23 et Q24) : une cellule non reliée par du territoire contigu à un lieu
- * de rattachement du joueur compte un tour de coupure de plus, et redevient neutre au-delà de
- * `cutOffTurnsToNeutral` tours. Une cellule reliée repart à zéro.
+ * Routes tenues (DÉFAUT Q69) : pour chaque cellule de route ou de pont qui n'est pas à un
+ * adversaire, le joueur (1 + indice) qui la tient, 0 sinon. Tenue : un de ses bataillons dessus ou
+ * à côté, ou un de ses ponts bâtis. Deux joueurs à la fois : la route n'est à personne.
+ */
+function heldRoads(world: World): Uint8Array {
+  const { map } = world;
+  const held = new Uint8Array(map.size);
+  const claim = (cell: number, owner: number) => {
+    if (map.isRoad[cell] !== 1 && map.terrain[cell] !== 'bridge') return;
+    const cellOwner = world.owner[cell] ?? 0;
+    if (cellOwner !== 0 && cellOwner !== owner + 1) return;
+    const current = held[cell] ?? 0;
+    held[cell] = current === 0 || current === owner + 1 ? owner + 1 : 255;
+  };
+  for (const battalion of world.battalions) {
+    if (battalion.routed) continue;
+    claim(battalion.cell, battalion.owner);
+    forEachNeighbor(map, battalion.cell, (n) => {
+      claim(n, battalion.owner);
+    });
+  }
+  for (const structure of world.structures) {
+    if (structure.type !== 'bridge' || structure.natural || structure.progress < 1) continue;
+    for (const cell of structure.cells) claim(cell, structure.owner);
+  }
+  return held;
+}
+
+/**
+ * Territoire coupé (GDD § Territoire coupé, DÉFAUT Q23, Q24 et Q69) : une cellule non reliée à un
+ * lieu de rattachement du joueur, par du territoire contigu ou une route tenue, compte un tour de
+ * coupure de plus et redevient neutre à son `cutOffTurnsToNeutral`-ième tour. Une cellule reliée
+ * repart à zéro. Une route tenue : une cellule de route ou de pont (carte vivante, donc ponts bâtis
+ * compris) qui n'est pas à un adversaire, avec un bataillon du joueur dessus ou à côté, ou sous un
+ * de ses ponts bâtis.
  */
 function updateCutOff(world: World): void {
   const { map } = world;
+  const held = heldRoads(world);
   const attachment = gameConfig.supply.attachmentPlaceTypes as readonly PlaceType[];
   const connected = new Uint8Array(map.size);
   const queue: number[] = [];
@@ -139,9 +186,10 @@ function updateCutOff(world: World): void {
   }
   for (let head = 0; head < queue.length; head++) {
     const cell = queue[head] ?? 0;
-    const owner = world.owner[cell];
+    const owner = world.owner[cell] ?? 0;
+    const player = owner > 0 ? owner : (held[cell] ?? 0);
     forEachNeighbor(map, cell, (n) => {
-      if (connected[n] === 0 && world.owner[n] === owner) {
+      if (connected[n] === 0 && (world.owner[n] === player || held[n] === player)) {
         connected[n] = 1;
         queue.push(n);
       }
@@ -154,7 +202,7 @@ function updateCutOff(world: World): void {
       continue;
     }
     const turns = (world.cutTurns[cell] ?? 0) + 1;
-    if (turns > gameConfig.supply.cutOffTurnsToNeutral) {
+    if (turns >= gameConfig.supply.cutOffTurnsToNeutral) {
       world.owner[cell] = 0;
       world.cutTurns[cell] = 0;
       world.cellCount[owner - 1] = (world.cellCount[owner - 1] ?? 0) - 1;
@@ -242,10 +290,19 @@ function produce(world: World): void {
       placeMoney += money.placeIncome[place.type] * factor;
       if (counted.includes(place.type)) placeCount++;
     }
-    const cap = reserveCapFor(cells, placeCount);
+    // Fermes : troupes en plus et réserve plus grande (GDD § Bâtiments lourds).
+    const farms = farmCount(world.buildings, playerIndex);
+    const { farm } = gameConfig.buildings;
+    const cap = reserveCapFor(cells, placeCount) + farms * farm.reserveCapBonus;
     const slowdown = Math.max(0, 1 - player.reserve / cap);
-    player.reserve += (troops.productionPerCell * weightedCells + placeTroops) * slowdown;
-    player.money += placeMoney + localityIncome + connectingRoadIncome(world, playerIndex);
+    player.reserve +=
+      (troops.productionPerCell * weightedCells + placeTroops + farms * farm.troopsPerTurn) *
+      slowdown;
+    player.money +=
+      placeMoney +
+      localityIncome +
+      connectingRoadIncome(world, playerIndex) +
+      marketIncome(world, playerIndex);
   }
 }
 
@@ -278,9 +335,11 @@ export function advanceTurn(map: SimMap, state: GameState, orders: readonly Orde
     }
   }
   if (current.turn >= gameConfig.clock.turnsPerGame) {
-    return { state: current, rejected, tracks: [], combats: [] };
+    return { state: current, rejected, tracks: [], combats: [], structures: [] };
   }
-  const world = toWorld(map, current);
+  // Carte vivante : ponts bâtis franchissables, ponts réels détruits, barrages (DÉFAUT Q67).
+  const live = liveMap(map, current);
+  const world = toWorld(live, current);
   const combat = startCombat(world);
   const { tracks, moved } = moveBattalions(world, combat);
   const { reports, rngState } = finishCombat(world, combat, moved, {
@@ -298,13 +357,23 @@ export function advanceTurn(map: SimMap, state: GameState, orders: readonly Orde
   advancePushes(world, current.turn);
   captureByBattalions(world, moved);
   updateCutOff(world);
+  const engaged = new Set<number>();
+  for (const report of reports) {
+    if (report.kind === 'battalion' && report.enemies.length > 0) engaged.add(report.battalion);
+  }
+  const structures = [
+    ...transferBuildings(world),
+    ...advanceStructures(world, live, engaged, areHostile),
+  ];
   produce(world);
-  upkeepAndSupply(world);
+  const supplied = upkeepAndSupply(world);
+  reinforce(world, supplied, engaged);
   regenerateGarrisons(world);
   return {
     state: toState(world, current, { turn: current.turn + 1, rngState }),
     rejected,
     tracks,
     combats: reports,
+    structures,
   };
 }

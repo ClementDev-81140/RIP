@@ -4,6 +4,8 @@
  */
 import { gameConfig } from '../gameConfig.ts';
 import { applyBattalionOrder } from './battalionOrders.ts';
+import { applyBuildingOrder } from './buildingOrders.ts';
+import { liveMap, maxPushesFor } from './buildings.ts';
 import { cellIndex, isInside, type SimMap } from './simMap.ts';
 import type { ExpandOrder, GameState, Order, OrderError, OrderResult } from './state.ts';
 import { captureCost, frontierCells, toState, toWorld } from './world.ts';
@@ -28,9 +30,18 @@ export function applyOrder(map: SimMap, state: GameState, order: Order): OrderRe
   if (playerIndex < 0) {
     return reject('unknownPlayer', `Joueur inconnu : ${order.player}.`);
   }
-  return order.type === 'expand'
-    ? applyExpand(map, state, order, playerIndex)
-    : applyBattalionOrder(map, state, order, playerIndex);
+  const live = liveMap(map, state);
+  switch (order.type) {
+    case 'expand':
+      return applyExpand(live, state, order, playerIndex);
+    case 'build':
+    case 'buildLight':
+    case 'demolish':
+    case 'cancel':
+      return applyBuildingOrder(map, state, order, playerIndex);
+    default:
+      return applyBattalionOrder(live, state, order, playerIndex);
+  }
 }
 
 function applyExpand(
@@ -56,11 +67,9 @@ function applyExpand(
   if (state.owner[targetCell] === playerIndex + 1) {
     return reject('targetOwned', 'La cible est déjà dans ton territoire.');
   }
-  if (player.pushes.length >= gameConfig.start.simultaneousPushes) {
-    return reject(
-      'tooManyPushes',
-      `Déjà ${String(gameConfig.start.simultaneousPushes)} poussées en cours.`,
-    );
+  const maxPushes = maxPushesFor(state.buildings, playerIndex);
+  if (player.pushes.length >= maxPushes) {
+    return reject('tooManyPushes', `Déjà ${String(maxPushes)} poussées en cours.`);
   }
   const troops = player.reserve * order.share;
   if (troops <= 0) {

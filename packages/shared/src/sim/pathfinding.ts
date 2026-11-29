@@ -77,8 +77,9 @@ class MinHeap {
 export function stepTurns(map: SimMap, from: number, to: number, men: Composition): number | null {
   const terrain = map.terrain[to];
   if (terrain === undefined) return null;
-  const speed = speedOn(men, terrain);
-  if (speed === null) return null;
+  const base = speedOn(men, terrain);
+  if (base === null) return null;
+  const speed = base * (map.speedFactor?.[to] ?? 1);
   const dx = (to % map.width) - (from % map.width);
   const dy = Math.floor(to / map.width) - Math.floor(from / map.width);
   if (Math.abs(dx) > 1 || Math.abs(dy) > 1 || (dx === 0 && dy === 0)) return null;

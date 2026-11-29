@@ -1,6 +1,7 @@
 /**
  * Mesures du territoire, utilisées plus tard pour la victoire (GDD « Seuil dégressif »).
  */
+import { farmCount } from './buildings.ts';
 import { gameConfig } from '../gameConfig.ts';
 import type { PlaceType, PlayerId } from '../types.ts';
 import type { GameState } from './state.ts';
@@ -35,7 +36,12 @@ export function reserveCap(state: GameState, playerId: PlayerId): number {
   const places = state.places.filter(
     (place) => counted.includes(place.type) && state.owner[place.cell] === index + 1,
   ).length;
-  return reserveCapFor(territoryCells(state, playerId), places);
+  // Fermes : +40 de plafond chacune (GDD § Bâtiments lourds).
+  const farms = farmCount(state.buildings, index);
+  return (
+    reserveCapFor(territoryCells(state, playerId), places) +
+    farms * gameConfig.buildings.farm.reserveCapBonus
+  );
 }
 
 /** Ligne du classement de fin de partie. */

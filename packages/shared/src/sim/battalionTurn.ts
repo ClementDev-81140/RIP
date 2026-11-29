@@ -4,7 +4,8 @@
  * et désorganisation.
  */
 import { gameConfig } from '../gameConfig.ts';
-import { upkeep } from './battalions.ts';
+import { dominantType, emptyComposition, recruitCost, strength, upkeep } from './battalions.ts';
+import { activeOf, lockedTypesFor, maxStrengthFor, nearCamp, nearDepot } from './buildings.ts';
 import { areHostile, type CombatTurn } from './combat.ts';
 import { stepTurns } from './pathfinding.ts';
 import { cellDistance } from './simMap.ts';
@@ -170,27 +171,80 @@ function supplyDistance(world: World, playerIndex: number, limit: number): Uint8
 
 /**
  * Entretien et ravitaillement (GDD § Argent, § Ravitaillement et renforts, DÉFAUT Q25) : chaque
- * joueur paie l'entretien de tous ses bataillons. S'il ne peut pas tout payer, son Argent tombe à
- * zéro et tous ses bataillons se désorganisent ; un bataillon trop loin de son territoire relié
- * se désorganise aussi. La désorganisation monte de 10 % par tour jusqu'à 30 % et redescend
- * d'autant par tour une fois le bataillon payé et ravitaillé.
+ * joueur paie l'entretien de tous ses bataillons (−30 % près d'un de ses dépôts). S'il ne peut pas
+ * tout payer, son Argent tombe à zéro et tous ses bataillons se désorganisent ; un bataillon trop
+ * loin de son territoire relié et de ses dépôts se désorganise aussi. La désorganisation monte de
+ * 10 % par tour jusqu'à 30 % et redescend d'autant par tour une fois le bataillon payé et
+ * ravitaillé. Renvoie les bataillons payés et ravitaillés (seuls eux reçoivent des renforts).
  */
-export function upkeepAndSupply(world: World): void {
+export function upkeepAndSupply(world: World): Set<number> {
   const { maxDisorganization, disorganizationPerTurn, reorganizationPerTurn, supplyRangeCells } =
     gameConfig.supply;
+  const reduction = gameConfig.buildings.depot.upkeepReduction;
+  const supplied = new Set<number>();
   for (const [playerIndex, player] of world.players.entries()) {
     const own = world.battalions.filter((battalion) => battalion.owner === playerIndex);
     if (own.length === 0) continue;
-    const due = own.reduce((sum, battalion) => sum + upkeep(battalion.men), 0);
+    const due = own.reduce(
+      (sum, battalion) =>
+        sum +
+        upkeep(battalion.men) * (nearDepot(world, playerIndex, battalion.cell) ? 1 - reduction : 1),
+      0,
+    );
     const paid = player.money + EPSILON >= due;
     player.money = paid ? Math.max(0, player.money - due) : 0;
     const distance = supplyDistance(world, playerIndex, supplyRangeCells);
     for (const battalion of own) {
-      const supplied = (distance[battalion.cell] ?? 0) <= supplyRangeCells;
-      battalion.disorganization =
-        paid && supplied
-          ? Math.max(0, battalion.disorganization - reorganizationPerTurn)
-          : Math.min(maxDisorganization, battalion.disorganization + disorganizationPerTurn);
+      const inRange =
+        (distance[battalion.cell] ?? 0) <= supplyRangeCells ||
+        nearDepot(world, playerIndex, battalion.cell);
+      if (paid && inRange) {
+        supplied.add(battalion.id);
+        battalion.disorganization = Math.max(0, battalion.disorganization - reorganizationPerTurn);
+      } else {
+        battalion.disorganization = Math.min(
+          maxDisorganization,
+          battalion.disorganization + disorganizationPerTurn,
+        );
+      }
     }
+  }
+  return supplied;
+}
+
+/**
+ * Renforts (GDD § Ravitaillement et renforts, DÉFAUT Q69) : un bataillon payé, ravitaillé, pas au
+ * combat ni en déroute, à au plus 3 cellules d'un de ses camps de troupes, reçoit jusqu'à
+ * 20 hommes par tour de son type dominant (de l'infanterie si ce type demande un atelier qu'il n'a
+ * plus), pris sur la réserve et payés au prix du camp (−20 %), dans la limite de l'effectif maximal.
+ */
+export function reinforce(
+  world: World,
+  supplied: ReadonlySet<number>,
+  engaged: ReadonlySet<number>,
+): void {
+  const { menPerTurn } = gameConfig.supply.reinforcement;
+  const discount = 1 - gameConfig.buildings.troopCamp.recruitCostReduction;
+  for (const battalion of world.battalions) {
+    if (!supplied.has(battalion.id) || engaged.has(battalion.id) || battalion.routed) continue;
+    const player = world.players[battalion.owner];
+    if (!player || activeOf(world.buildings, battalion.owner, 'troopCamp').length === 0) continue;
+    if (!nearCamp(world, battalion.owner, battalion.cell)) continue;
+    const room = maxStrengthFor(world.buildings, battalion.owner) - strength(battalion.men);
+    if (room <= EPSILON) continue;
+    const dominant = dominantType(battalion.men);
+    const type = lockedTypesFor(world.buildings, battalion.owner).includes(dominant)
+      ? 'infantry'
+      : dominant;
+    const unit = recruitCost({ ...emptyComposition(), [type]: 1 });
+    const unitMoney = unit.money * discount;
+    let men = Math.min(menPerTurn, room);
+    if (unit.troops > 0) men = Math.min(men, player.reserve / unit.troops);
+    if (unitMoney > 0) men = Math.min(men, player.money / unitMoney);
+    men = Math.floor(men + EPSILON);
+    if (men <= 0) continue;
+    battalion.men = { ...battalion.men, [type]: battalion.men[type] + men };
+    player.reserve = Math.max(0, player.reserve - men * unit.troops);
+    player.money = Math.max(0, player.money - men * unitMoney);
   }
 }

@@ -5,8 +5,9 @@
  * invalide donne une erreur typée, jamais une exception. Un bataillon en déroute n'obéit plus.
  */
 import { gameConfig } from '../gameConfig.ts';
-import { BATTALION_TYPES, POSTURES, type BattalionType } from '../types.ts';
+import { BATTALION_TYPES, POSTURES } from '../types.ts';
 import { emptyComposition, recruitCost, strength } from './battalions.ts';
+import { activeOf, lockedTypesFor, maxStrengthFor } from './buildings.ts';
 import { findPath } from './pathfinding.ts';
 import { defaultWithdraw, isWithdrawCondition, ownsPlaceAt, retreatPath } from './retreat.ts';
 import { cellIndex, isInside, type SimMap } from './simMap.ts';
@@ -61,38 +62,62 @@ export const freshCombatFields = () => ({
   combatStartMen: 0,
   routed: false,
   pendingLoss: 0,
+  demolishTarget: -1,
 });
 
 /** Composition valide : entiers positifs ou nuls pour chaque type, rien d'autre. */
 const isComposition = (men: RecruitOrder['men']): boolean =>
   BATTALION_TYPES.every((type) => Number.isInteger(men[type]) && men[type] >= 0);
 
-function recruit(state: GameState, order: RecruitOrder, playerIndex: number): OrderResult {
+function recruit(
+  map: SimMap,
+  state: GameState,
+  order: RecruitOrder,
+  playerIndex: number,
+): OrderResult {
   const player = state.players[playerIndex];
   if (!player) return reject('unknownPlayer', 'Joueur inconnu.');
   if (!isComposition(order.men) || strength(order.men) < 1) {
     return reject('invalidComposition', 'Composition invalide : au moins un homme, en entiers.');
   }
-  const locked = gameConfig.battalions.recruitment.lockedTypes as readonly BattalionType[];
+  const locked = lockedTypesFor(state.buildings, playerIndex);
   if (locked.some((type) => order.men[type] > 0)) {
     return reject('typeLocked', 'Le génie et l’artillerie demandent un atelier.');
   }
-  if (strength(order.men) > gameConfig.battalions.maxStrength) {
-    return reject(
-      'tooManyMen',
-      `Un bataillon compte au plus ${String(gameConfig.battalions.maxStrength)} hommes.`,
-    );
+  const max = maxStrengthFor(state.buildings, playerIndex);
+  if (strength(order.men) > max) {
+    return reject('tooManyMen', `Un bataillon compte au plus ${String(max)} hommes.`);
   }
-  const cost = recruitCost(order.men);
+  // Camp de troupes obligatoire dès qu'on en a un ; le QG sert avant le premier (DÉFAUT Q8).
+  const camps = activeOf(state.buildings, playerIndex, 'troopCamp').filter(
+    (camp) => state.owner[camp.cell] === playerIndex + 1,
+  );
+  let cell: number | null;
+  if (camps.length > 0) {
+    const at = order.at;
+    const wanted = at === undefined || !isInside(map, at) ? null : cellIndex(map, at);
+    const camp = at === undefined ? camps[0] : camps.find((c) => c.cell === wanted);
+    if (!camp) {
+      return reject('invalidSpawn', 'On recrute à un de ses camps de troupes.');
+    }
+    cell = camp.cell;
+  } else {
+    if (order.at !== undefined) {
+      return reject('invalidSpawn', 'Sans camp de troupes, on recrute au QG.');
+    }
+    cell = spawnCell(state, playerIndex);
+  }
+  if (cell === null) {
+    return reject('noSpawnPoint', 'Aucun lieu tenu où faire apparaître le bataillon.');
+  }
+  const base = recruitCost(order.men);
+  const discount = camps.length > 0 ? gameConfig.buildings.troopCamp.recruitCostReduction : 0;
+  const cost = { troops: base.troops, money: base.money * (1 - discount) };
   if (cost.troops > player.reserve + EPSILON) {
     return reject('noTroops', 'Pas assez de troupes en réserve.');
   }
   if (cost.money > player.money + EPSILON) {
     return reject('noMoney', 'Pas assez d’Argent.');
-  }
-  const cell = spawnCell(state, playerIndex);
-  if (cell === null) {
-    return reject('noSpawnPoint', 'Aucun lieu tenu où faire apparaître le bataillon.');
   }
   const men = emptyComposition();
   for (const type of BATTALION_TYPES) men[type] = order.men[type];
@@ -319,11 +344,9 @@ function merge(state: GameState, order: MergeOrder, playerIndex: number): OrderR
   const sourceMen = strength(source.men);
   const targetMen = strength(target.men);
   const total = sourceMen + targetMen;
-  if (total > gameConfig.battalions.maxStrength) {
-    return reject(
-      'tooManyMen',
-      `Un bataillon compte au plus ${String(gameConfig.battalions.maxStrength)} hommes.`,
-    );
+  const max = maxStrengthFor(state.buildings, playerIndex);
+  if (total > max) {
+    return reject('tooManyMen', `Un bataillon compte au plus ${String(max)} hommes.`);
   }
   const men = emptyComposition();
   for (const type of BATTALION_TYPES) men[type] = source.men[type] + target.men[type];
@@ -361,7 +384,7 @@ export function applyBattalionOrder(
 ): OrderResult {
   switch (order.type) {
     case 'recruit':
-      return recruit(state, order, playerIndex);
+      return recruit(map, state, order, playerIndex);
     case 'move':
       return move(map, state, order, playerIndex);
     case 'split':

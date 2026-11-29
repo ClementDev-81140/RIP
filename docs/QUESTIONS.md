@@ -8,30 +8,35 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 ### Q1. Distance minimale entre deux QG
 
+- **Statut** : **tranchée** (prompt M2) : au moins 32 cellules (800 m) entre deux QG.
 - **GDD** (§ Départ, économie et expansion par clic) : « à au moins 800 m à 1 km d'un autre QG ».
 - **Question** : quelle est la distance minimale exacte ?
 - **Défaut** : 800 m, soit 32 cellules (`start.minHqDistanceMeters`).
 
 ### Q17. Reconstitution de la garnison
 
+- **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Troupes) : la garnison « se reconstitue de 10 % par tour ».
 - **Question** : s'agit-il de 10 % de la garnison maximale ou de la garnison restante ?
 - **Défaut** : 10 % de la garnison maximale du type de lieu.
 
 ### Q18. Ce qui compte comme « lieu » dans le plafond de réserve
 
+- **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Troupes) : « plafond = 200 + 2 par cellule + 50 par lieu ».
 - **Question** : le QG compte-t-il ? Et les fermes ou lieux-dits réels ?
 - **Défaut** : les cinq types de lieu comptent (hameau, village, bourg, Vaour, QG), mais pas les fermes ni les lieux-dits.
 
 ### Q19. Fermes et lieux-dits réels
 
+- **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Argent) : « Ferme ou lieu-dit réel : +1 ». Ces sites ne figurent pas dans la liste des lieux, qui ont une garnison. Il existe aussi un bâtiment « Ferme » (+4 troupes par tour).
 - **Question** : ces sites sont-ils des lieux capturables avec une garnison ? Le bâtiment Ferme rapporte-t-il aussi +1 Argent ?
 - **Défaut** : ce sont de simples cellules spéciales, sans garnison, qui rapportent +1 Argent à qui les possède. Le bâtiment Ferme ne rapporte pas d'Argent.
 
 ### Q20. Plafond du marché
 
+- **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Bâtiments lourds) : « +6 Argent/tour, +3 par marché relié par route (max +9) ».
 - **Question** : le maximum de +9 porte-t-il sur le seul bonus de liaison (total 15) ou sur le revenu total ?
 - **Défaut** : sur le seul bonus de liaison, soit 15 au total au maximum.
@@ -40,30 +45,35 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 ### Q21. Densité locale de défense d'un territoire
 
+- **Statut** : **acceptée pour l'instant** (prompt M2).
 - **GDD** (§ Expansion par clic) : « coût de capture = 2 × le coût du terrain + la densité locale de défense ».
 - **Question** : comment se calcule la densité locale ?
-- **Défaut proposé** (à valider avant le jalon expansion) : réserve non engagée du défenseur ÷ nombre de ses cellules. Rien n'est encore dans la configuration.
+- **Défaut** : réserve non engagée du défenseur ÷ nombre de ses cellules (`expansion.defenseDensityReserveShare`), recalculée à chaque cellule.
 
 ### Q22. Ce qui bloque une poussée
 
+- **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Vision et identité, § Expansion par clic) : une poussée ne franchit pas « un village ennemi tenu ».
 - **Question** : s'agit-il uniquement des villages, ou de tout lieu ennemi (hameau, bourg, Vaour, QG) ?
 - **Défaut** : tout lieu ennemi dont la garnison n'est pas nulle.
 
 ### Q23. Perte de production d'une cellule coupée
 
+- **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Territoire coupé) : la cellule « perd 10 % de sa production par tour, puis bascule en neutre au bout de 5 tours ».
 - **Question** : la perte est-elle cumulative ?
 - **Défaut** : oui, de façon linéaire (−10 % au 1er tour, jusqu'à −50 % au 5e), puis la cellule bascule en neutre.
 
 ### Q24. Lieux de rattachement du territoire
 
+- **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Territoire coupé) : la cellule doit être reliée à « un de tes lieux (village, bourg ou QG) ».
 - **Question** : un hameau suffit-il ? Vaour compte-t-il ?
 - **Défaut** : village, bourg, Vaour et QG. Le hameau ne suffit pas, comme c'est écrit.
 
 ### Q27. Territoire « contrôlable »
 
+- **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Seuil dégressif) : le seuil porte sur le « territoire contrôlable ».
 - **Question** : quelles cellules forment le dénominateur ?
 - **Défaut** : toutes les cellules de la carte sauf les rivières.
@@ -238,6 +248,57 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Décision Q37** : « groupes d'au moins 3 bâtiments proches », sans distance.
 - **Question** : à quelle distance deux bâtiments sont-ils proches ?
 - **Défaut** : 50 m (`map.hamletBuildingLinkMeters`). Le groupe d'un lieu part de son nœud OpenStreetMap et s'étend de bâtiment en bâtiment, par sauts de 50 m au plus, entre les centres des bâtiments. Sur Vaour, le résultat est le même de 30 à 50 m. À 75 m, Al Brétou rejoint le groupe de Vaour, et Galanti et Causse de Magné deviennent des hameaux.
+
+## Simulation de base (M2)
+
+### Q39. Lieux neutres et territoire de départ
+
+- **Statut** : ouverte
+- **GDD** (§ Troupes, § Expansion par clic) : chaque lieu a une garnison ; une poussée ne franchit pas « un village ennemi tenu ». Rien n'est dit des lieux neutres ni de la forme des « 60 cellules environ » de départ.
+- **Question** : une poussée doit-elle vaincre la garnison d'un lieu neutre ? Un QG peut-il être posé sur un lieu ?
+- **Défaut** :
+  - au départ, chaque lieu neutre a sa garnison pleine (`expansion.neutralPlaceGarrisonShare`) ; la capturer coûte le terrain plus cette garnison, payés par la poussée. Le lieu change de main avec une garnison nulle, qui se reconstitue ensuite (Q17) ;
+  - le territoire de départ est formé des 60 cellules franchissables les plus proches du QG, d'un seul tenant, sans les lieux à garnison ;
+  - un QG ne peut pas être posé sur un lieu ni sur un lieu-dit.
+
+### Q40. Forme et durée d'une poussée
+
+- **Statut** : ouverte
+- **GDD** (§ Expansion par clic) : le joueur clique sur « un secteur voisin de son territoire » ; 40 cellules par tour au maximum. Le § Cas limites départage deux poussées vers la même cellule « au micro-tick ».
+- **Question** : qu'est-ce qu'un secteur, quelles cellules une poussée prend-elle, et quand s'arrête-t-elle ?
+- **Défaut** :
+  - la cible est une cellule quelconque hors du territoire du joueur : la poussée part de la frontière et avance vers elle ;
+  - à chaque pas, elle prend la cellule voisine du territoire qui minimise « distance à la cible − 2 × voisines déjà possédées » (`expansion.pushNeighbourWeight`), parmi celles qu'elle peut payer ;
+  - elle continue d'un tour à l'autre et s'arrête quand la cible est prise ou qu'elle ne peut plus rien payer ; ses troupes restantes reviennent à la réserve ;
+  - les poussées avancent à tour de rôle, une cellule à la fois, et l'ordre des joueurs tourne à chaque tour (à la place des micro-ticks, réservés aux bataillons) ;
+  - ordre d'un tour : ordres, poussées, territoire coupé, production, garnisons.
+
+### Q41. La perte d'une cellule coûte-t-elle des troupes au défenseur ?
+
+- **Statut** : ouverte
+- **GDD** (§ Expansion par clic) : la capture d'une cellule ennemie coûte « la densité locale de défense », sans dire si le défenseur perd ces troupes.
+- **Défaut** : non, la réserve du défenseur ne change pas. Rien n'est dans la configuration.
+
+### Q42. Route « reliant deux de tes lieux »
+
+- **Statut** : ouverte
+- **GDD** (§ Argent) : « +0,15 par cellule de route reliant deux de tes lieux ».
+- **Question** : quelles cellules de route comptent, et quels lieux ?
+- **Défaut** : un groupe de cellules de route (ou de pont) contiguës, toutes tenues par le joueur, rapporte pour chacune de ses cellules s'il touche au moins deux lieux du joueur (les types de Q18). Un lieu touche le groupe s'il est à au plus 1 cellule d'une de ses cellules, diagonales comprises (`money.connectingRoadPlaceReachCells`).
+
+### Q43. Ce que perd une cellule coupée
+
+- **Statut** : ouverte
+- **GDD** (§ Territoire coupé) : la cellule « perd 10 % de sa production par tour ».
+- **Question** : la perte touche-t-elle aussi le bonus d'un lieu coupé et l'Argent ?
+- **Défaut** : oui, tout ce que produit la cellule (troupes par cellule, bonus de lieu, Argent du lieu, du lieu-dit et des routes) est réduit du même pourcentage. La garnison d'un lieu coupé ne se reconstitue pas (« tant qu'il est ravitaillé »).
+
+### Q44. Cellules isolées par un ruisseau
+
+- **Statut** : ouverte
+- **Constat** : sur `vaour.json`, 51 cellules franchissables (x de 136 à 139, y de 107 à 139) sont séparées du reste par un ruisseau sans pont. Personne ne peut les atteindre.
+- **Question** : faut-il les retirer du territoire contrôlable (Q27) ?
+- **Défaut** : non, le défaut Q27 ne le prévoit pas : elles comptent dans le dénominateur (19 441 cellules). L'effet sur les seuils de victoire est de 0,26 %.
 
 ## Écarts entre le brief initial et le GDD
 

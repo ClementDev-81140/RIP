@@ -401,7 +401,7 @@ Pour les daltoniens, la couleur est doublée d'une variation de forme des points
 
 Le magenta `#FF00FF` est la couleur de marque de RIP. Il est réservé à la marque et n'est jamais une couleur de joueur. On l'utilise avec parcimonie dans les menus (petits accents, soulignements, état actif), jamais sur la carte de jeu. La couleur d'accent principale de l'interface reste le blanc cassé du bouton de validation du tour.
 
-Le logo retenu est l'idée n°2 des pistes (cercle, losange au sommet, village sur ses champs, lettres « RIP » en blanc cassé), avec le losange en magenta à la place du rouge. Les pistes sont dans `docs/refs/branding/`. Une version vectorielle (SVG) reste à produire, avec une variante compacte pour le favicon.
+Le logo retenu est l'idée n°2 des pistes (cercle, losange au sommet, village sur ses champs, lettres « RIP » en blanc cassé), avec le losange en magenta à la place du rouge. Les pistes sont dans `docs/refs/branding/`. Les versions vectorielles (logo principal et favicon) sont dans `docs/refs/branding/`.
 
 ### Interface
 

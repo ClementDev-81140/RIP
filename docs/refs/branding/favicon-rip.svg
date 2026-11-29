@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+ <title>RIP favicon</title>
+ <defs>
+  <linearGradient id="ivory" x1="0" y1="0" x2="0" y2="1">
+   <stop stop-color="#FFFDF6"/><stop offset="1" stop-color="#D8D2C6"/>
+  </linearGradient>
+ </defs>
+ <g fill="none" stroke="#EDE7DC" stroke-width="15" stroke-linecap="round">
+  <path d="M92 236 A164 164 0 0 1 420 236"/>
+  <path d="M92 310 A164 164 0 0 0 420 310" opacity=".92"/>
+ </g>
+ <path d="M256 30 L300 74 L256 118 L212 74 Z" fill="#FF00FF"/>
+ <path d="M256 12 V30 M256 118 V154" stroke="#FF00FF" stroke-width="8" stroke-linecap="round"/>
+ <g fill="url(#ivory)">
+  <path d="M70 180 H168 C213 180 236 202 236 239 C236 267 220 285 194 295 L244 366 H184 L143 307 H126 V366 H70 Z M126 224 V267 H163 C179 267 188 259 188 245 C188 231 179 224 163 224 Z"/>
+  <path d="M246 180 H300 V366 H246 Z"/>
+  <path d="M312 180 H410 C455 180 478 202 478 239 C478 277 453 299 410 299 H366 V366 H312 Z M366 224 V255 H402 C418 255 427 248 427 239 C427 229 418 224 402 224 Z"/>
+ </g>
+ <g fill="#EDE7DC">
+  <path d="M116 392 H396 V411 H116 Z"/>
+  <path d="M135 392 V369 L158 352 L181 369 V392 Z M190 392 V374 L211 357 L232 374 V392 Z M278 392 V372 L300 352 L322 372 V392 Z M333 392 V369 L355 351 L377 369 V392 Z"/>
+  <path d="M237 392 V337 H275 V392 Z M230 337 L256 305 L282 337 Z M251 305 V283 H261 V305 Z"/>
+ </g>
+ <g fill="#252329">
+  <path d="M250 348 H262 V371 H250 Z M148 376 H158 V389 H148 Z M202 379 H212 V389 H202 Z M290 377 H300 V389 H290 Z M345 376 H355 V389 H345 Z"/>
+ </g>
+ <g fill="none" stroke="#EDE7DC" stroke-width="8" stroke-linecap="round">
+  <path d="M160 443 L220 418 L256 438 L292 418 L352 443"/>
+ </g>
+</svg>

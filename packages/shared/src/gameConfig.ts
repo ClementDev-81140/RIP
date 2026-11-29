@@ -121,11 +121,19 @@ export const gameConfig = deepFreeze({
       vaour: 25,
       hq: 10,
     } as const satisfies Record<PlaceType, number>,
-    /** Plafond = base + perCell × cellules + perPlace × lieux (DÉFAUT Q18 pour ce qui compte comme lieu). */
+    /** Plafond = base + perCell × cellules + perPlace × lieux. */
     reserveCap: {
       base: 200,
       perCell: 2,
       perPlace: 50,
+      /** DÉFAUT Q18 : les cinq types de lieu comptent, pas les fermes ni les lieux-dits. */
+      countedPlaceTypes: [
+        'hamlet',
+        'village',
+        'town',
+        'vaour',
+        'hq',
+      ] as const satisfies readonly PlaceType[],
     },
     garrison: {
       hamlet: 20,
@@ -150,6 +158,8 @@ export const gameConfig = deepFreeze({
     farmOrLocalityIncome: 1,
     /** Par cellule d'une route qui relie deux lieux du joueur. */
     connectingRoadIncomePerCell: 0.15,
+    /** Un lieu est relié à une route s'il est à au plus cette distance (en cellules, diagonales comprises) d'une de ses cellules (DÉFAUT Q42). */
+    connectingRoadPlaceReachCells: 1,
   },
 
   // § Expansion par clic
@@ -167,6 +177,18 @@ export const gameConfig = deepFreeze({
     } as const satisfies Record<TerrainType, number | null>,
     /** Une cellule ennemie coûte ce multiple du coût du terrain, plus ses défenseurs. */
     enemyCellCostMultiplier: 2,
+    /**
+     * Densité locale de défense d'un territoire = part de la réserve non engagée du défenseur
+     * ÷ son nombre de cellules (DÉFAUT Q21, accepté pour l'instant).
+     */
+    defenseDensityReserveShare: 1,
+    /** Garnison d'un lieu neutre au départ, en part de sa garnison maximale ; elle s'ajoute au coût de capture (DÉFAUT Q39). */
+    neutralPlaceGarrisonShare: 1,
+    /**
+     * Forme d'une poussée : chaque cellule capturée est celle qui minimise
+     * « distance à la cible − pushNeighbourWeight × voisines déjà possédées » (DÉFAUT Q40).
+     */
+    pushNeighbourWeight: 2,
     maxCellsPerPushPerTurn: 40,
     /** Attaque et défense d'une levée face aux bataillons. */
     levyCombatMultiplier: 0.6,
@@ -351,8 +373,15 @@ export const gameConfig = deepFreeze({
 
   // § Territoire coupé, § Capture par les bataillons, § Ravitaillement et renforts
   supply: {
-    /** Perte de production par tour d'une cellule coupée (DÉFAUT Q23 : cumulative). */
+    /** Perte de production par tour d'une cellule coupée (DÉFAUT Q23 : cumulative ; DÉFAUT Q43 : sur tous ses revenus). */
     cutOffProductionLossPerTurn: 0.1,
+    /** Lieux de rattachement du territoire (DÉFAUT Q24). */
+    attachmentPlaceTypes: [
+      'village',
+      'town',
+      'vaour',
+      'hq',
+    ] as const satisfies readonly PlaceType[],
     cutOffTurnsToNeutral: 5,
     battalionCapture: {
       holdTurns: 1,

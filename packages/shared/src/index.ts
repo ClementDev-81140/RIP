@@ -26,3 +26,4 @@ export type {
   WaterType,
 } from './map/gameMap.ts';
 export { validateGameMap } from './map/validateGameMap.ts';
+export * from './sim/index.ts';

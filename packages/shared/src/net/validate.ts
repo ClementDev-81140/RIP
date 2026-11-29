@@ -4,7 +4,14 @@
  * (cellule franchissable, part de réserve permise…) restent dans la simulation.
  */
 import { gameConfig } from '../gameConfig.ts';
-import type { CellCoord } from '../types.ts';
+import type { Composition } from '../sim/state.ts';
+import {
+  BATTALION_TYPES,
+  POSTURES,
+  type BattalionType,
+  type CellCoord,
+  type Posture,
+} from '../types.ts';
 import type { ClientMessage } from './protocol.ts';
 
 /** Borne large des coordonnées : la simulation vérifie ensuite qu'elles sont dans la carte. */
@@ -32,6 +39,52 @@ function parseCell(value: unknown): CellCoord | null {
   const cell = { x: x as number, y: y as number };
   return Math.abs(cell.x) <= MAX_COORDINATE && Math.abs(cell.y) <= MAX_COORDINATE ? cell : null;
 }
+
+/** Identifiant de bataillon : entier positif. */
+const isBattalionId = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) > 0;
+
+/** Composition : un entier borné par type, rien d'autre. */
+function parseComposition(value: unknown): Composition | null {
+  if (!isRecord(value)) return null;
+  const men: Partial<Record<BattalionType, number>> = {};
+  for (const type of BATTALION_TYPES) {
+    const count = value[type] ?? 0;
+    if (!Number.isInteger(count) || (count as number) < 0 || (count as number) > MAX_COORDINATE) {
+      return null;
+    }
+    men[type] = count as number;
+  }
+  return men as Composition;
+}
+
+function parseTypes(value: unknown): BattalionType[] | null {
+  if (!Array.isArray(value) || value.length > BATTALION_TYPES.length) return null;
+  const types: BattalionType[] = [];
+  for (const item of value as unknown[]) {
+    const type = BATTALION_TYPES.find((t) => t === item);
+    if (type === undefined || types.includes(type)) return null;
+    types.push(type);
+  }
+  return types;
+}
+
+function parseWaypoints(value: unknown): CellCoord[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > gameConfig.battalions.movement.maxWaypoints) {
+    return null;
+  }
+  const cells: CellCoord[] = [];
+  for (const item of value as unknown[]) {
+    const cell = parseCell(item);
+    if (cell === null) return null;
+    cells.push(cell);
+  }
+  return cells;
+}
+
+const parsePosture = (value: unknown): Posture | null =>
+  POSTURES.find((posture) => posture === value) ?? null;
 
 /** Nom de joueur nettoyé : espaces réduits, sans caractère de contrôle, longueur bornée. */
 export function cleanPlayerName(value: unknown): string | null {
@@ -80,6 +133,37 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return target === null || typeof share !== 'number' || !Number.isFinite(share)
         ? null
         : { type: 'expand', target, share };
+    }
+    case 'recruit': {
+      const men = parseComposition(raw.men);
+      return men === null ? null : { type: 'recruit', men };
+    }
+    case 'move': {
+      const destination = parseCell(raw.destination);
+      const waypoints = parseWaypoints(raw.waypoints);
+      return !isBattalionId(raw.battalion) || destination === null || waypoints === null
+        ? null
+        : { type: 'move', battalion: raw.battalion, destination, waypoints };
+    }
+    case 'split': {
+      const types = parseTypes(raw.types ?? []);
+      const { share } = raw;
+      return !isBattalionId(raw.battalion) ||
+        types === null ||
+        typeof share !== 'number' ||
+        !Number.isFinite(share)
+        ? null
+        : { type: 'split', battalion: raw.battalion, share, types };
+    }
+    case 'merge':
+      return isBattalionId(raw.battalion) && isBattalionId(raw.into)
+        ? { type: 'merge', battalion: raw.battalion, into: raw.into }
+        : null;
+    case 'setPosture': {
+      const posture = parsePosture(raw.posture);
+      return !isBattalionId(raw.battalion) || posture === null
+        ? null
+        : { type: 'setPosture', battalion: raw.battalion, posture };
     }
     default:
       return null;

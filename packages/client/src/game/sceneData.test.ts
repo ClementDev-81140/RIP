@@ -54,7 +54,9 @@ describe('données de la scène', () => {
   it('place les QG, les poussées en cours et les ordres en attente', () => {
     const colors = playerColors(view, room);
     const owners = sceneOwners(view, colors, 12) ?? new Uint8Array();
-    const markers = sceneMarkers(view, colors, owners, 4, [{ target: { x: 3, y: 0 }, share: 0.5 }]);
+    const markers = sceneMarkers(view, colors, owners, 4, [
+      { type: 'expand', target: { x: 3, y: 0 }, share: 0.5 },
+    ]);
     expect(markers.hqs).toEqual([
       { cell: { x: 3, y: 1 }, player: 2 },
       { cell: { x: 0, y: 1 }, player: 1 },

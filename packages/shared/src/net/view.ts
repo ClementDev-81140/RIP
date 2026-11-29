@@ -1,15 +1,21 @@
 /**
  * Ce que chaque joueur reçoit de la partie. Tout message d'état passe par `viewFor` : c'est le
- * seul endroit où décider de ce qu'un joueur voit (le brouillard de guerre viendra ici).
+ * seul endroit où décider de ce qu'un joueur voit.
  *
- * Jalon M4 : vision complète de la carte pour tout le monde (limite connue). Les ressources
- * (réserve, Argent, troupes engagées) restent privées.
+ * - Le territoire et les lieux restent connus de tous (comme au jalon M4).
+ * - Les ressources (réserve, Argent, troupes engagées) restent privées.
+ * - Brouillard (GDD § Vision, jalon M5) : un bataillon ennemi n'apparaît que s'il est vu par une
+ *   troupe du joueur (bataillon ou garnison) à au moins un micro-tick du dernier tour, et seulement
+ *   aux micro-ticks où il l'est. On n'en montre que la taille approximative et le type dominant.
  */
 import { gameConfig } from '../gameConfig.ts';
-import type { GameState } from '../sim/state.ts';
+import { dominantType, strength, upkeep, visionRange } from '../sim/battalions.ts';
+import type { SimMap } from '../sim/simMap.ts';
+import type { BattalionState, BattalionTrack, GameState } from '../sim/state.ts';
 import { ranking, reserveCap, territoryShare } from '../sim/territory.ts';
+import { garrisonViewers, seenBy, type Viewer } from '../sim/vision.ts';
 import type { PlayerId } from '../types.ts';
-import type { GameView } from './protocol.ts';
+import type { GameView, OwnBattalionView, SeenBattalionView } from './protocol.ts';
 
 /** Code un tableau d'entiers par plages : `[valeur, longueur, valeur, longueur, …]`. */
 export function encodeRuns(values: readonly number[]): number[] {
@@ -38,10 +44,87 @@ export function decodeRuns(runs: readonly number[], size: number): Uint8Array | 
   return at === size ? values : null;
 }
 
-export function viewFor(state: GameState, playerId: PlayerId | null): GameView {
+/** Effectif arrondi au pas de `enemyStrengthRounding`, jamais à zéro (DÉFAUT Q55). */
+export function approximateStrength(men: number): number {
+  const step = gameConfig.vision.enemyStrengthRounding;
+  return Math.max(step, Math.round(men / step) * step);
+}
+
+/**
+ * Cellule de chaque bataillon à chaque micro-tick du dernier tour. Sans trajet (début de partie,
+ * reprise d'une partie), une seule image : les positions de l'état.
+ */
+function frames(
+  state: GameState,
+  tracks: readonly BattalionTrack[] | null,
+): { count: number; cellsOf: (battalion: BattalionState) => readonly number[] } {
+  const byId = new Map((tracks ?? []).map((track) => [track.id, track.cells]));
+  const count = tracks && tracks.length > 0 ? gameConfig.clock.microTicksPerTurn + 1 : 1;
+  return {
+    count,
+    cellsOf: (battalion) => {
+      const cells = byId.get(battalion.id);
+      return cells && cells.length === count
+        ? cells
+        : new Array<number>(count).fill(battalion.cell);
+    },
+  };
+}
+
+export function viewFor(
+  map: SimMap,
+  state: GameState,
+  playerId: PlayerId | null,
+  tracks: readonly BattalionTrack[] | null = null,
+): GameView {
   const index = state.players.findIndex((player) => player.id === playerId);
   const self = state.players[index];
   const over = state.turn >= gameConfig.clock.turnsPerGame;
+  const { count, cellsOf } = frames(state, tracks);
+  const own = state.battalions.filter((battalion) => battalion.owner === index);
+  const ownTracks = own.map(cellsOf);
+
+  const battalions: OwnBattalionView[] = own.map((battalion, i) => ({
+    id: battalion.id,
+    men: { ...battalion.men },
+    cell: battalion.cell,
+    path: [...battalion.path],
+    posture: battalion.posture,
+    experience: battalion.experience,
+    disorganization: battalion.disorganization,
+    track: [...(ownTracks[i] ?? [battalion.cell])],
+  }));
+
+  const seen: SeenBattalionView[] = [];
+  if (self !== undefined) {
+    const garrisons = garrisonViewers(state, index);
+    const viewersAt: Viewer[][] = [];
+    for (let tick = 0; tick < count; tick++) {
+      viewersAt.push([
+        ...garrisons,
+        ...own.map((battalion, i) => ({
+          cell: ownTracks[i]?.[tick] ?? battalion.cell,
+          range: visionRange(battalion.men),
+        })),
+      ]);
+    }
+    for (const battalion of state.battalions) {
+      if (battalion.owner === index) continue;
+      const cells = cellsOf(battalion);
+      const track = cells.map((cell, tick) =>
+        seenBy(map, viewersAt[tick] ?? [], cell) ? cell : -1,
+      );
+      if (track.every((cell) => cell < 0)) continue;
+      seen.push({
+        id: battalion.id,
+        owner: battalion.owner,
+        approxStrength: approximateStrength(strength(battalion.men)),
+        dominantType: dominantType(battalion.men),
+        track,
+      });
+    }
+  }
+
   return {
     mapId: state.mapId,
     turn: state.turn,
@@ -55,6 +138,10 @@ export function viewFor(state: GameState, playerId: PlayerId | null): GameView {
             reserve: self.reserve,
             reserveCap: reserveCap(state, self.id),
             money: self.money,
+            engaged:
+              self.pushes.reduce((sum, push) => sum + push.troops, 0) +
+              own.reduce((sum, battalion) => sum + strength(battalion.men), 0),
+            upkeep: own.reduce((sum, battalion) => sum + upkeep(battalion.men), 0),
           },
     players: state.players.map((player) => ({
       id: player.id,
@@ -69,5 +156,7 @@ export function viewFor(state: GameState, playerId: PlayerId | null): GameView {
     ownerRuns: encodeRuns(state.owner),
     places: state.places.map((place) => ({ ...place })),
     ranking: over ? ranking(state) : null,
+    battalions,
+    seen,
   };
 }

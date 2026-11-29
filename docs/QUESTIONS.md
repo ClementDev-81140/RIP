@@ -142,7 +142,67 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 ### Q25. Ravitaillement : valeurs manquantes
 
 - **GDD** (§ Ravitaillement et renforts, § Argent, § Bâtiments lourds) : on trouve « jusqu'à −30 % », « loin du territoire relié ou d'un dépôt », « bataillons proches » d'un dépôt et des bataillons qui « s'affaiblissent progressivement » sans Argent, sans chiffres.
-- **Défaut** : la désorganisation progresse de 10 % par tour hors ravitaillement, jusqu'à 30 %. Les distances de ravitaillement, le rayon du dépôt et l'affaiblissement sans Argent restent à chiffrer avant le jalon ravitaillement.
+- **Défaut** (complété au jalon M5) :
+  - la désorganisation monte de 10 % par tour hors ravitaillement ou sans Argent, jusqu'à 30 %, et redescend de 10 % par tour une fois le bataillon payé et ravitaillé ;
+  - un bataillon est ravitaillé à au plus 4 cellules (pas de 1, diagonales comprises) d'une cellule de son territoire relié à un lieu de rattachement (`supply.supplyRangeCells`) ;
+  - l'entretien se paie en bloc à la fin du tour, après la production : un joueur qui ne peut pas tout payer tombe à 0 Argent et tous ses bataillons se désorganisent ;
+  - sans Argent, l'effectif ne baisse pas encore : seul le moral (désorganisation) est touché ;
+  - deux bataillons qui fusionnent gardent la moyenne pondérée de leur désorganisation.
+- Le rayon du dépôt reste à chiffrer au jalon bâtiments.
+
+### Q51. Recruter avant le camp de troupes (jalon M5)
+
+- **Statut** : ouverte, provisoire jusqu'au jalon bâtiments (voir Q8).
+- **Arbitrage du prompt M5** : on recrute partout sur son territoire, à plein tarif, jusqu'à 100 hommes par bataillon, avec la garnison du QG comme point d'apparition.
+- **Défaut** :
+  - le bataillon apparaît sur la cellule du QG ;
+  - si le QG n'est plus tenu, il apparaît au premier lieu tenu dans l'ordre Vaour, bourg, village (`battalions.recruitment.spawnPlaceTypes`), sinon le recrutement est refusé ;
+  - le génie et l'artillerie restent verrouillés (pas d'atelier) ;
+  - comme tous les ordres, le recrutement s'applique au début du tour suivant.
+
+### Q52. Itinéraire et pas en diagonale
+
+- **GDD** (§ Types et coûts, § Résolution d'un tour) : des vitesses en cellules par tour et 60 micro-ticks par tour, sans règle de déplacement sur la grille.
+- **Défaut** :
+  - huit voisines par cellule ; un pas en diagonale vaut √2 cellule, et il est interdit s'il longe une cellule infranchissable (on ne coupe pas le coin d'une rivière) ;
+  - un pas prend la vitesse du terrain de la cellule où l'on entre, celle du type le plus lent du bataillon ;
+  - l'itinéraire est le plus rapide (A*), avec au plus 8 points de passage ;
+  - un nouvel ordre remplace l'itinéraire ; un pas commencé n'est gardé que si le nouvel itinéraire passe par la même cellule.
+- **Conséquence** : sur la vraie carte, l'infanterie traverse par la route en 7,5 tours du nord au sud et en 8 tours d'ouest en est (GDD : « environ 7 tours »). Le test accepte 7 ± 1 tour.
+
+### Q53. Portée de vision et altitude
+
+- **GDD** (§ Vision) : « Plus une position est haute, plus elle voit loin, en continu avec l'altitude (jusqu'à +100 % de portée) ».
+- **Défaut** :
+  - le bonus est linéaire entre l'altitude la plus basse de la carte (+0 %) et la plus haute (+100 %) ;
+  - il dépend de l'altitude du guetteur seulement, sans ligne de vue : une crête ne cache pas ce qu'il y a derrière ;
+  - un bataillon voit à la portée de son meilleur type (des éclaireurs dans un bataillon d'infanterie portent sa vision à 8 cellules) ;
+  - « les forêts divisent par deux la vision ennemie » : ce qui se trouve sur une cellule de forêt n'est vu qu'à demi-portée.
+
+### Q54. Les garnisons voient-elles ?
+
+- **GDD** (§ Vision) : « On voit uniquement par ses troupes » et « garder un éclaireur ou une petite garnison aux points sensibles ».
+- **Défaut** : oui. La garnison d'un lieu tenu (QG compris) voit comme de l'infanterie (4 cellules, plus l'altitude) tant qu'elle compte au moins un homme.
+
+### Q55. Ce qu'on voit d'un bataillon ennemi
+
+- **GDD** (§ Bataillons : un point par homme) : la composition « se voit directement » sur ses propres blocs ; rien n'est dit des blocs ennemis.
+- **Arbitrage du prompt M5** : jamais la composition exacte d'un bataillon ennemi.
+- **Défaut** :
+  - un bataillon ennemi vu montre une taille arrondie à 10 hommes près (au moins 10) et son type dominant ;
+  - sa position est envoyée micro-tick par micro-tick, seulement aux instants où il est vu ;
+  - le fantôme « dernière position connue » est un choix du client.
+- **Remarque** : l'identifiant du bataillon est envoyé. Les identifiants sont numérotés pour toute la partie, ce qui laisse deviner combien de bataillons ont été recrutés en tout.
+
+### Q56. Capture par les bataillons : détails
+
+- **GDD** (§ Capture par les bataillons) : « Un bataillon qui tient une zone ennemie pendant un tour entier la capture sur un rayon de 2 cellules, si elle n'a ni garnison ni bataillon adverse ».
+- **Défaut** :
+  - « tenir » : rester immobile tout un tour sur une cellule ennemie. Un bataillon qui arrive en cours de tour prend la zone à la fin du tour suivant ;
+  - « zone » : les cellules ennemies à au plus 2 cellules (distance euclidienne). Une zone neutre ne se capture pas ainsi ;
+  - un bataillon adverse à 2 cellules ou moins bloque toute la capture ;
+  - les lieux (garnisons) ne se prennent que par un siège, au jalon combat, même si leur garnison est vide ;
+  - la capture a lieu après les poussées et avant le territoire coupé. Les cellules prises comptent donc un tour de coupure dès le tour de la capture et redeviennent neutres 5 tours plus tard si rien ne les relie.
 
 ## Combat
 

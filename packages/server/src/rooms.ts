@@ -15,11 +15,13 @@ import {
   createGame,
   gameConfig,
   viewFor,
+  type BattalionTrack,
   type CellCoord,
   type ClientMessage,
   type GameState,
   type Order,
   type OrderErrorCode,
+  type PendingOrderView,
   type PlayerId,
   type RoomPhase,
   type RoomView,
@@ -55,6 +57,8 @@ interface Room {
   /** Suppression programmée d'un salon où plus personne n'est connecté. */
   expiry: TimerHandle | null;
   state: GameState | null;
+  /** Trajet des bataillons pendant le dernier tour résolu (vision au fil du tour). */
+  tracks: readonly BattalionTrack[] | null;
   /** Ordres acceptés pour le prochain tour, par joueur, dans l'ordre d'arrivée. */
   pending: Map<PlayerId, Order[]>;
   /** Codes des ordres refusés à la dernière résolution, par joueur. */
@@ -174,7 +178,12 @@ export class RoomManager {
         this.setReady(connection, binding, message.ready);
         return;
       case 'expand':
-        this.expand(connection, binding, message.target, message.share);
+      case 'recruit':
+      case 'move':
+      case 'split':
+      case 'merge':
+      case 'setPosture':
+        this.order(connection, binding, message);
         return;
     }
   }
@@ -201,6 +210,7 @@ export class RoomManager {
       phaseEndsAt: null,
       expiry: null,
       state: null,
+      tracks: null,
       pending: new Map(),
       rejected: new Map(),
     };
@@ -402,11 +412,13 @@ export class RoomManager {
   // Partie
   // -------------------------------------------------------------------------------------------
 
-  private expand(
+  private order(
     connection: string,
     { room, player }: Binding,
-    target: CellCoord,
-    share: number,
+    message: Extract<
+      ClientMessage,
+      { type: 'expand' | 'recruit' | 'move' | 'split' | 'merge' | 'setPosture' }
+    >,
   ): void {
     const { state } = room;
     if (room.phase !== 'playing' || !state || player.left) {
@@ -417,7 +429,7 @@ export class RoomManager {
       this.error(connection, 'wrongPhase');
       return;
     }
-    const order: Order = { type: 'expand', player: player.id, target, share };
+    const order: Order = { ...message, player: player.id };
     const pending = room.pending.get(player.id) ?? [];
     // L'ordre est validé contre l'état qu'il trouvera au prochain tour : celui-ci plus les ordres
     // déjà acceptés du même joueur (les ordres d'un joueur ne dépendent pas de ceux des autres).
@@ -436,6 +448,45 @@ export class RoomManager {
     this.sendGame(room, player);
   }
 
+  /** Ordres en attente du joueur, avec l'itinéraire calculé de chaque déplacement. */
+  private pendingViews(room: Room, state: GameState, player: Player): PendingOrderView[] {
+    const views: PendingOrderView[] = [];
+    let preview = state;
+    for (const order of room.pending.get(player.id) ?? []) {
+      const result = applyOrder(this.options.map, preview, order);
+      if (!result.ok) continue;
+      preview = result.state;
+      switch (order.type) {
+        case 'expand':
+          views.push({ type: 'expand', target: order.target, share: order.share });
+          break;
+        case 'recruit':
+          views.push({ type: 'recruit', men: order.men });
+          break;
+        case 'move': {
+          const moved = preview.battalions.find((b) => b.id === order.battalion);
+          views.push({ type: 'move', battalion: order.battalion, path: moved?.path ?? [] });
+          break;
+        }
+        case 'split':
+          views.push({
+            type: 'split',
+            battalion: order.battalion,
+            share: order.share,
+            types: order.types,
+          });
+          break;
+        case 'merge':
+          views.push({ type: 'merge', battalion: order.battalion, into: order.into });
+          break;
+        case 'setPosture':
+          views.push({ type: 'setPosture', battalion: order.battalion, posture: order.posture });
+          break;
+      }
+    }
+    return views;
+  }
+
   private scheduleTurn(room: Room): void {
     this.schedule(room, this.turnMs, () => {
       this.resolveTurn(room);
@@ -452,6 +503,7 @@ export class RoomManager {
     room.pending.clear();
     const result = advanceTurn(this.options.map, state, orders);
     room.state = result.state;
+    room.tracks = result.tracks;
     room.rejected = new Map();
     for (const rejected of result.rejected) {
       const codes = room.rejected.get(rejected.order.player) ?? [];
@@ -547,13 +599,10 @@ export class RoomManager {
     if (!state || player.connection === null) return;
     this.send(player.connection, {
       type: 'game',
-      view: viewFor(state, player.id),
+      view: viewFor(this.options.map, state, player.id, room.tracks),
       nextTurnInMs:
         phaseEndsAt === null ? null : Math.max(0, phaseEndsAt - this.options.clock.now()),
-      pending: (room.pending.get(player.id) ?? []).map((order) => ({
-        target: order.target,
-        share: order.share,
-      })),
+      pending: this.pendingViews(room, state, player),
       rejected: room.rejected.get(player.id) ?? [],
     });
   }

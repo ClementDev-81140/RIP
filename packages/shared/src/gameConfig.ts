@@ -341,6 +341,25 @@ export const gameConfig = deepFreeze({
       slope: 'forest',
       river: null,
     } as const satisfies Record<TerrainType, MovementClass | null>,
+    /**
+     * Recrutement avant le camp de troupes (jalon M7) : partout sur son territoire, à plein tarif,
+     * avec la garnison du QG comme point d'apparition (DÉFAUT Q51, provisoire à la place de Q8).
+     */
+    recruitment: {
+      /** Types verrouillés tant qu'il n'y a pas d'atelier (§ Types et coûts). */
+      lockedTypes: ['engineers', 'artillery'] as const satisfies readonly BattalionType[],
+      /** Lieux d'apparition, dans l'ordre de préférence, quand le QG n'est plus tenu (DÉFAUT Q51). */
+      spawnPlaceTypes: ['hq', 'vaour', 'town', 'village'] as const satisfies readonly PlaceType[],
+    },
+    // § Types et coûts, § Résolution d'un tour : itinéraire et déplacement par micro-ticks
+    movement: {
+      /** Longueur d'un pas en diagonale, en cellules (DÉFAUT Q52 : géométrie de la grille). */
+      diagonalStepLength: Math.SQRT2,
+      /** Points de passage au plus dans un ordre de déplacement (DÉFAUT Q52). */
+      maxWaypoints: 8,
+    },
+    /** Posture de départ d'un bataillon (§ Postures). */
+    defaultPosture: 'march' as const,
     // Dégâts contre les structures : seul le tableau du § Sièges fait foi (Q9, tranchée).
     specialRules: {
       cavalry: {
@@ -369,6 +388,15 @@ export const gameConfig = deepFreeze({
     maxAltitudeRangeBonus: 1,
     /** Les forêts divisent par deux la vision ennemie. */
     forestEnemyVisionMultiplier: 0.5,
+    /**
+     * Bonus d'altitude : linéaire entre l'altitude la plus basse et la plus haute de la carte, de 0
+     * à `maxAltitudeRangeBonus` (DÉFAUT Q53).
+     */
+    altitudeBonusCurve: 'linearMapRange' as const,
+    /** Une garnison de lieu voit comme ce type de troupe (DÉFAUT Q54 : « une petite garnison »). */
+    garrisonVisionType: 'infantry' as const satisfies BattalionType,
+    /** Effectif d'un bataillon ennemi vu, arrondi à ce pas (DÉFAUT Q55 : taille approximative). */
+    enemyStrengthRounding: 10,
   },
 
   // § Territoire coupé, § Capture par les bataillons, § Ravitaillement et renforts
@@ -392,6 +420,13 @@ export const gameConfig = deepFreeze({
     maxDisorganization: 0.3,
     /** DÉFAUT Q25 : progression de la désorganisation par tour hors ravitaillement. */
     disorganizationPerTurn: 0.1,
+    /** DÉFAUT Q25 : retour à l'ordre par tour, une fois ravitaillé et payé. */
+    reorganizationPerTurn: 0.1,
+    /**
+     * DÉFAUT Q25 : un bataillon est ravitaillé à au plus cette distance (en cellules, pas de 1)
+     * d'une cellule de son territoire relié à un lieu de rattachement.
+     */
+    supplyRangeCells: 4,
     reinforcement: {
       campRadiusCells: 3,
       menPerTurn: 20,

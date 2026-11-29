@@ -5,9 +5,35 @@
  * des tableaux et des nombres, sans classe, `Map` ni `Set`. Les fonctions de la
  * simulation ne le modifient jamais : elles renvoient un nouvel état.
  */
-import type { CellCoord, PlaceType, PlayerId } from '../types.ts';
+import type { BattalionType, CellCoord, PlaceType, PlayerId, Posture } from '../types.ts';
 
-export const GAME_STATE_VERSION = 1;
+export const GAME_STATE_VERSION = 2;
+
+/** Hommes d'un bataillon par type (GDD « Types et coûts »). */
+export type Composition = Readonly<Record<BattalionType, number>>;
+
+/**
+ * Bataillon (GDD « Bataillons, vision et ravitaillement »). Sa position est une cellule ; pendant
+ * un pas, `progress` dit quelle part du pas vers `path[0]` est déjà faite.
+ */
+export interface BattalionState {
+  readonly id: number;
+  /** Indice du joueur propriétaire. */
+  readonly owner: number;
+  readonly men: Composition;
+  readonly cell: number;
+  /** Cellules restantes de l'itinéraire, la prochaine en tête. */
+  readonly path: readonly number[];
+  /** Part du pas vers `path[0]` déjà parcourue, de 0 à 1. */
+  readonly progress: number;
+  readonly posture: Posture;
+  /** Bonus d'attaque acquis par les victoires (alimenté au jalon combat). */
+  readonly experience: number;
+  /** Désorganisation, de 0 à `supply.maxDisorganization`. */
+  readonly disorganization: number;
+  /** Tours entiers passés immobile sur une cellule ennemie (capture par les bataillons). */
+  readonly holdTurns: number;
+}
 
 /** Poussée d'expansion en cours. */
 export interface PushState {
@@ -53,6 +79,9 @@ export interface GameState {
   readonly cutTurns: readonly number[];
   readonly places: readonly PlaceState[];
   readonly nextPushId: number;
+  /** Bataillons de tous les joueurs, par identifiant croissant. */
+  readonly battalions: readonly BattalionState[];
+  readonly nextBattalionId: number;
 }
 
 /** Joueur et emplacement de son QG, fournis à la création de la partie. */
@@ -70,7 +99,52 @@ export interface ExpandOrder {
   readonly share: number;
 }
 
-export type Order = ExpandOrder;
+/** Recrute un bataillon (DÉFAUT Q51 : il apparaît à la garnison du QG). */
+export interface RecruitOrder {
+  readonly type: 'recruit';
+  readonly player: PlayerId;
+  readonly men: Composition;
+}
+
+/** Déplace un bataillon vers une destination, par des points de passage éventuels. */
+export interface MoveOrder {
+  readonly type: 'move';
+  readonly player: PlayerId;
+  readonly battalion: number;
+  readonly destination: CellCoord;
+  readonly waypoints: readonly CellCoord[];
+}
+
+/** Détache une part des hommes d'un bataillon (de certains types, ou de tous) en un nouveau bataillon. */
+export interface SplitOrder {
+  readonly type: 'split';
+  readonly player: PlayerId;
+  readonly battalion: number;
+  /** Part détachée de chaque type concerné, dans ]0, 1]. */
+  readonly share: number;
+  /** Types concernés ; tous si la liste est vide. */
+  readonly types: readonly BattalionType[];
+}
+
+/** Fond un bataillon dans un autre sur la même cellule. */
+export interface MergeOrder {
+  readonly type: 'merge';
+  readonly player: PlayerId;
+  readonly battalion: number;
+  readonly into: number;
+}
+
+/** Change la posture d'un bataillon (son effet arrive avec le combat). */
+export interface PostureOrder {
+  readonly type: 'setPosture';
+  readonly player: PlayerId;
+  readonly battalion: number;
+  readonly posture: Posture;
+}
+
+export type BattalionOrder = RecruitOrder | MoveOrder | SplitOrder | MergeOrder | PostureOrder;
+
+export type Order = ExpandOrder | BattalionOrder;
 
 export type OrderErrorCode =
   | 'wrongMap'
@@ -81,7 +155,18 @@ export type OrderErrorCode =
   | 'targetOwned'
   | 'tooManyPushes'
   | 'noTroops'
-  | 'noFrontier';
+  | 'noFrontier'
+  | 'invalidComposition'
+  | 'typeLocked'
+  | 'tooManyMen'
+  | 'noMoney'
+  | 'noSpawnPoint'
+  | 'unknownBattalion'
+  | 'notYourBattalion'
+  | 'noPath'
+  | 'tooManyWaypoints'
+  | 'invalidPosture'
+  | 'notSameCell';
 
 export interface OrderError {
   readonly code: OrderErrorCode;
@@ -116,8 +201,18 @@ export interface RejectedOrder {
   readonly error: OrderError;
 }
 
+/** Cellule de chaque bataillon à chaque micro-tick du tour (0 : départ, 60 : fin). */
+export interface BattalionTrack {
+  readonly id: number;
+  readonly owner: number;
+  /** `microTicksPerTurn + 1` cellules. */
+  readonly cells: readonly number[];
+}
+
 export interface TurnResult {
   readonly state: GameState;
   /** Ordres refusés pendant le tour, avec la raison. */
   readonly rejected: readonly RejectedOrder[];
+  /** Trajet des bataillons pendant le tour, pour l'affichage et la vision au fil du tour. */
+  readonly tracks: readonly BattalionTrack[];
 }

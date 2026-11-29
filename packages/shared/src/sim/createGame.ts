@@ -179,6 +179,8 @@ export function createGame(
       cutTurns: new Array<number>(map.size).fill(0),
       places,
       nextPushId: 1,
+      battalions: [],
+      nextBattalionId: 1,
     },
   };
 }

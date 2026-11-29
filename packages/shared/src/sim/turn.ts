@@ -2,11 +2,13 @@
  * Résolution d'un tour (GDD « Résolution d'un tour », « Troupes », « Argent », « Expansion par
  * clic », « Territoire coupé »).
  *
- * Ordre des étapes (DÉFAUT Q40) : ordres, poussées, territoire coupé, production, garnisons.
- * Les 60 micro-ticks du GDD ne servent qu'aux bataillons (M5) : ici, un tour est une seule étape.
+ * Ordre des étapes (DÉFAUT Q40, complété par Q56) : ordres, déplacement des bataillons en
+ * 60 micro-ticks, poussées, capture par les bataillons, territoire coupé, production, entretien et
+ * ravitaillement des bataillons, garnisons.
  */
 import { gameConfig } from '../gameConfig.ts';
 import type { PlaceType } from '../types.ts';
+import { captureByBattalions, moveBattalions, upkeepAndSupply } from './battalionTurn.ts';
 import { applyOrder } from './orders.ts';
 import { cellDistance, forEachNeighbor, type SimMap } from './simMap.ts';
 import type { GameState, Order, RejectedOrder, TurnResult } from './state.ts';
@@ -257,8 +259,7 @@ function regenerateGarrisons(world: World): void {
 
 /**
  * Résout un tour : applique les ordres dans l'ordre reçu (les ordres invalides sont refusés et
- * listés), puis fait avancer les poussées, met à jour le territoire coupé, produit les troupes et
- * l'Argent et reconstitue les garnisons. Ne modifie jamais l'état reçu. Lève une erreur seulement
+ * listés), puis déroule les étapes ci-dessus. Renvoie aussi le trajet des bataillons pendant le tour. Ne modifie jamais l'état reçu. Lève une erreur seulement
  * si la carte n'est pas celle de la partie (erreur de programmation, pas d'ordre de joueur).
  */
 export function advanceTurn(map: SimMap, state: GameState, orders: readonly Order[]): TurnResult {
@@ -273,12 +274,15 @@ export function advanceTurn(map: SimMap, state: GameState, orders: readonly Orde
     }
   }
   if (current.turn >= gameConfig.clock.turnsPerGame) {
-    return { state: current, rejected };
+    return { state: current, rejected, tracks: [] };
   }
   const world = toWorld(map, current);
+  const { tracks, moved } = moveBattalions(world);
   advancePushes(world, current.turn);
+  captureByBattalions(world, moved);
   updateCutOff(world);
   produce(world);
+  upkeepAndSupply(world);
   regenerateGarrisons(world);
-  return { state: toState(world, current, { turn: current.turn + 1 }), rejected };
+  return { state: toState(world, current, { turn: current.turn + 1 }), rejected, tracks };
 }

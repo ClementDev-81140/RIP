@@ -33,6 +33,8 @@ export interface SimMap {
   readonly isLocality: Uint8Array;
   /** Nombre de cellules du territoire « contrôlable » (DÉFAUT Q27 : tout sauf les rivières). */
   readonly controllableCells: number;
+  /** Multiplicateur de portée de vision dû à l'altitude, de 1 à 1 + bonus maximal (DÉFAUT Q53). */
+  readonly visionFactor: readonly number[];
 }
 
 export const cellIndex = (map: SimMap, cell: CellCoord): number => cell.y * map.width + cell.x;
@@ -97,6 +99,17 @@ export function prepareMap(map: GameMap): SimMap {
     }
   }
   const controllableCells = terrain.filter((t) => t !== 'river').length;
+  const altitudes = map.altitude;
+  let low = Infinity;
+  let high = -Infinity;
+  for (const altitude of altitudes) {
+    low = Math.min(low, altitude);
+    high = Math.max(high, altitude);
+  }
+  const bonus = gameConfig.vision.maxAltitudeRangeBonus;
+  const visionFactor = altitudes.map((altitude) =>
+    high > low ? 1 + (bonus * (altitude - low)) / (high - low) : 1,
+  );
   const id = `${map.meta.name}-${String(width)}x${String(height)}-${hashString(
     JSON.stringify([map.terrain, map.roads, map.places]),
   )}`;
@@ -111,5 +124,6 @@ export function prepareMap(map: GameMap): SimMap {
     places,
     isLocality,
     controllableCells,
+    visionFactor,
   };
 }

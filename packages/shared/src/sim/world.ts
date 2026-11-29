@@ -4,9 +4,9 @@
  * exposé dans l'état : `toState` reconstruit un `GameState` neuf.
  */
 import { gameConfig } from '../gameConfig.ts';
-import type { PlaceType, PlayerId } from '../types.ts';
+import type { BattalionType, PlaceType, PlayerId, Posture } from '../types.ts';
 import { forEachNeighbor, type SimMap } from './simMap.ts';
-import type { GameState, PushState } from './state.ts';
+import type { BattalionState, GameState, PushState } from './state.ts';
 
 export interface WorkPush {
   id: number;
@@ -28,6 +28,19 @@ export interface WorkPlace {
   garrison: number;
 }
 
+export interface WorkBattalion {
+  id: number;
+  owner: number;
+  men: Record<BattalionType, number>;
+  cell: number;
+  path: number[];
+  progress: number;
+  posture: Posture;
+  experience: number;
+  disorganization: number;
+  holdTurns: number;
+}
+
 export interface World {
   readonly map: SimMap;
   owner: number[];
@@ -38,7 +51,14 @@ export interface World {
   cellCount: number[];
   /** Index dans `places` du lieu à garnison de chaque cellule qui en porte un. */
   placeAt: Map<number, number>;
+  battalions: WorkBattalion[];
 }
+
+const toWorkBattalion = (battalion: BattalionState): WorkBattalion => ({
+  ...battalion,
+  men: { ...battalion.men },
+  path: [...battalion.path],
+});
 
 export function toWorld(map: SimMap, state: GameState): World {
   if (state.mapId !== map.id) {
@@ -60,6 +80,7 @@ export function toWorld(map: SimMap, state: GameState): World {
     places,
     cellCount,
     placeAt: new Map(places.map((place, index) => [place.cell, index])),
+    battalions: state.battalions.map(toWorkBattalion),
   };
 }
 
@@ -76,6 +97,18 @@ export function toState(world: World, base: GameState, changes: Partial<GameStat
       pushes: player.pushes.map((push): PushState => ({ ...push })),
     })),
     places: world.places.map((place) => ({ ...place })),
+    battalions: world.battalions.map((battalion): BattalionState => ({
+      id: battalion.id,
+      owner: battalion.owner,
+      men: { ...battalion.men },
+      cell: battalion.cell,
+      path: [...battalion.path],
+      progress: battalion.progress,
+      posture: battalion.posture,
+      experience: battalion.experience,
+      disorganization: battalion.disorganization,
+      holdTurns: battalion.holdTurns,
+    })),
     ...changes,
   };
 }

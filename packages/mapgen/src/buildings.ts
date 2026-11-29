@@ -122,6 +122,133 @@ const round = (value: number, digits: number) => {
   return Object.is(rounded, -0) ? 0 : rounded;
 };
 
+/** Coins d'un rectangle orienté, dans le sens direct du repère de la grille. */
+export function rectCorners(rect: OrientedRect): Point[] {
+  const ux = Math.cos(rect.angle);
+  const uy = Math.sin(rect.angle);
+  const hl = rect.length / 2;
+  const hw = rect.width / 2;
+  return [
+    { x: rect.centerX - ux * hl + uy * hw, y: rect.centerY - uy * hl - ux * hw },
+    { x: rect.centerX + ux * hl + uy * hw, y: rect.centerY + uy * hl - ux * hw },
+    { x: rect.centerX + ux * hl - uy * hw, y: rect.centerY + uy * hl + ux * hw },
+    { x: rect.centerX - ux * hl - uy * hw, y: rect.centerY - uy * hl + ux * hw },
+  ];
+}
+
+/** Aire d'un polygone simple (valeur absolue, formule du lacet). */
+export function polygonArea(points: readonly Point[]): number {
+  let sum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i] as Point;
+    const b = points[(i + 1) % points.length] as Point;
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum) / 2;
+}
+
+/** Aire de l'intersection de deux polygones convexes (découpage de Sutherland-Hodgman). */
+export function convexIntersectionArea(
+  subject: readonly Point[],
+  clipper: readonly Point[],
+): number {
+  const orientation = Math.sign(
+    clipper.reduce((sum, a, i) => {
+      const b = clipper[(i + 1) % clipper.length] as Point;
+      return sum + a.x * b.y - b.x * a.y;
+    }, 0),
+  );
+  let output = [...subject];
+  for (let i = 0; i < clipper.length && output.length > 0; i++) {
+    const a = clipper[i] as Point;
+    const b = clipper[(i + 1) % clipper.length] as Point;
+    const side = (p: Point) => orientation * cross(a, b, p);
+    const input = output;
+    output = [];
+    for (let k = 0; k < input.length; k++) {
+      const current = input[k] as Point;
+      const previous = input[(k + input.length - 1) % input.length] as Point;
+      const crossing = () => {
+        const t = side(previous) / (side(previous) - side(current));
+        return {
+          x: previous.x + t * (current.x - previous.x),
+          y: previous.y + t * (current.y - previous.y),
+        };
+      };
+      if (side(current) >= 0) {
+        if (side(previous) < 0) output.push(crossing());
+        output.push(current);
+      } else if (side(previous) >= 0) {
+        output.push(crossing());
+      }
+    }
+  }
+  return output.length >= 3 ? polygonArea(output) : 0;
+}
+
+/** Un bâtiment en cours de construction : ses empreintes (plusieurs après fusion) et leur rectangle. */
+export interface BuildingGroup {
+  readonly osmId: number;
+  readonly points: readonly Point[];
+  /** Surface bâtie : somme des aires des empreintes (elles ne se chevauchent pas dans OSM). */
+  readonly footprintArea: number;
+  readonly rect: OrientedRect;
+}
+
+/** Fusion : chevauchement minimal des rectangles, en part du plus petit. */
+export const MERGE_MIN_OVERLAP = 0.05;
+/** Fusion : part minimale de surface bâtie dans le rectangle fusionné (pas de bloc géant). */
+export const MERGE_MIN_FILL = 0.6;
+
+/**
+ * Fusionne les bâtiments dont les rectangles se chevauchent : le bloc fusionné est le rectangle
+ * d'aire minimale de l'union des empreintes. On fusionne d'abord la paire qui se chevauche le
+ * plus (à égalité, les plus petits identifiants), tant que le rectangle obtenu reste rempli à
+ * `MERGE_MIN_FILL` ; un bloc fusionné garde le plus petit identifiant OSM de ses bâtiments.
+ */
+export function mergeOverlapping(groups: readonly BuildingGroup[]): BuildingGroup[] {
+  const current = [...groups].sort((a, b) => a.osmId - b.osmId);
+  const corners = new Map<BuildingGroup, Point[]>(current.map((g) => [g, rectCorners(g.rect)]));
+  const rectArea = (g: BuildingGroup) => g.rect.width * g.rect.length;
+  const tryMerge = (
+    a: BuildingGroup,
+    b: BuildingGroup,
+  ): { group: BuildingGroup; overlap: number } | null => {
+    const reach = (a.rect.length + b.rect.length) / 2;
+    if (
+      Math.abs(a.rect.centerX - b.rect.centerX) > reach ||
+      Math.abs(a.rect.centerY - b.rect.centerY) > reach
+    ) {
+      return null;
+    }
+    const shared = convexIntersectionArea(corners.get(a) ?? [], corners.get(b) ?? []);
+    const overlap = shared / Math.min(rectArea(a), rectArea(b));
+    if (!(overlap > MERGE_MIN_OVERLAP)) return null;
+    const points = [...a.points, ...b.points];
+    const rect = minimumAreaRect(points);
+    if (rect === null) return null;
+    const footprintArea = a.footprintArea + b.footprintArea;
+    if (footprintArea / (rect.width * rect.length) < MERGE_MIN_FILL) return null;
+    return { group: { osmId: Math.min(a.osmId, b.osmId), points, footprintArea, rect }, overlap };
+  };
+  for (;;) {
+    let best: { i: number; j: number; group: BuildingGroup; overlap: number } | null = null;
+    for (let i = 0; i < current.length; i++) {
+      for (let j = i + 1; j < current.length; j++) {
+        const merged = tryMerge(current[i] as BuildingGroup, current[j] as BuildingGroup);
+        if (merged !== null && (best === null || merged.overlap > best.overlap + 1e-12)) {
+          best = { i, j, ...merged };
+        }
+      }
+    }
+    if (best === null) return current;
+    current.splice(best.j, 1);
+    current.splice(best.i, 1, best.group);
+    corners.set(best.group, rectCorners(best.group.rect));
+    current.sort((a, b) => a.osmId - b.osmId);
+  }
+}
+
 export interface BuildingLayerInputs {
   readonly grid: Grid;
   readonly center: LatLon;
@@ -129,19 +256,27 @@ export interface BuildingLayerInputs {
   readonly osmDataDate: string;
 }
 
-/** Construit la couche : bâtiments dont le centre tombe dans la grille, triés par identifiant. */
+/**
+ * Construit la couche : empreintes projetées dans la grille, bâtiments qui se chevauchent
+ * fusionnés, puis blocs dont le centre tombe dans la grille, triés par identifiant.
+ */
 export function buildBuildingLayer(inputs: BuildingLayerInputs): BuildingLayer {
   const { grid } = inputs;
   const projection = createLocalProjection(inputs.center);
-  const buildings: BuildingRect[] = [];
+  const groups: BuildingGroup[] = [];
   for (const element of [...inputs.footprints].sort((a, b) => a.id - b.id)) {
     const points = (element.geometry ?? []).map((point) => {
       const { gx, gy } = metersToGrid(grid, projection.toMeters(point));
       return { x: gx, y: gy };
     });
     const rect = minimumAreaRect(points);
+    if (rect !== null) {
+      groups.push({ osmId: element.id, points, footprintArea: polygonArea(points), rect });
+    }
+  }
+  const buildings: BuildingRect[] = [];
+  for (const { osmId, rect } of mergeOverlapping(groups)) {
     if (
-      rect === null ||
       rect.centerX < 0 ||
       rect.centerY < 0 ||
       rect.centerX >= grid.width ||
@@ -150,7 +285,7 @@ export function buildBuildingLayer(inputs: BuildingLayerInputs): BuildingLayer {
       continue;
     }
     buildings.push([
-      element.id,
+      osmId,
       round(rect.centerX, 3),
       round(rect.centerY, 3),
       round(rect.width, 3),

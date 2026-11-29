@@ -39,8 +39,8 @@ describe('génération de vaour.json à partir des données brutes commitées', 
     expect(await generateBuildingsText(rawDir)).toBe(first);
     expect(await readFile(buildingsFile, 'utf8')).toBe(first);
     const layer = JSON.parse(first) as { buildings: number[][] };
-    // 713 empreintes téléchargées, dont 622 ont leur centre dans la grille.
-    expect(layer.buildings).toHaveLength(622);
+    // 713 empreintes téléchargées ; après fusion des blocs qui se chevauchent, 469 dans la grille.
+    expect(layer.buildings).toHaveLength(469);
     expect(
       layer.buildings.every(([, x = -1, y = -1]) => x >= 0 && x < 140 && y >= 0 && y < 140),
     ).toBe(true);

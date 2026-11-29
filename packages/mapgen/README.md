@@ -42,8 +42,9 @@ Utilisée seulement par le rendu du client (blocs extrudés), jamais par les rè
 
 1. chaque empreinte OpenStreetMap est projetée dans la grille avec la même projection que la carte ;
 2. elle est simplifiée en **rectangle orienté d'aire minimale** (enveloppe convexe, puis un côté du rectangle sur chaque côté de l'enveloppe) ;
-3. un bâtiment est gardé si le centre de ce rectangle tombe dans la grille (622 sur 713) ;
-4. chaque bâtiment est écrit `[osmId, centreX, centreY, largeur, longueur, angle]`, en cellules (3 décimales) et radians (4 décimales), trié par identifiant OSM, un par ligne.
+3. les rectangles qui se chevauchent sont **fusionnés en un seul bloc** (rectangle orienté minimal de l'union des empreintes) : la paire qui se chevauche le plus d'abord (plus de 5 % de la plus petite), tant que les empreintes remplissent au moins 60 % du bloc obtenu (`MERGE_MIN_OVERLAP`, `MERGE_MIN_FILL`) ; le bloc garde le plus petit identifiant OSM. Les polygones OSM ne se chevauchent jamais, mais leurs rectangles oui (288 paires) : sans fusion, le client dessinait des blocs encastrés. Le résultat ne dépend pas de l'ordre des données ;
+4. un bloc est gardé si le centre de son rectangle tombe dans la grille (469 blocs pour 713 empreintes) ;
+5. chaque bloc est écrit `[osmId, centreX, centreY, largeur, longueur, angle]`, en cellules (3 décimales) et radians (4 décimales), trié par identifiant OSM, un par ligne.
 
 Les empreintes ont été téléchargées à part (`fetch-footprints`) parce que `overpass-buildings.json` ne contient que le centre de chaque bâtiment. La génération reste sans réseau ; un test vérifie que le fichier commité correspond aux données brutes.
 

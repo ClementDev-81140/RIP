@@ -1,13 +1,16 @@
 /**
- * Test de bout en bout du jalon M4 : un serveur de jeu, le client Vite et deux navigateurs
- * (contextes Playwright séparés) jouent une partie complète en temps accéléré.
+ * Test de bout en bout des jalons M4 et M5 : un serveur de jeu, le client Vite et deux
+ * navigateurs (contextes Playwright séparés) jouent une partie complète en temps accéléré.
  *
  *   pnpm --filter @rip/client e2e              → test complet (environ 2 minutes)
- *   pnpm --filter @rip/client e2e --captures   → écrit aussi docs/refs/salons/*.png
+ *   pnpm --filter @rip/client e2e --captures   → écrit aussi docs/refs/salons/*.png et
+ *                                                docs/refs/bataillons/*.png
  *
  * Étapes vérifiées : création du salon, arrivée par le lien, lancement, placement secret des
  * deux QG, expansion du joueur A vue par B au tour suivant, aucune trace du QG de A dans les
- * messages reçus par B avant le lancement, rechargement de B (reprise de la partie), 36 tours
+ * messages reçus par B avant le lancement, recrutement des deux côtés (boutons +/− maintenus,
+ * curseur), sélection et déplacement d'un bataillon avec point de passage, aucun bataillon de A
+ * dans les messages de B tant qu'il est loin, rechargement de B (reprise de la partie), 36 tours
  * jusqu'au classement. Demande Chromium (`npx playwright install chromium`) : hors CI.
  */
 import { spawn } from 'node:child_process';
@@ -20,6 +23,9 @@ import { createServer } from 'vite';
 const clientDir = fileURLToPath(new URL('..', import.meta.url));
 const serverEntry = fileURLToPath(new URL('../../server/src/index.ts', import.meta.url));
 const captureDir = fileURLToPath(new URL('../../../docs/refs/salons/', import.meta.url));
+const battalionCaptureDir = fileURLToPath(
+  new URL('../../../docs/refs/bataillons/', import.meta.url),
+);
 const captures = process.argv.includes('--captures');
 /** Facteur d'accélération des tours : 30 s → 3 s. Le placement garde ses 60 s (il finit dès que
  * les deux joueurs ont validé). */
@@ -98,12 +104,58 @@ async function open(page: Page, url: string) {
 const phase = (page: Page, value: string) =>
   page.waitForSelector(`main[data-phase="${value}"]`, { timeout: TIMEOUT });
 
-async function capture(page: Page, name: string) {
+async function capture(page: Page, name: string, dir = captureDir) {
   if (!captures) return;
-  mkdirSync(captureDir, { recursive: true });
+  mkdirSync(dir, { recursive: true });
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `${captureDir}${name}.png` });
-  console.log(`  capture : docs/refs/salons/${name}.png`);
+  await page.screenshot({ path: `${dir}${name}.png` });
+  console.log(`  capture : ${dir.slice(dir.indexOf('docs/'))}${name}.png`);
+}
+
+/** Attend le début du tour suivant (bandeau du HUD). */
+async function nextTurn(page: Page) {
+  const turn = await turnOf(page);
+  await page.waitForFunction(
+    (current) => {
+      const text = document.querySelector('[aria-label="Tour"]')?.textContent ?? '';
+      return Number(/Tour\s+(\d+)/i.exec(text)?.[1] ?? 0) > current;
+    },
+    turn,
+    { timeout: TIMEOUT },
+  );
+  await page.waitForTimeout(200);
+}
+
+/** Dernier message `game` reçu, décodé (trame Socket.io `42["s",{...}]`). */
+function lastGame(frames: readonly string[]): {
+  view: Record<string, unknown>;
+  pending: unknown[];
+} {
+  for (let i = frames.length - 1; i >= 0; i--) {
+    const frame = frames[i] ?? '';
+    if (!frame.includes('"type":"game"')) continue;
+    const payload = JSON.parse(frame.slice(frame.indexOf('['))) as [string, unknown];
+    return payload[1] as { view: Record<string, unknown>; pending: unknown[] };
+  }
+  throw new Error('Aucun message de partie reçu.');
+}
+
+/** Recrute par le panneau : infanterie en rafale (appui maintenu), cavalerie au curseur. */
+async function recruit(page: Page, cavalry: number, captureName?: string): Promise<number> {
+  await page.getByTestId('unit-infantry').click();
+  await page.getByTestId('recruit-panel').waitFor();
+  const plus = page.getByTestId('recruit-plus-infantry');
+  const box = await plus.boundingBox();
+  if (!box) throw new Error('Bouton + introuvable.');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  const infantry = Number(await page.getByTestId('recruit-count-infantry').textContent());
+  await page.getByTestId('recruit-slider-cavalry').fill(String(cavalry));
+  if (captureName !== undefined) await capture(page, captureName, battalionCaptureDir);
+  await page.getByTestId('recruit-send').click();
+  return infantry;
 }
 
 /** Pose le QG par clic, en essayant plusieurs points de l'écran autour de `around`. */
@@ -238,6 +290,66 @@ try {
     shareAfter > shareBefore,
     `B voit le territoire de A grandir au tour suivant (${shareBefore.toFixed(2)} % → ${shareAfter.toFixed(2)} %)`,
   );
+
+  console.log('Bataillons');
+  const framesA = recordFrames(a);
+  // A recharge pour que ses trames soient enregistrées dès la reprise.
+  await a.reload();
+  await a.waitForSelector('[data-testid="map"][data-ready="true"]', { timeout: TIMEOUT });
+  await phase(a, 'playing');
+  const infantryA = await recruit(a, 4, 'm5-recrutement');
+  check(
+    infantryA >= 8,
+    `A recrute en maintenant + (rafale : ${String(infantryA)} fantassins) et 4 cavaliers`,
+  );
+  const infantryB = await recruit(b, 0);
+  check(infantryB >= 8, `B recrute aussi (${String(infantryB)} fantassins)`);
+  await a.keyboard.press('Escape');
+  await b.keyboard.press('Escape');
+  await nextTurn(a);
+  await a.locator('[data-testid="battalion-list"] button').first().waitFor({ timeout: TIMEOUT });
+  await b.locator('[data-testid="battalion-list"] button').first().waitFor({ timeout: TIMEOUT });
+  check(true, 'au tour suivant, chacun voit son bataillon dans sa liste');
+
+  await a.locator('[data-testid="battalion-list"] button').first().click();
+  await a.getByTestId('battalion-detail').waitFor();
+  // Point de passage (Maj + clic) puis destination, à une quinzaine de cellules du QG.
+  let moved = false;
+  for (const [dx, dy] of [
+    [0, 16],
+    [16, 0],
+    [-16, 0],
+    [0, -16],
+    [12, 12],
+  ] as const) {
+    await a.keyboard.down('Shift');
+    await a.mouse.click(
+      VIEWPORT.width / 2 + (dx / 2 + dy / 4) * cellPx,
+      VIEWPORT.height / 2 + (dy / 2 + dx / 4) * cellPx,
+    );
+    await a.keyboard.up('Shift');
+    await a.mouse.click(VIEWPORT.width / 2 + dx * cellPx, VIEWPORT.height / 2 + dy * cellPx);
+    await a.waitForTimeout(500);
+    const pending = lastGame(framesA).pending as { type: string; path?: number[] }[];
+    if (pending.some((order) => order.type === 'move' && (order.path?.length ?? 0) > 0)) {
+      moved = true;
+      break;
+    }
+  }
+  check(moved, 'A envoie son bataillon par un point de passage : itinéraire reçu du serveur');
+  await capture(a, 'm5-ordre', battalionCaptureDir);
+  await nextTurn(a);
+  await a.waitForTimeout(TIME_SCALE > 1 ? 1500 : 15_000);
+  const battalionsA = lastGame(framesA).view.battalions as { track: number[]; cell: number }[];
+  const track = battalionsA[0]?.track ?? [];
+  check(
+    track.length === 61 && track[0] !== track[60],
+    `le bataillon de A avance pendant le tour (${String(track[0])} → ${String(track[60])})`,
+  );
+  await capture(a, 'm5-deplacement', battalionCaptureDir);
+  const seenByB = lastGame(framesB).view.seen as unknown[];
+  check(seenByB.length === 0, 'B, loin de là, ne reçoit rien du bataillon de A (brouillard)');
+  await capture(b, 'm5-brouillard-b', battalionCaptureDir);
 
   await b.reload();
   await b.waitForSelector('[data-testid="map"][data-ready="true"]', { timeout: TIMEOUT });

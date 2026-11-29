@@ -13,7 +13,7 @@ docs/prompts/          un prompt par jalon (Mx.md)
 docs/refs/             brief initial, captures War March One, pistes de logo (branding/), map-preview.png
 packages/shared        types, gameConfig.ts, formats GameMap et BuildingLayer, validateGameMap (src/map/), utilitaires (rng), simulation (src/sim/)
 packages/server        serveur Fastify + Socket.io : rooms.ts (salons, placement, boucle de tours, en mémoire), sockets.ts (origine, débit, taille, forme), clock.ts (horloge injectée), security.ts (jetons, identifiants)
-packages/client        Vite + React + TailwindCSS + PixiJS : GameApp.tsx (écrans de salon et partie), src/net/ (connexion, session), src/screens/, src/game/ (vue → scène), src/scene/ (MapScene, couches, caméra, repères), src/hud/, src/theme.ts (seules valeurs de style), src/fixtures/ (démo M3, `?demo`) ; scripts/e2e.ts (test de bout en bout) ; map.html : débogage de la grille
+packages/client        Vite + React + TailwindCSS + PixiJS : GameApp.tsx (écrans de salon et partie), src/net/ (connexion, session), src/screens/, src/game/ (vue → scène ; battalionScene.ts : lecture du tour, blocs, itinéraires, fantômes, guetteurs du brouillard), src/scene/ (MapScene, couches, caméra, repères, battalions.ts : points par homme, pointillés, voile du brouillard), src/hud/ (HUD, BattalionPanels.tsx : recrutement, liste, fiche), src/theme.ts (seules valeurs de style), src/fixtures/ (démo M3, `?demo`) ; scripts/e2e.ts (test de bout en bout) ; map.html : débogage de la grille
 packages/mapgen        générateur de cartes : data/raw/ (données brutes commitées), maps/vaour.json et maps/vaour-buildings.json (générés), README.md (règles)
 .github/workflows/     CI : lint, typecheck, test et build sur chaque pull request et chaque poussée sur main
 .github/pull_request_template.md   modèle de résumé de PR
@@ -59,6 +59,7 @@ Playwright demande Chromium : `npx playwright install chromium` dans `packages/c
 - Tout état de partie envoyé à un joueur passe par `viewFor(map, state, playerId, tracks)` (`net/view.ts`), seul endroit qui décide de ce qu'un joueur voit. Brouillard : un bataillon ennemi n'y figure qu'aux micro-ticks où une troupe du joueur le voit, avec une taille approximative et son type dominant. Le territoire reste connu de tous. Les propriétaires sont codés par plages (`encodeRuns`).
 - Placement secret : `canPlaceHq` et `autoPlaceHqs` (`sim/placement.ts`) ; un refus est toujours générique et ne révèle rien des autres QG.
 - Le serveur ne lit l'heure que par l'interface `Clock` (`ManualClock` dans les tests). Le hasard du serveur vient de `node:crypto` ; les jetons de session ne sont jamais journalisés (le serveur n'en garde que l'empreinte), les salons apparaissent dans les journaux par une étiquette courte.
+- Client des bataillons : le trajet du dernier tour (`track`, 61 cellules) est rejoué pendant le tour en cours, si bien que chaque bataillon arrive à sa position de fin de tour quand le tour suivant se résout. Le brouillard affiché vient de `visibleCells` (shared) sur ses propres guetteurs ; jamais d'information absente de la vue.
 - Tests de salon sur `RoomManager` sans réseau (`rooms.test.ts`), tests du transport avec `socket.io-client` (`sockets.test.ts`).
 
 ## Règles

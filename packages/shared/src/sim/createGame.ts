@@ -3,7 +3,7 @@
  */
 import { gameConfig } from '../gameConfig.ts';
 import { createRng } from '../rng.ts';
-import type { PlayerId } from '../types.ts';
+import type { CellCoord, PlayerId } from '../types.ts';
 import { cellDistance, cellIndex, forEachNeighbor, isInside, type SimMap } from './simMap.ts';
 import {
   GAME_STATE_VERSION,
@@ -24,7 +24,7 @@ const fail = (code: SetupError['code'], message: string): SetupResult => ({
  * (distance euclidienne), d'un seul tenant. Les lieux à garnison neutres en sont exclus : il faut
  * les capturer (DÉFAUT Q39).
  */
-function startTerritory(
+export function startTerritory(
   map: SimMap,
   hq: number,
   blocked: (index: number) => boolean,
@@ -60,6 +60,42 @@ function startTerritory(
   return cells;
 }
 
+/** Erreurs d'emplacement d'un QG, dans l'ordre où elles sont vérifiées. */
+export type HqSiteError = Extract<
+  SetupError['code'],
+  'hqOutsideMap' | 'hqImpassable' | 'hqOnPlace' | 'hqTooClose'
+>;
+
+const HQ_ERROR_MESSAGES: Record<HqSiteError, (id: string) => string> = {
+  hqOutsideMap: (id) => `Le QG de ${id} est hors de la carte.`,
+  hqImpassable: (id) => `Le QG de ${id} est sur une cellule infranchissable.`,
+  hqOnPlace: (id) => `Le QG de ${id} est sur un lieu de la carte.`,
+  hqTooClose: (id) =>
+    `Le QG de ${id} est à moins de ${String(gameConfig.start.minHqDistanceMeters)} m d'un autre QG.`,
+};
+
+/**
+ * Vérifie l'emplacement d'un QG : dans la carte, franchissable, hors d'un lieu de la carte et à
+ * au moins `minHqDistanceMeters` de chacun des QG `otherHqCells` (GDD § Départ).
+ */
+export function hqSiteError(
+  map: SimMap,
+  hq: CellCoord,
+  otherHqCells: readonly number[],
+): HqSiteError | null {
+  if (!isInside(map, hq)) return 'hqOutsideMap';
+  const cell = cellIndex(map, hq);
+  if (map.neutralCost[cell] === null) return 'hqImpassable';
+  if (map.isLocality[cell] === 1 || map.places.some((place) => place.cell === cell)) {
+    return 'hqOnPlace';
+  }
+  const minDistance = gameConfig.start.minHqDistanceMeters / gameConfig.map.cellSizeMeters;
+  if (otherHqCells.some((other) => cellDistance(map, cell, other) < minDistance)) {
+    return 'hqTooClose';
+  }
+  return null;
+}
+
 /**
  * Crée une partie : valide les QG fournis par l'appelant, attribue le territoire de départ et
  * les ressources initiales. Fonction pure : aucune exception pour une donnée invalide.
@@ -84,27 +120,13 @@ export function createGame(
   }
 
   const placeCells = new Set(map.places.map((place) => place.cell));
-  const minDistance = gameConfig.start.minHqDistanceMeters / gameConfig.map.cellSizeMeters;
   const hqCells: number[] = [];
   for (const player of players) {
-    if (!isInside(map, player.hq)) {
-      return fail('hqOutsideMap', `Le QG de ${player.id} est hors de la carte.`);
+    const error = hqSiteError(map, player.hq, hqCells);
+    if (error !== null) {
+      return fail(error, HQ_ERROR_MESSAGES[error](player.id));
     }
-    const hq = cellIndex(map, player.hq);
-    if (map.neutralCost[hq] === null) {
-      return fail('hqImpassable', `Le QG de ${player.id} est sur une cellule infranchissable.`);
-    }
-    if (placeCells.has(hq) || map.isLocality[hq] === 1) {
-      return fail('hqOnPlace', `Le QG de ${player.id} est sur un lieu de la carte.`);
-    }
-    const tooClose = hqCells.find((other) => cellDistance(map, hq, other) < minDistance);
-    if (tooClose !== undefined) {
-      return fail(
-        'hqTooClose',
-        `Le QG de ${player.id} est à moins de ${String(gameConfig.start.minHqDistanceMeters)} m d'un autre QG.`,
-      );
-    }
-    hqCells.push(hq);
+    hqCells.push(cellIndex(map, player.hq));
   }
 
   const owner = new Array<number>(map.size).fill(0);

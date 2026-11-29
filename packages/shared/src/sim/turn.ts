@@ -10,6 +10,7 @@ import type { PlaceType } from '../types.ts';
 import { applyOrder } from './orders.ts';
 import { cellDistance, forEachNeighbor, type SimMap } from './simMap.ts';
 import type { GameState, Order, RejectedOrder, TurnResult } from './state.ts';
+import { reserveCapFor } from './territory.ts';
 import {
   captureCost,
   frontierCells,
@@ -238,10 +239,7 @@ function produce(world: World): void {
       placeMoney += money.placeIncome[place.type] * factor;
       if (counted.includes(place.type)) placeCount++;
     }
-    const cap =
-      troops.reserveCap.base +
-      troops.reserveCap.perCell * cells +
-      troops.reserveCap.perPlace * placeCount;
+    const cap = reserveCapFor(cells, placeCount);
     const slowdown = Math.max(0, 1 - player.reserve / cap);
     player.reserve += (troops.productionPerCell * weightedCells + placeTroops) * slowdown;
     player.money += placeMoney + localityIncome + connectingRoadIncome(world, playerIndex);

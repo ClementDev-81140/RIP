@@ -354,10 +354,12 @@ describe('partie en temps réel', () => {
     expect(h.game(b).battalions).toEqual([]);
 
     const id = battalion?.id ?? 0;
-    h.send(a, { type: 'move', battalion: id, destination: HQ_B, waypoints: [] });
+    // S'arrête à 3 cellules du QG de B, à portée de sa garnison sans l'assiéger (jalon M6).
+    const nearB = { x: HQ_B.x, y: HQ_B.y - 3 };
+    h.send(a, { type: 'move', battalion: id, destination: nearB, waypoints: [] });
     const pending = h.last(a, 'game')?.pending[0];
     expect(pending?.type).toBe('move');
-    expect(pending?.type === 'move' ? pending.path.at(-1) : null).toBe(cellIndex(map, HQ_B));
+    expect(pending?.type === 'move' ? pending.path.at(-1) : null).toBe(cellIndex(map, nearB));
 
     // Portée maximale d'une garnison de B : 4 cellules, doublées au plus par l'altitude.
     const maxReach = 2 * gameConfig.battalions.types.infantry.vision;
@@ -386,6 +388,51 @@ describe('partie en temps réel', () => {
       }
     }
     expect(seenOnce).toBe(true);
+  });
+
+  it('deux joueurs se battent : chacun reçoit le journal du combat (jalon M6)', () => {
+    const h = new Harness();
+    const { a, b } = h.started();
+    const men = { infantry: 0, cavalry: 40, scouts: 0, engineers: 0, artillery: 0 };
+    h.send(a, { type: 'recruit', men });
+    h.send(b, { type: 'recruit', men });
+    h.clock.advance(TURN_MS);
+    const idA = h.game(a).battalions[0]?.id ?? 0;
+    const idB = h.game(b).battalions[0]?.id ?? 0;
+    // Rendez-vous entre les deux QG, en charge, repli seulement en déroute.
+    const meet = { x: HQ_A.x, y: Math.round((HQ_A.y + HQ_B.y) / 2) };
+    const withdraw = { kind: 'losses', remainingShare: 0.25 } as const;
+    h.send(a, { type: 'move', battalion: idA, destination: meet, waypoints: [], withdraw });
+    expect(h.last(a, 'order')).toEqual({ type: 'order', result: 'accepted' });
+    h.send(b, {
+      type: 'move',
+      battalion: idB,
+      destination: meet,
+      waypoints: [],
+      arrivalPosture: 'hold',
+    });
+    expect(h.last(b, 'game')?.pending[0]).toMatchObject({ type: 'move', arrivalPosture: 'hold' });
+    h.send(a, { type: 'setWithdraw', battalion: idA, withdraw, retreatTo: null });
+    expect(h.last(a, 'game')?.pending[1]).toEqual({
+      type: 'setWithdraw',
+      battalion: idA,
+      withdraw,
+      retreatTo: -1,
+    });
+    let fought = false;
+    for (let turn = 0; turn < 12 && !fought; turn++) {
+      h.clock.advance(TURN_MS);
+      const combats = h.game(a).combats;
+      if (combats.length === 0) continue;
+      fought = true;
+      expect(combats.find((c) => c.kind === 'battalion' && c.battalion === idA)).toBeDefined();
+      const enemy = h.game(b).combats.find((c) => c.kind === 'battalion' && c.battalion === idA);
+      // Pertes d'un ennemi arrondies à 5 (DÉFAUT Q63).
+      expect(
+        enemy?.kind === 'battalion' ? enemy.lost % gameConfig.combat.enemyLossRounding : -1,
+      ).toBe(0);
+    }
+    expect(fought).toBe(true);
   });
 
   it('refuse les ordres invalides avec le code de la simulation', () => {

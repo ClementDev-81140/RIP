@@ -6,7 +6,7 @@
 import { gameConfig } from '../gameConfig.ts';
 import type { BattalionType, PlaceType, PlayerId, Posture } from '../types.ts';
 import { forEachNeighbor, type SimMap } from './simMap.ts';
-import type { BattalionState, GameState, PushState } from './state.ts';
+import type { BattalionState, GameState, PushState, WithdrawCondition } from './state.ts';
 
 export interface WorkPush {
   id: number;
@@ -39,6 +39,14 @@ export interface WorkBattalion {
   experience: number;
   disorganization: number;
   holdTurns: number;
+  arrivalPosture: Posture | null;
+  withdraw: WithdrawCondition;
+  retreatTo: number;
+  contactTurns: number;
+  holdingTurns: number;
+  combatStartMen: number;
+  routed: boolean;
+  pendingLoss: number;
 }
 
 export interface World {
@@ -108,6 +116,14 @@ export function toState(world: World, base: GameState, changes: Partial<GameStat
       experience: battalion.experience,
       disorganization: battalion.disorganization,
       holdTurns: battalion.holdTurns,
+      arrivalPosture: battalion.arrivalPosture,
+      withdraw: { ...battalion.withdraw },
+      retreatTo: battalion.retreatTo,
+      contactTurns: battalion.contactTurns,
+      holdingTurns: battalion.holdingTurns,
+      combatStartMen: battalion.combatStartMen,
+      routed: battalion.routed,
+      pendingLoss: battalion.pendingLoss,
     })),
     ...changes,
   };

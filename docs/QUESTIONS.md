@@ -211,7 +211,8 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 - **GDD** (§ Résolution) : « 2 contre 1 gagne en 2 tours en perdant environ 15 % ». Ce calcul n'est vrai que si les 200 hommes combattent tous. Or la largeur de front en plaine est de 120 hommes.
 - **Question** : l'exemple ignore-t-il la largeur de front, ou faut-il ajuster les valeurs ?
-- **Défaut** : les valeurs du GDD sont gardées telles quelles. Le point sera vérifié par un test au jalon combat.
+- **Défaut** : les valeurs du GDD sont gardées telles quelles.
+- **Vérifié au jalon M6** (tests C2 et C3 de `sim/combat.test.ts`) : deux bataillons de 100 qui attaquent de deux côtés (flanc ×1,3) font replier le défenseur au 2e tour et perdent 17 %. Du même côté, sans flanc, la largeur de front bride les 200 hommes : il faut 3 tours.
 
 ### Q9. « ×3 contre les structures » du génie et de l'artillerie
 
@@ -248,6 +249,87 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 - **GDD** (§ Situations spéciales) : « une victoire donne +5 % d'attaque ».
 - **Défaut proposé** : un combat se termine par la déroute, la destruction ou la retraite de l'adversaire.
+- **Jalon M6** : chaque bataillon au contact d'un adversaire qui se replie, est mis en déroute ou détruit gagne une victoire (+5 %, au plus +20 %), une seule par tour.
+
+### Q57. Contact et calcul des pertes au fil du tour (jalon M6)
+
+- **Statut** : ouverte
+- **GDD** (§ Résolution) : « Un contact se déclenche à 1 cellule d'écart » ; « Pertes du camp A par tour = 0,20 × Puissance de B ÷ Défense de A ».
+- **Question** : comment mesurer « 1 cellule », et comment répartir des pertes « par tour » sur les 60 micro-ticks ?
+- **Défaut** :
+  - le contact se fait sur les 8 cellules voisines ou la même cellule (distance de Tchebychev ≤ 1) ;
+  - un bataillon au contact s'arrête. Il ne repart qu'en se repliant (posture « retraite » ou déroute), sauf s'il est encerclé ;
+  - chaque micro-tick de contact ajoute 1/60 des pertes d'un tour, calculées sur les effectifs et l'état du début du tour. Les pertes sont retirées en fin de tour, la fraction d'homme est gardée pour le tour suivant (`pendingLoss`). Un tour entier de contact donne exactement la formule du GDD ;
+  - le hasard (±10 %) s'applique une fois par bataillon et par tour, sur le total, s'il est activé (`options.combatRandomness`, désactivable en mode tournoi). L'état du générateur est sauvé dans l'état de la partie ;
+  - la puissance d'un bataillon se répartit entre ses cibles au prorata de leurs effectifs. Les hommes qui combattent sont bornés par la largeur de front de leur propre cellule, puis par celle de la cellule de la cible ;
+  - la défense de la composition et les pertes par type suivent l'escorte de l'artillerie (Q13). Les hommes retirés le sont un par un, sur le type le plus nombreux, pondéré par cette part.
+
+### Q58. Ordres et postures en combat
+
+- **Statut** : ouverte
+- **GDD** (§ Postures, § Ordres du joueur) : « Tenir : le bataillon ne bouge pas » ; une charge a un « bonus perdu contre une cible retranchée » ; un ordre contient « un itinéraire, une posture à l'arrivée, une condition de repli et un lieu de repli ».
+- **Défaut** :
+  - un ordre de déplacement met le bataillon en marche, sauf s'il est en charge. À l'arrivée, il prend la posture demandée ;
+  - « tenir » efface l'itinéraire. « Retraite » trace le chemin vers le lieu de repli, refusé s'il n'y en a pas ;
+  - « bonus perdu » : contre une cible retranchée, le multiplicateur de la posture Charge vaut 1, et la cavalerie attaque à 0,8 au lieu de 1,5 ;
+  - en déroute, la puissance est celle de la marche × 0,5. Le bataillon refuse tout ordre (`routed`) jusqu'à son lieu de repli, où il se reprend en posture « tenir ».
+
+### Q59. Conditions de repli réglables
+
+- **Statut** : ouverte
+- **GDD** : « Seuil de repli réglable (40 % par défaut) » ; condition « rapport de force ou pertes ».
+- **Défaut** :
+  - sur les pertes : le bataillon se replie quand il retombe à la part choisie de son effectif du début du combat, de 25 à 90 % (40 % par défaut) ;
+  - sur le rapport de force : quand la puissance brute des ennemis au contact (hommes × attaque, expérience et désorganisation comprises) atteint 1 à 5 fois la sienne ;
+  - la déroute (25 %) passe avant le repli ;
+  - le lieu de repli est un de ses lieux, ou le lieu ami le plus proche s'il n'est pas choisi ou plus tenu.
+
+### Q60. Retraite impossible et désengagement des éclaireurs
+
+- **Statut** : ouverte
+- **GDD** : « Impossible si encerclé ou face à une rivière sans pont » ; les éclaireurs « se désengagent sans pertes ».
+- **Défaut** :
+  - « encerclé » : chaque cellule voisine praticable est au contact d'un ennemi. Deux bataillons de part et d'autre suffisent ;
+  - « face à une rivière sans pont » : aucun chemin vers un de ses lieux. On essaie les 6 lieux les plus proches à vol d'oiseau (`retreat.maxPlacesTried`) ;
+  - un repli impossible laisse le bataillon en posture « tenir » ;
+  - le tir de poursuite est réduit de la part des éclaireurs dans le bataillon : 100 éclaireurs se désengagent sans pertes ;
+  - « plus rapide » : sa vitesse sur sa cellule dépasse celle de tous les poursuivants sur la leur ;
+  - en déroute, aucun abattement : « pas de prisonniers », les fuyards rattrapés subissent les pertes normales.
+
+### Q61. Flanc et embuscade
+
+- **Statut** : ouverte
+- **GDD** : « attaqué depuis au moins deux directions » ; « attaquer sans avoir été vu ».
+- **Défaut** :
+  - deux directions comptent si elles font au moins 90° (de l'ouest et du nord, oui ; de l'ouest et du nord-ouest, non). Un attaquant sur la même cellule ne donne pas de direction ;
+  - embuscade : à un nouveau contact, un bataillon que le camp adverse ne voyait pas au début du tour (quand son joueur donnait ses ordres) frappe à ×1,5 pendant ce tour. Un bataillon déjà en combat n'en profite pas. Les deux camps peuvent en profiter s'ils ne se voyaient pas.
+
+### Q62. Sièges et garnisons
+
+- **Statut** : ouverte
+- **GDD** (§ Sièges) : amener des troupes sur la cellule, détruire la garnison, tenir un tour ; le QG « ne peut pas être pris par de l'infanterie seule ».
+- **Défaut** :
+  - un siège ne vise que la garnison d'un lieu ennemi. Un lieu neutre se prend toujours par l'expansion ;
+  - la garnison combat comme de l'infanterie, sans posture, avec la défense du lieu bâti (×1,3) ou du QG (×1,5) ;
+  - assiégée, elle ne se reconstitue pas ;
+  - l'infanterie n'inflige aucune perte à la garnison d'un QG : il faut d'autres types ;
+  - le lieu est pris en fin de tour par un bataillon resté tout le tour sur sa cellule, si la garnison est détruite et qu'aucun ennemi n'est au contact. Les cellules de l'ancien propriétaire à 4 cellules au plus passent au vainqueur, sauf celles au contact d'un de ses bataillons ;
+  - l'artillerie ne bombarde pas une garnison à distance : elle doit être sur la cellule (voir les déséquilibres de la PR M6).
+
+### Q63. Journal de combat et brouillard
+
+- **Statut** : ouverte
+- **GDD** : rien sur ce qu'un joueur apprend d'un combat.
+- **Défaut** : chacun voit ses pertes exactes. Pour un ennemi qui l'a combattu ou qu'il a vu pendant le tour, il voit un effectif arrondi à 10 (Q55) et des pertes arrondies à 5 (`combat.enemyLossRounding`). Les sièges sont connus des joueurs concernés ; une prise de lieu est connue de tous.
+
+### Q64. Estimation du rapport de force
+
+- **Statut** : ouverte
+- **GDD** (§ Ordres du joueur) : « une estimation du rapport de force calculée uniquement sur ce que le joueur voit : sans vision, l'estimation est floue ».
+- **Défaut** :
+  - le serveur estime la puissance de chaque ennemi vu : effectif approximatif ± 5 hommes, × l'attaque de son type dominant, ± 15 % (composition inconnue). L'incertitude passe à ± 30 % s'il n'était plus vu à la fin du tour ;
+  - pour chacun de ses bataillons, il donne la fourchette « puissance ennemie ÷ la sienne » contre les ennemis vus à 3 cellules au plus ; rien si aucun n'est vu ;
+  - un ennemi vu retranché (forêt, ou « tenir » depuis 2 tours) est signalé, pour avertir avant une charge.
 
 ## Diplomatie et horloge
 

@@ -16,6 +16,7 @@ import {
   gameConfig,
   viewFor,
   type BattalionTrack,
+  type CombatReport,
   type CellCoord,
   type ClientMessage,
   type GameState,
@@ -59,6 +60,8 @@ interface Room {
   state: GameState | null;
   /** Trajet des bataillons pendant le dernier tour résolu (vision au fil du tour). */
   tracks: readonly BattalionTrack[] | null;
+  /** Combats du dernier tour résolu (filtrés pour chacun par `viewFor`). */
+  combats: readonly CombatReport[] | null;
   /** Ordres acceptés pour le prochain tour, par joueur, dans l'ordre d'arrivée. */
   pending: Map<PlayerId, Order[]>;
   /** Codes des ordres refusés à la dernière résolution, par joueur. */
@@ -183,6 +186,7 @@ export class RoomManager {
       case 'split':
       case 'merge':
       case 'setPosture':
+      case 'setWithdraw':
         this.order(connection, binding, message);
         return;
     }
@@ -211,6 +215,7 @@ export class RoomManager {
       expiry: null,
       state: null,
       tracks: null,
+      combats: null,
       pending: new Map(),
       rejected: new Map(),
     };
@@ -417,7 +422,7 @@ export class RoomManager {
     { room, player }: Binding,
     message: Extract<
       ClientMessage,
-      { type: 'expand' | 'recruit' | 'move' | 'split' | 'merge' | 'setPosture' }
+      { type: 'expand' | 'recruit' | 'move' | 'split' | 'merge' | 'setPosture' | 'setWithdraw' }
     >,
   ): void {
     const { state } = room;
@@ -465,7 +470,12 @@ export class RoomManager {
           break;
         case 'move': {
           const moved = preview.battalions.find((b) => b.id === order.battalion);
-          views.push({ type: 'move', battalion: order.battalion, path: moved?.path ?? [] });
+          views.push({
+            type: 'move',
+            battalion: order.battalion,
+            path: moved?.path ?? [],
+            arrivalPosture: moved?.arrivalPosture ?? null,
+          });
           break;
         }
         case 'split':
@@ -482,6 +492,16 @@ export class RoomManager {
         case 'setPosture':
           views.push({ type: 'setPosture', battalion: order.battalion, posture: order.posture });
           break;
+        case 'setWithdraw': {
+          const changed = preview.battalions.find((b) => b.id === order.battalion);
+          views.push({
+            type: 'setWithdraw',
+            battalion: order.battalion,
+            withdraw: order.withdraw,
+            retreatTo: changed?.retreatTo ?? -1,
+          });
+          break;
+        }
       }
     }
     return views;
@@ -504,6 +524,7 @@ export class RoomManager {
     const result = advanceTurn(this.options.map, state, orders);
     room.state = result.state;
     room.tracks = result.tracks;
+    room.combats = result.combats;
     room.rejected = new Map();
     for (const rejected of result.rejected) {
       const codes = room.rejected.get(rejected.order.player) ?? [];
@@ -599,7 +620,7 @@ export class RoomManager {
     if (!state || player.connection === null) return;
     this.send(player.connection, {
       type: 'game',
-      view: viewFor(this.options.map, state, player.id, room.tracks),
+      view: viewFor(this.options.map, state, player.id, room.tracks, room.combats),
       nextTurnInMs:
         phaseEndsAt === null ? null : Math.max(0, phaseEndsAt - this.options.clock.now()),
       pending: this.pendingViews(room, state, player),

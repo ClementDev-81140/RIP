@@ -4,7 +4,7 @@
  * (cellule franchissable, part de réserve permise…) restent dans la simulation.
  */
 import { gameConfig } from '../gameConfig.ts';
-import type { Composition } from '../sim/state.ts';
+import type { Composition, WithdrawCondition } from '../sim/state.ts';
 import {
   BATTALION_TYPES,
   POSTURES,
@@ -86,6 +86,26 @@ function parseWaypoints(value: unknown): CellCoord[] | null {
 const parsePosture = (value: unknown): Posture | null =>
   POSTURES.find((posture) => posture === value) ?? null;
 
+/** Condition de repli bien formée (les bornes sont vérifiées par la simulation). */
+function parseWithdraw(value: unknown): WithdrawCondition | null {
+  if (!isRecord(value)) return null;
+  if (value.kind === 'losses') {
+    const share = value.remainingShare;
+    return typeof share === 'number' && Number.isFinite(share)
+      ? { kind: 'losses', remainingShare: share }
+      : null;
+  }
+  if (value.kind === 'ratio') {
+    const { ratio } = value;
+    return typeof ratio === 'number' && Number.isFinite(ratio) ? { kind: 'ratio', ratio } : null;
+  }
+  return null;
+}
+
+/** Lieu de repli : une cellule, ou `null` pour le lieu ami le plus proche. */
+const parseRetreatTo = (value: unknown): CellCoord | null | undefined =>
+  value === null ? null : (parseCell(value) ?? undefined);
+
 /** Nom de joueur nettoyé : espaces réduits, sans caractère de contrôle, longueur bornée. */
 export function cleanPlayerName(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 4 * gameConfig.server.playerNameMaxLength) {
@@ -141,9 +161,43 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'move': {
       const destination = parseCell(raw.destination);
       const waypoints = parseWaypoints(raw.waypoints);
-      return !isBattalionId(raw.battalion) || destination === null || waypoints === null
+      if (!isBattalionId(raw.battalion) || destination === null || waypoints === null) return null;
+      const move: Extract<ClientMessage, { type: 'move' }> = {
+        type: 'move',
+        battalion: raw.battalion,
+        destination,
+        waypoints,
+      };
+      let arrivalPosture: Posture | undefined;
+      if (raw.arrivalPosture !== undefined) {
+        const posture = parsePosture(raw.arrivalPosture);
+        if (posture === null) return null;
+        arrivalPosture = posture;
+      }
+      let withdraw: WithdrawCondition | undefined;
+      if (raw.withdraw !== undefined) {
+        const parsed = parseWithdraw(raw.withdraw);
+        if (parsed === null) return null;
+        withdraw = parsed;
+      }
+      let retreatTo: CellCoord | null | undefined;
+      if (raw.retreatTo !== undefined) {
+        retreatTo = parseRetreatTo(raw.retreatTo);
+        if (retreatTo === undefined) return null;
+      }
+      return {
+        ...move,
+        ...(arrivalPosture === undefined ? {} : { arrivalPosture }),
+        ...(withdraw === undefined ? {} : { withdraw }),
+        ...(retreatTo === undefined ? {} : { retreatTo }),
+      };
+    }
+    case 'setWithdraw': {
+      const withdraw = parseWithdraw(raw.withdraw);
+      const retreatTo = parseRetreatTo(raw.retreatTo);
+      return !isBattalionId(raw.battalion) || withdraw === null || retreatTo === undefined
         ? null
-        : { type: 'move', battalion: raw.battalion, destination, waypoints };
+        : { type: 'setWithdraw', battalion: raw.battalion, withdraw, retreatTo };
     }
     case 'split': {
       const types = parseTypes(raw.types ?? []);

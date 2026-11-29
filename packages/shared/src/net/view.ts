@@ -10,12 +10,20 @@
  */
 import { gameConfig } from '../gameConfig.ts';
 import { dominantType, strength, upkeep, visionRange } from '../sim/battalions.ts';
+import { simplePower } from '../sim/combat.ts';
 import type { SimMap } from '../sim/simMap.ts';
-import type { BattalionState, BattalionTrack, GameState } from '../sim/state.ts';
+import { cellDistance } from '../sim/simMap.ts';
+import type { BattalionState, BattalionTrack, CombatReport, GameState } from '../sim/state.ts';
 import { ranking, reserveCap, territoryShare } from '../sim/territory.ts';
 import { garrisonViewers, seenBy, type Viewer } from '../sim/vision.ts';
 import type { PlayerId } from '../types.ts';
-import type { GameView, OwnBattalionView, SeenBattalionView } from './protocol.ts';
+import type {
+  CombatEventView,
+  ForceRange,
+  GameView,
+  OwnBattalionView,
+  SeenBattalionView,
+} from './protocol.ts';
 
 /** Code un tableau d'entiers par plages : `[valeur, longueur, valeur, longueur, …]`. */
 export function encodeRuns(values: readonly number[]): number[] {
@@ -50,6 +58,31 @@ export function approximateStrength(men: number): number {
   return Math.max(step, Math.round(men / step) * step);
 }
 
+/** Pertes ennemies arrondies au pas de `enemyLossRounding` (DÉFAUT Q63). */
+export function roundEnemyLoss(lost: number): number {
+  const step = gameConfig.combat.enemyLossRounding;
+  return Math.round(lost / step) * step;
+}
+
+/**
+ * Puissance estimée d'un ennemi vu (DÉFAUT Q64) : effectif approximatif ± un demi-pas d'arrondi,
+ * attaque de son type dominant, ± l'incertitude sur la composition.
+ */
+export function estimatePower(
+  approxStrength: number,
+  type: SeenBattalionView['dominantType'],
+  seenAtEnd: boolean,
+): ForceRange {
+  const half = gameConfig.vision.enemyStrengthRounding / 2;
+  const { seenSpread, lostSightSpread } = gameConfig.combat.estimate;
+  const spread = seenAtEnd ? seenSpread : lostSightSpread;
+  const attack = gameConfig.battalions.types[type].attack;
+  return {
+    low: Math.max(0, approxStrength - half) * attack * (1 - spread),
+    high: (approxStrength + half) * attack * (1 + spread),
+  };
+}
+
 /**
  * Cellule de chaque bataillon à chaque micro-tick du dernier tour. Sans trajet (début de partie,
  * reprise d'une partie), une seule image : les positions de l'état.
@@ -76,6 +109,7 @@ export function viewFor(
   state: GameState,
   playerId: PlayerId | null,
   tracks: readonly BattalionTrack[] | null = null,
+  combats: readonly CombatReport[] | null = null,
 ): GameView {
   const index = state.players.findIndex((player) => player.id === playerId);
   const self = state.players[index];
@@ -93,6 +127,14 @@ export function viewFor(
     experience: battalion.experience,
     disorganization: battalion.disorganization,
     track: [...(ownTracks[i] ?? [battalion.cell])],
+    arrivalPosture: battalion.arrivalPosture,
+    withdraw: { ...battalion.withdraw },
+    retreatTo: battalion.retreatTo,
+    routed: battalion.routed,
+    contactTurns: battalion.contactTurns,
+    holdingTurns: battalion.holdingTurns,
+    combatStartMen: battalion.combatStartMen,
+    estimate: null,
   }));
 
   const seen: SeenBattalionView[] = [];
@@ -115,12 +157,57 @@ export function viewFor(
         seenBy(map, viewersAt[tick] ?? [], cell) ? cell : -1,
       );
       if (track.every((cell) => cell < 0)) continue;
+      const seenAtEnd = (track.at(-1) ?? -1) >= 0;
+      const approxStrength = approximateStrength(strength(battalion.men));
+      const type = dominantType(battalion.men);
       seen.push({
         id: battalion.id,
         owner: battalion.owner,
-        approxStrength: approximateStrength(strength(battalion.men)),
-        dominantType: dominantType(battalion.men),
+        approxStrength,
+        dominantType: type,
         track,
+        power: estimatePower(approxStrength, type, seenAtEnd),
+        entrenched:
+          seenAtEnd &&
+          (map.terrain[battalion.cell] === 'forest' ||
+            (battalion.posture === 'hold' &&
+              battalion.holdingTurns >= gameConfig.combat.failedCharge.entrenchedAfterHoldTurns)),
+        routed: seenAtEnd && battalion.routed,
+      });
+    }
+    // Estimation du rapport de force de chacun de ses bataillons (DÉFAUT Q64).
+    battalions.forEach((view, i) => {
+      const ownPower = simplePower(own[i]);
+      if (ownPower <= 0) return;
+      let low = 0;
+      let high = 0;
+      for (const enemy of seen) {
+        const at = enemy.track.at(-1) ?? -1;
+        if (at < 0 || cellDistance(map, at, view.cell) > gameConfig.combat.estimate.radiusCells) {
+          continue;
+        }
+        low += enemy.power.low;
+        high += enemy.power.high;
+      }
+      if (high > 0)
+        battalions[i] = { ...view, estimate: { low: low / ownPower, high: high / ownPower } };
+    });
+  }
+  const seenIds = new Set(seen.map((enemy) => enemy.id));
+  const combatViews: CombatEventView[] = [];
+  for (const report of combats ?? []) {
+    if (report.kind === 'siege') {
+      const involved = report.defender === index || report.attackers.includes(index);
+      if (involved || report.capturedBy >= 0) combatViews.push(report);
+      continue;
+    }
+    if (report.owner === index) {
+      combatViews.push(report);
+    } else if (index >= 0 && (report.enemies.includes(index) || seenIds.has(report.battalion))) {
+      combatViews.push({
+        ...report,
+        menBefore: approximateStrength(report.menBefore),
+        lost: roundEnemyLoss(report.lost),
       });
     }
   }
@@ -158,5 +245,6 @@ export function viewFor(
     ranking: over ? ranking(state) : null,
     battalions,
     seen,
+    combats: combatViews,
   };
 }

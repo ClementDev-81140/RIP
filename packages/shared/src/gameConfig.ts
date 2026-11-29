@@ -437,6 +437,11 @@ export const gameConfig = deepFreeze({
 
   // § Combat, § Résolution, § Postures, § Terrain et largeur de front, § Situations spéciales, § Sièges
   combat: {
+    /**
+     * Contact à 1 cellule : les 8 voisines ou la même cellule (DÉFAUT Q57 : distance de Tchebychev).
+     * Les pertes s'accumulent à chaque micro-tick de contact sur les effectifs du début du tour et
+     * sont retirées en fin de tour (DÉFAUT Q57 : un tour entier de contact donne la formule exacte).
+     */
     contactDistanceCells: 1,
     /** Pertes de A par tour = lossCoefficient × Puissance de B ÷ Défense de A. */
     lossCoefficient: 0.2,
@@ -452,9 +457,20 @@ export const gameConfig = deepFreeze({
       /** Tir de poursuite, en part des pertes normales. */
       pursuitLossShare: 0.15,
       pursuitVsCavalryMultiplier: 2,
+      /** « Se désengagent sans pertes » : le tir de poursuite est réduit de leur part (DÉFAUT Q60). */
+      lossFreeDisengageTypes: ['scouts'] as const satisfies readonly BattalionType[],
+      /** Lieux essayés, du plus proche au plus loin, pour trouver un chemin de repli (DÉFAUT Q60). */
+      maxPlacesTried: 6,
     },
-    /** Seuil de repli réglable par le joueur, en part de l'effectif. */
+    /** Seuil de repli réglable par le joueur, en part de l'effectif du début du combat (DÉFAUT Q59). */
     defaultWithdrawThreshold: 0.4,
+    /** Bornes des conditions de repli qu'un joueur peut choisir (DÉFAUT Q59). */
+    withdrawLimits: {
+      minRemainingShare: 0.25,
+      maxRemainingShare: 0.9,
+      minRatio: 1,
+      maxRatio: 5,
+    },
     rout: {
       strengthThreshold: 0.25,
       attackMultiplier: 0.5,
@@ -476,6 +492,8 @@ export const gameConfig = deepFreeze({
     flank: {
       minDirections: 2,
       lossMultiplier: 1.3,
+      /** Deux directions d'attaque comptent si elles font au moins cet angle (DÉFAUT Q61). */
+      minAngleDegrees: 90,
     },
     ambushAttackMultiplier: 1.5,
     experience: {
@@ -487,6 +505,26 @@ export const gameConfig = deepFreeze({
       captureRadiusCells: 4,
       /** DÉFAUT Q14 : remplace le ×1,3 du lieu bâti sur la cellule du QG. */
       hqDefenseMultiplier: 1.5,
+      /**
+       * « Ne peut pas être pris par de l'infanterie seule » : ces types n'infligent aucune perte
+       * à la garnison d'un QG (DÉFAUT Q62).
+       */
+      hqImmuneToTypes: ['infantry'] as const satisfies readonly BattalionType[],
+      /** Une garnison combat comme ce type, sans posture (DÉFAUT Q62). */
+      garrisonType: 'infantry' as const satisfies BattalionType,
+    },
+    /** Journal : pertes ennemies arrondies à ce pas pour qui ne fait que les voir (DÉFAUT Q63). */
+    enemyLossRounding: 5,
+    /**
+     * Estimation du rapport de force (§ Ordres du joueur), calculée sur ce que le joueur voit
+     * (DÉFAUT Q64) : ennemis vus à la fin du tour à cette distance au plus de son bataillon ;
+     * incertitude relative sur la puissance d'un ennemi vu (composition inconnue), plus large s'il
+     * n'était vu qu'en cours de tour.
+     */
+    estimate: {
+      radiusCells: 3,
+      seenSpread: 0.15,
+      lostSightSpread: 0.3,
     },
     /** Cessez-le-feu en plein combat : les bataillons se séparent de cette distance. */
     ceasefireSeparationCells: 1,

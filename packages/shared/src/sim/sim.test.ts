@@ -316,7 +316,7 @@ describe('territoire coupé (§ Territoire coupé)', () => {
   const cutBlock = block(30, 30, 32, 32);
   const setup = () => withOwner(map, start(map), [...cutBlock, ...block(30, 35, 32, 37)]);
 
-  it('perd 10 % de production par tour puis redevient neutre après 5 tours (DÉFAUT Q23)', () => {
+  it('perd 10 % de production par tour puis redevient neutre au 5e tour (DÉFAUT Q23)', () => {
     let state = setup();
     const cells = territoryCells(state, P1);
     state = advanceTurn(map, state, []).state;
@@ -329,9 +329,9 @@ describe('territoire coupé (§ Territoire coupé)', () => {
       9,
     );
     expect(state.players[0]?.money).toBeCloseTo(200 + 5 + 2 * 0.9 + 4, 9);
-    for (let turn = 2; turn <= 5; turn++) state = advanceTurn(map, state, []).state;
+    for (let turn = 2; turn <= 4; turn++) state = advanceTurn(map, state, []).state;
     expect(state.owner[cut]).toBe(1);
-    expect(state.cutTurns[cut]).toBe(5);
+    expect(state.cutTurns[cut]).toBe(4);
     state = advanceTurn(map, state, []).state;
     expect(state.owner[cut]).toBe(0);
     expect(territoryCells(state, P1)).toBe(cells - 9);

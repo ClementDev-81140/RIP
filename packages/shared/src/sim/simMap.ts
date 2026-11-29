@@ -35,6 +35,11 @@ export interface SimMap {
   readonly controllableCells: number;
   /** Multiplicateur de portée de vision dû à l'altitude, de 1 à 1 + bonus maximal (DÉFAUT Q53). */
   readonly visionFactor: readonly number[];
+  /**
+   * Multiplicateur de vitesse par cellule (barrages routiers, jalon M7) ; absent : 1 partout. Seule
+   * la carte « vivante » de `liveMap` en porte un.
+   */
+  readonly speedFactor?: readonly number[] | undefined;
 }
 
 export const cellIndex = (map: SimMap, cell: CellCoord): number => cell.y * map.width + cell.x;

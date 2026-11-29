@@ -5,9 +5,17 @@
  * des tableaux et des nombres, sans classe, `Map` ni `Set`. Les fonctions de la
  * simulation ne le modifient jamais : elles renvoient un nouvel état.
  */
-import type { BattalionType, CellCoord, PlaceType, PlayerId, Posture } from '../types.ts';
+import type {
+  BattalionType,
+  CellCoord,
+  HeavyBuildingType,
+  LightStructureType,
+  PlaceType,
+  PlayerId,
+  Posture,
+} from '../types.ts';
 
-export const GAME_STATE_VERSION = 3;
+export const GAME_STATE_VERSION = 4;
 
 /** Hommes d'un bataillon par type (GDD « Types et coûts »). */
 export type Composition = Readonly<Record<BattalionType, number>>;
@@ -58,6 +66,48 @@ export interface BattalionState {
   readonly routed: boolean;
   /** Pertes déjà subies mais pas encore retirées (fraction d'homme, de 0 à 1). */
   readonly pendingLoss: number;
+  /** Cellule de la structure qu'il démolit quand il est à côté (-1 : aucune ; jalon M7). */
+  readonly demolishTarget: number;
+}
+
+/**
+ * Bâtiment lourd (GDD « Bâtiments lourds », « Destruction et terre brûlée », « Solidité ») :
+ * niveau 1 à 3 une fois bâti, 0 pendant le premier chantier ou en ruine.
+ */
+export interface BuildingState {
+  readonly id: number;
+  readonly type: HeavyBuildingType;
+  /** Indice du joueur propriétaire, -1 si la cellule est redevenue neutre. */
+  readonly owner: number;
+  readonly cell: number;
+  readonly level: number;
+  /** Solidité restante (200 par niveau). */
+  readonly hp: number;
+  /** Tours de chantier restants avant le niveau suivant (0 : pas de chantier). */
+  readonly buildTurnsLeft: number;
+  /** Tours de démolition par le propriétaire déjà faits (-1 : pas de démolition). */
+  readonly razing: number;
+  /** Ruine : rasée, reconstruite à moitié prix. */
+  readonly ruined: boolean;
+}
+
+/** Structure légère du génie (GDD « Structures légères »), ou pont réel de la carte endommagé. */
+export interface StructureState {
+  readonly id: number;
+  readonly type: LightStructureType;
+  /** Indice du joueur propriétaire, -1 pour un pont réel de la carte. */
+  readonly owner: number;
+  /** Cellules couvertes : une seule, ou la travée d'un pont. */
+  readonly cells: readonly number[];
+  /** Avancement du chantier, de 0 à 1 (1 : bâtie). */
+  readonly progress: number;
+  readonly hp: number;
+  /** Bataillon de génie du chantier (-1 : aucun). */
+  readonly builder: number;
+  /** Tours de démolition par le propriétaire déjà faits (-1 : pas de démolition). */
+  readonly razing: number;
+  /** Pont réel de la carte (seulement s'il a été attaqué). */
+  readonly natural: boolean;
 }
 
 /** Options de la partie, fixées à la création. */
@@ -114,6 +164,13 @@ export interface GameState {
   readonly battalions: readonly BattalionState[];
   readonly nextBattalionId: number;
   readonly options: GameOptions;
+  /** Bâtiments lourds, par identifiant croissant (jalon M7). */
+  readonly buildings: readonly BuildingState[];
+  /** Structures légères et ponts réels attaqués, par identifiant croissant. */
+  readonly structures: readonly StructureState[];
+  readonly nextStructureId: number;
+  /** Cellules de ponts réels détruits : redevenues rivière. */
+  readonly brokenBridges: readonly number[];
 }
 
 /** Joueur et emplacement de son QG, fournis à la création de la partie. */
@@ -131,12 +188,55 @@ export interface ExpandOrder {
   readonly share: number;
 }
 
-/** Recrute un bataillon (DÉFAUT Q51 : il apparaît à la garnison du QG). */
+/**
+ * Recrute un bataillon : il apparaît à un de ses camps de troupes (`at`, ou le premier), ou au QG
+ * tant que le joueur n'a aucun camp (DÉFAUT Q8 et Q51).
+ */
 export interface RecruitOrder {
   readonly type: 'recruit';
   readonly player: PlayerId;
   readonly men: Composition;
+  readonly at?: CellCoord | undefined;
 }
+
+/** Lance un bâtiment lourd, l'améliore d'un niveau ou relève une ruine (GDD § Bâtiments lourds). */
+export interface BuildOrder {
+  readonly type: 'build';
+  readonly player: PlayerId;
+  readonly building: HeavyBuildingType;
+  readonly at: CellCoord;
+}
+
+/** Fait bâtir une structure légère par un bataillon de génie sur place (GDD § Structures légères). */
+export interface BuildLightOrder {
+  readonly type: 'buildLight';
+  readonly player: PlayerId;
+  readonly battalion: number;
+  readonly structure: LightStructureType;
+  /** Cellule du bataillon, ou cellule de rivière voisine pour un pont. */
+  readonly at: CellCoord;
+}
+
+/**
+ * Démolit : sans bataillon, un de ses bâtiments ou une de ses structures (terre brûlée) ; avec un
+ * bataillon, celui-ci frappe la structure de la cellule quand il est à côté.
+ */
+export interface DemolishOrder {
+  readonly type: 'demolish';
+  readonly player: PlayerId;
+  readonly at: CellCoord;
+  readonly battalion?: number | undefined;
+}
+
+/** Annule un chantier, une démolition, ou la cible de démolition d'un bataillon. */
+export interface CancelOrder {
+  readonly type: 'cancel';
+  readonly player: PlayerId;
+  readonly at: CellCoord;
+  readonly battalion?: number | undefined;
+}
+
+export type BuildingOrder = BuildOrder | BuildLightOrder | DemolishOrder | CancelOrder;
 
 /**
  * Déplace un bataillon vers une destination, par des points de passage éventuels (GDD § Ordres
@@ -193,7 +293,7 @@ export interface PostureOrder {
 export type BattalionOrder =
   RecruitOrder | MoveOrder | SplitOrder | MergeOrder | PostureOrder | WithdrawOrder;
 
-export type Order = ExpandOrder | BattalionOrder;
+export type Order = ExpandOrder | BattalionOrder | BuildingOrder;
 
 export type OrderErrorCode =
   | 'wrongMap'
@@ -218,7 +318,15 @@ export type OrderErrorCode =
   | 'notSameCell'
   | 'routed'
   | 'invalidWithdraw'
-  | 'invalidRetreatPlace';
+  | 'invalidRetreatPlace'
+  | 'invalidSpawn'
+  | 'invalidBuildSite'
+  | 'tooCloseToBuilding'
+  | 'buildLimit'
+  | 'notEngineer'
+  | 'nothingToDemolish'
+  | 'nothingToCancel'
+  | 'tooManyRazes';
 
 export interface OrderError {
   readonly code: OrderErrorCode;
@@ -301,6 +409,15 @@ export interface SiegeReport {
 }
 
 export type CombatReport = BattalionCombatReport | SiegeReport;
+/** Ce qu'une structure a subi ou gagné pendant le tour (journal des chantiers). */
+export interface StructureEvent {
+  readonly kind: 'built' | 'destroyed' | 'captured' | 'damaged' | 'levelLost';
+  readonly structure: HeavyBuildingType | LightStructureType;
+  readonly owner: number;
+  readonly cell: number;
+  /** Joueur à l'origine (capture, destruction), -1 sinon. */
+  readonly by: number;
+}
 
 export interface TurnResult {
   readonly state: GameState;
@@ -310,4 +427,6 @@ export interface TurnResult {
   readonly tracks: readonly BattalionTrack[];
   /** Combats et sièges du tour. */
   readonly combats: readonly CombatReport[];
+  /** Chantiers finis, structures prises, abîmées ou détruites pendant le tour. */
+  readonly structures: readonly StructureEvent[];
 }

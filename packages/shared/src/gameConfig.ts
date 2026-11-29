@@ -204,6 +204,15 @@ export const gameConfig = deepFreeze({
     razeTurnsPerLevel: 2,
     ruinRebuildCostFactor: 0.5,
     levelsLostOnCapture: 1,
+    /**
+     * « On ne peut pas tout raser en un tour » (DÉFAUT Q66) : démolitions par le propriétaire en
+     * même temps, bâtiments et structures confondus.
+     */
+    maxConcurrentRazes: 2,
+    /** Amélioration d'un niveau : prix et durée de base, sans le facteur ×1,5 (DÉFAUT Q3). */
+    upgradeCostFactor: 1,
+    /** Part de l'Argent rendue quand on annule un chantier (DÉFAUT Q66). */
+    cancelRefundShare: 0.5,
 
     // § Bâtiments lourds (coûts du premier exemplaire)
     heavy: {
@@ -226,6 +235,11 @@ export const gameConfig = deepFreeze({
     },
     depot: {
       upkeepReduction: 0.3,
+      /**
+       * Bataillons « proches » (DÉFAUT Q68) : à au plus ce rayon (cellules) d'un dépôt, entretien
+       * réduit et ravitaillés même loin du territoire relié.
+       */
+      radiusCells: 8,
     },
     troopCamp: {
       recruitCostReduction: 0.2,
@@ -255,6 +269,17 @@ export const gameConfig = deepFreeze({
     },
     woodenWall: {
       siegeDefenseMultiplier: 1.4,
+      /** « Fragile face à l'artillerie » (DÉFAUT Q67) : dégâts de l'artillerie multipliés. */
+      artilleryDamageMultiplier: 2,
+    },
+    bridge: {
+      /** Travée la plus longue : cellules de rivière d'affilée qu'un pont peut couvrir (DÉFAUT Q67). */
+      maxSpanCells: 3,
+      /**
+       * « Un pont sans garde peut être pris par un simple éclaireur » (DÉFAUT Q67) : un bataillon
+       * sur le pont le prend si aucun ennemi n'est à cette distance (cellules) du pont.
+       */
+      guardRadiusCells: 1,
     },
     /** « Elles tombent en 1 à 2 tours » (DÉFAUT Q16 : répartition par structure). */
     lightRazeTurns: {

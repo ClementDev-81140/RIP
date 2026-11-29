@@ -344,7 +344,11 @@ describe('partie en temps réel', () => {
     });
     expect(h.last(a, 'order')).toEqual({ type: 'order', result: 'accepted' });
     expect(h.last(a, 'game')?.pending).toEqual([
-      { type: 'recruit', men: { infantry: 0, cavalry: 30, scouts: 0, engineers: 0, artillery: 0 } },
+      {
+        type: 'recruit',
+        men: { infantry: 0, cavalry: 30, scouts: 0, engineers: 0, artillery: 0 },
+        at: null,
+      },
     ]);
     h.clock.advance(TURN_MS);
     const battalion = h.game(a).battalions[0];

@@ -3,17 +3,26 @@
  * évènement par sens (`CLIENT_EVENT`, `SERVER_EVENT`), dont la charge est un message typé par son
  * champ `type`. Le client n'envoie que des intentions ; le serveur est la seule autorité.
  */
-import type { BattalionType, CellCoord, PlaceType, PlayerId, Posture } from '../types.ts';
+import type {
+  BattalionType,
+  CellCoord,
+  HeavyBuildingType,
+  LightStructureType,
+  PlaceType,
+  PlayerId,
+  Posture,
+} from '../types.ts';
 import type {
   CombatOutcome,
   Composition,
   OrderErrorCode,
   SiegeReport,
+  StructureEvent,
   WithdrawCondition,
 } from '../sim/state.ts';
 import type { RankingEntry } from '../sim/territory.ts';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Évènement Socket.io des messages du client vers le serveur. */
 export const CLIENT_EVENT = 'c';
@@ -41,8 +50,24 @@ export type ClientMessage =
   | { readonly type: 'setReady'; readonly ready: boolean }
   /** Ordre d'expansion (GDD § Expansion par clic), appliqué au tour suivant. */
   | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number }
-  /** Recrute un bataillon (GDD § Bataillons), appliqué au tour suivant comme tous les ordres. */
-  | { readonly type: 'recruit'; readonly men: Composition }
+  /**
+   * Recrute un bataillon (GDD § Bataillons), appliqué au tour suivant comme tous les ordres, à un
+   * de ses camps de troupes (`at`, ou le premier), ou au QG tant qu'il n'a pas de camp.
+   */
+  | { readonly type: 'recruit'; readonly men: Composition; readonly at?: CellCoord | undefined }
+  /** Lance un bâtiment lourd, l'améliore ou relève une ruine (GDD § Bâtiments lourds). */
+  | { readonly type: 'build'; readonly building: HeavyBuildingType; readonly at: CellCoord }
+  /** Fait bâtir une structure légère par un bataillon de génie (GDD § Structures légères). */
+  | {
+      readonly type: 'buildLight';
+      readonly battalion: number;
+      readonly structure: LightStructureType;
+      readonly at: CellCoord;
+    }
+  /** Rase un de ses bâtiments (sans bataillon) ou envoie un bataillon frapper une structure. */
+  | { readonly type: 'demolish'; readonly at: CellCoord; readonly battalion?: number | undefined }
+  /** Annule un chantier, une démolition, ou la cible de démolition d'un bataillon. */
+  | { readonly type: 'cancel'; readonly at: CellCoord; readonly battalion?: number | undefined }
   /**
    * Déplace un bataillon vers une destination, par des points de passage éventuels, avec la
    * posture à l'arrivée, la condition et le lieu de repli (GDD § Ordres du joueur).
@@ -151,8 +176,9 @@ export interface OwnView {
   readonly money: number;
   /** Troupes engagées : poussées en cours et hommes des bataillons. */
   readonly engaged: number;
-  /** Entretien de ses bataillons au prochain tour, en Argent. */
+  /** Entretien de ses bataillons au prochain tour, en Argent (dépôts compris). */
   readonly upkeep: number;
+  readonly limits: OwnLimitsView;
 }
 
 /** Un de ses propres bataillons : tout est connu. */
@@ -179,6 +205,8 @@ export interface OwnBattalionView {
   readonly holdingTurns: number;
   /** Effectif au début du combat en cours (0 hors combat). */
   readonly combatStartMen: number;
+  /** Cellule de la structure qu'il démolit (-1 : aucune). */
+  readonly demolishTarget: number;
   /**
    * Rapport de force estimé contre les ennemis vus à portée à la fin du tour (puissance ennemie ÷
    * la sienne), en fourchette ; `null` si aucun ennemi n'est vu à portée (DÉFAUT Q64).
@@ -237,6 +265,50 @@ export interface BattalionCombatView {
 
 export type CombatEventView = BattalionCombatView | SiegeReport;
 
+/**
+ * Bâtiment lourd connu du joueur (DÉFAUT Q66) : les siens toujours, ceux des autres quand leur
+ * cellule est vue à la fin du tour.
+ */
+export interface BuildingView {
+  readonly id: number;
+  readonly type: HeavyBuildingType;
+  readonly owner: number;
+  readonly cell: number;
+  readonly level: number;
+  /** Solidité restante et maximale (200 par niveau). */
+  readonly hp: number;
+  readonly buildTurnsLeft: number;
+  /** Tours de chantier du niveau en cours (pour la jauge), 0 sans chantier. */
+  readonly buildTurns: number;
+  readonly razing: number;
+  readonly ruined: boolean;
+}
+
+/** Structure légère connue du joueur (mêmes règles de vision que les bâtiments). */
+export interface StructureView {
+  readonly id: number;
+  readonly type: LightStructureType;
+  /** -1 : pont réel de la carte endommagé. */
+  readonly owner: number;
+  readonly cells: readonly number[];
+  readonly progress: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  /** Bataillon du chantier (seulement pour les siens, -1 sinon). */
+  readonly builder: number;
+  readonly razing: number;
+}
+
+/** Limites du joueur données par ses bâtiments (camp, atelier, postes de commandement). */
+export interface OwnLimitsView {
+  readonly maxStrength: number;
+  readonly maxPushes: number;
+  readonly lockedTypes: readonly BattalionType[];
+  /** Démolitions en cours, et le maximum simultané. */
+  readonly razes: number;
+  readonly maxRazes: number;
+}
+
 export interface PlaceView {
   readonly cell: number;
   readonly type: PlaceType;
@@ -262,6 +334,13 @@ export interface GameView {
   readonly seen: readonly SeenBattalionView[];
   /** Combats du dernier tour qui le concernent ou qu'il a vus. */
   readonly combats: readonly CombatEventView[];
+  /** Bâtiments et structures connus (les siens, et ceux vus à la fin du tour). */
+  readonly buildings: readonly BuildingView[];
+  readonly structures: readonly StructureView[];
+  /** Cellules des ponts réels détruits (redevenus rivière), connues de tous comme le territoire. */
+  readonly brokenBridges: readonly number[];
+  /** Chantiers finis, structures prises ou détruites du dernier tour qui le concernent ou vues. */
+  readonly structureEvents: readonly StructureEvent[];
 }
 
 /**
@@ -270,7 +349,16 @@ export interface GameView {
  */
 export type PendingOrderView =
   | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number }
-  | { readonly type: 'recruit'; readonly men: Composition }
+  | { readonly type: 'recruit'; readonly men: Composition; readonly at: CellCoord | null }
+  | { readonly type: 'build'; readonly building: HeavyBuildingType; readonly at: CellCoord }
+  | {
+      readonly type: 'buildLight';
+      readonly battalion: number;
+      readonly structure: LightStructureType;
+      readonly at: CellCoord;
+    }
+  | { readonly type: 'demolish'; readonly at: CellCoord; readonly battalion: number | null }
+  | { readonly type: 'cancel'; readonly at: CellCoord; readonly battalion: number | null }
   | {
       readonly type: 'move';
       readonly battalion: number;

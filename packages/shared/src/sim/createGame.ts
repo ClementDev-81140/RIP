@@ -183,6 +183,10 @@ export function createGame(
       nextPushId: 1,
       battalions: [],
       nextBattalionId: 1,
+      buildings: [],
+      structures: [],
+      nextStructureId: 1,
+      brokenBridges: [],
       options: { combatRandomness: options.combatRandomness },
     },
   };

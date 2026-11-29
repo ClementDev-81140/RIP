@@ -15,6 +15,7 @@
 import { gameConfig } from '../gameConfig.ts';
 import { createRng } from '../rng.ts';
 import { BATTALION_TYPES, type BattalionType } from '../types.ts';
+import { fortifiedPostMultiplier, wallMultiplier } from './buildings.ts';
 import { dominantType, speedOn, strength, visionRange } from './battalions.ts';
 import { retreatPath } from './retreat.ts';
 import { seenBy, type Viewer } from './vision.ts';
@@ -235,6 +236,7 @@ export function startCombat(world: World): CombatTurn & {
       baseDefense(men0[i] ?? battalion.men) *
         postureDefense(battalion) *
         combatTerrain(world, battalion.cell).defense *
+        fortifiedPostMultiplier(world, battalion.owner, battalion.cell) *
         (1 - battalion.disorganization),
     );
   };
@@ -467,8 +469,13 @@ export function startCombat(world: World): CombatTurn & {
         const terrain = combatTerrain(world, place.cell);
         const squeeze = fighting > terrain.frontWidth ? terrain.frontWidth / fighting : 1;
         for (const part of parts) incoming += part * squeeze;
+        // Mur en bois (×1,4 au siège) et poste fortifié (×1,5) du défenseur (GDD § Structures).
+        const holder = (world.owner[place.cell] ?? 0) - 1;
         const garrisonDefense =
-          gameConfig.battalions.types[config.siege.garrisonType].defense * terrain.defense;
+          gameConfig.battalions.types[config.siege.garrisonType].defense *
+          terrain.defense *
+          wallMultiplier(world, place.cell, holder) *
+          fortifiedPostMultiplier(world, holder, place.cell);
         garrisonLoss[p] =
           (garrisonLoss[p] ?? 0) + (config.lossCoefficient * incoming * share) / garrisonDefense;
       }

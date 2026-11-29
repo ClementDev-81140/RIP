@@ -10,6 +10,21 @@ export {
 } from './battalions.ts';
 export { areHostile, artilleryLossShare, isFlanked, simplePower } from './combat.ts';
 export { freshCombatFields } from './battalionOrders.ts';
+export { bridgeSpan, buildQuote } from './buildingOrders.ts';
+export {
+  activeOf,
+  copiesOf,
+  isActive,
+  isBuilt,
+  liveMap,
+  lockedTypesFor,
+  maxPushesFor,
+  maxStrengthFor,
+  naturalBridgeCells,
+  newBuildingCost,
+  razesOf,
+  structureCovers,
+} from './buildings.ts';
 export { defaultWithdraw, isWithdrawCondition } from './retreat.ts';
 export { findPath, pathTurns, stepTurns } from './pathfinding.ts';
 export {
@@ -34,7 +49,15 @@ export type {
   BattalionState,
   BattalionCombatReport,
   BattalionTrack,
+  BuildingOrder,
+  BuildingState,
+  BuildLightOrder,
+  BuildOrder,
+  CancelOrder,
   CombatOutcome,
+  DemolishOrder,
+  StructureEvent,
+  StructureState,
   CombatReport,
   GameOptions,
   SiegeReport,

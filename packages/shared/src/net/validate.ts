@@ -7,6 +7,8 @@ import { gameConfig } from '../gameConfig.ts';
 import type { Composition, WithdrawCondition } from '../sim/state.ts';
 import {
   BATTALION_TYPES,
+  HEAVY_BUILDING_TYPES,
+  LIGHT_STRUCTURE_TYPES,
   POSTURES,
   type BattalionType,
   type CellCoord,
@@ -156,7 +158,29 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'recruit': {
       const men = parseComposition(raw.men);
-      return men === null ? null : { type: 'recruit', men };
+      if (men === null) return null;
+      if (raw.at === undefined) return { type: 'recruit', men };
+      const at = parseCell(raw.at);
+      return at === null ? null : { type: 'recruit', men, at };
+    }
+    case 'build': {
+      const at = parseCell(raw.at);
+      const building = HEAVY_BUILDING_TYPES.find((type) => type === raw.building);
+      return at === null || building === undefined ? null : { type: 'build', building, at };
+    }
+    case 'buildLight': {
+      const at = parseCell(raw.at);
+      const structure = LIGHT_STRUCTURE_TYPES.find((type) => type === raw.structure);
+      return at === null || structure === undefined || !isBattalionId(raw.battalion)
+        ? null
+        : { type: 'buildLight', battalion: raw.battalion, structure, at };
+    }
+    case 'demolish':
+    case 'cancel': {
+      const at = parseCell(raw.at);
+      if (at === null) return null;
+      if (raw.battalion === undefined) return { type: raw.type, at };
+      return isBattalionId(raw.battalion) ? { type: raw.type, at, battalion: raw.battalion } : null;
     }
     case 'move': {
       const destination = parseCell(raw.destination);

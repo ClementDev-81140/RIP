@@ -62,7 +62,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Statut** : **acceptée pour l'instant** (prompt M2 : défaut gardé).
 - **GDD** (§ Territoire coupé) : la cellule « perd 10 % de sa production par tour, puis bascule en neutre au bout de 5 tours ».
 - **Question** : la perte est-elle cumulative ?
-- **Défaut** : oui, de façon linéaire (−10 % au 1er tour, jusqu'à −50 % au 5e), puis la cellule bascule en neutre.
+- **Défaut** : oui, de façon linéaire (−10 % au 1er tour, jusqu'à −40 % au 4e) ; la cellule bascule en neutre à son 5e tour coupé (« au bout de 5 tours », corrigé au jalon M7 : elle tenait un tour de trop).
 
 ### Q24. Lieux de rattachement du territoire
 
@@ -90,7 +90,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 - **GDD** : les bâtiments ont 3 niveaux (§ Destruction et terre brûlée), et le camp a un « niveau 2 ». Aucun coût, aucune durée d'amélioration, aucun effet par niveau n'est donné.
 - **Question** : à quel niveau un bâtiment est-il construit, et comment monte-t-il de niveau ?
-- **Défaut proposé** (à valider avant le jalon bâtiments) : construction au niveau 1, chaque niveau supplémentaire coûtant le prix et la durée de base. Rien n'est encore dans la configuration, hormis `maxLevel: 3`.
+- **Défaut** (appliqué au jalon M7) : construction au niveau 1 ; chaque niveau supplémentaire (ordre `build` sur son propre bâtiment) coûte le prix et la durée de base du premier exemplaire, sans le facteur ×1,5 (`buildings.upgradeCostFactor` = 1), jusqu'au niveau 3. Seul le camp a un effet par niveau (niveau 2 : 150 hommes) ; les autres bâtiments gagnent seulement en solidité (200 par niveau) et en marge avant la ruine (perte d'un niveau à la capture). Une ruine se relève au niveau 1 à moitié prix.
 
 ### Q15. Segment de mur en bois
 
@@ -137,7 +137,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 - **GDD** : le camp de troupes « permet de recruter », mais le brief parle de recruter « dans ses localités ». Au départ, on a 200 Argent et le camp en coûte 150.
 - **Question** : peut-on recruter dans un lieu (ou au QG) sans camp ?
-- **Défaut** : non, le camp est obligatoire et les bataillons y apparaissent.
+- **Défaut** (appliqué au jalon M7) : dès qu'un joueur a un camp de troupes en service (bâti, pas en ruine, sur une cellule qu'il tient), il ne recrute qu'à un de ses camps (`at`, ou le premier), avec −20 % sur l'Argent. Tant qu'il n'en a aucun, il recrute au QG à plein tarif (voir Q51) : sans cela, un joueur dont le camp est rasé ne pourrait plus jamais recruter. Un camp en chantier ne compte pas.
 
 ### Q25. Ravitaillement : valeurs manquantes
 
@@ -148,11 +148,11 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
   - l'entretien se paie en bloc à la fin du tour, après la production : un joueur qui ne peut pas tout payer tombe à 0 Argent et tous ses bataillons se désorganisent ;
   - sans Argent, l'effectif ne baisse pas encore : seul le moral (désorganisation) est touché ;
   - deux bataillons qui fusionnent gardent la moyenne pondérée de leur désorganisation.
-- Le rayon du dépôt reste à chiffrer au jalon bâtiments.
+- Le rayon du dépôt est chiffré au jalon M7 (Q68).
 
 ### Q51. Recruter avant le camp de troupes (jalon M5)
 
-- **Statut** : ouverte, provisoire jusqu'au jalon bâtiments (voir Q8).
+- **Statut** : ouverte. Depuis le jalon M7, cette règle ne vaut plus que pour un joueur sans camp de troupes (voir Q8) ; le génie et l'artillerie se déverrouillent avec un atelier.
 - **Arbitrage du prompt M5** : on recrute partout sur son territoire, à plein tarif, jusqu'à 100 hommes par bataillon, avec la garnison du QG comme point d'apparition.
 - **Défaut** :
   - le bataillon apparaît sur la cellule du QG ;
@@ -341,6 +341,44 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
   - le journal montre les combats du dernier tour : ses bataillons, puis les ennemis, puis les sièges ; 4 lignes, dépliables. Un clic centre la vue ;
   - pendant la lecture du tour, les pertes tombent régulièrement du début à la fin du tour (le serveur les retire en fin de tour, Q57). Un bataillon anéanti laisse un bloc pâli qui fond sur place ;
   - repères : deux traits croisés entre deux bataillons au contact (ou encore au contact en fin de tour) ; un cercle en pointillé autour d'un lieu assiégé. Un bataillon en déroute a des points pâlis et un cadre rouge ; un retranché a un trait sous son bloc.
+
+### Q66. Démolition, annulation et vision des bâtiments (jalon M7)
+
+- **Statut** : ouverte
+- **GDD** (§ Destruction et terre brûlée) : « On ne peut pas tout raser en un tour », sans limite chiffrée ; rien sur l'annulation d'un chantier ni sur qui voit les bâtiments.
+- **Défaut** :
+  - un joueur rase au plus 2 bâtiments ou structures à la fois (`buildings.maxConcurrentRazes`) ; une démolition s'annule (ordre `cancel`) et le bâtiment garde le niveau atteint ;
+  - annuler un chantier rend la moitié de l'Argent (`buildings.cancelRefundShare`) ; un premier chantier disparaît, une amélioration garde le niveau acquis ;
+  - un bâtiment dont la cellule change de main (siège, poussée, capture par un bataillon, territoire coupé devenu neutre) perd un niveau ; à 0 il est en ruine ; un premier chantier pris est perdu ;
+  - un chantier de bâtiment lourd n'avance que si sa cellule est tenue, reliée (pas coupée) et sans ennemi à côté ;
+  - on voit toujours ses bâtiments et structures ; ceux des autres seulement quand leur cellule est vue à la fin du tour (pas de mémoire). Les ponts réels détruits sont connus de tous, comme le territoire ;
+  - ordre du tour : après la capture par les bataillons et le territoire coupé viennent le passage des bâtiments, puis les structures (ponts pris, démolitions, chantiers), puis la production, l'entretien, les renforts et les garnisons.
+
+### Q67. Ponts, murs et barrages (jalon M7)
+
+- **Statut** : ouverte
+- **GDD** (§ Structures légères) : le pont « rend une rivière franchissable si les deux rives sont accessibles » ; le mur est « fragile face à l'artillerie » ; « un pont sans garde peut être pris par un simple éclaireur ».
+- **Défaut** :
+  - le génie lance un pont depuis une rive, droit devant lui (4 directions), sur au plus 3 cellules de rivière d'affilée (`buildings.bridge.maxSpanCells`) ; la cellule après la rivière doit être franchissable ;
+  - le génie travaille sur place (sur sa cellule, ou à côté du pont), immobile et hors combat. Il avance de génie ÷ 100 ÷ durée par tour : 100 génie font les durées du GDD, 50 les doublent ; les autres types n'aident pas. Un autre bataillon de génie du même joueur reprend un chantier sans repayer ;
+  - un barrage se pose sur une route (vitesse ×0,4 en entrant dans la cellule) ; un mur couvre une cellule et protège la garnison du lieu qu'il couvre (×1,4) ; un poste fortifié protège ses bataillons et ses garnisons à 3 cellules (×1,5) ;
+  - l'artillerie fait deux fois ses dégâts à un mur (`buildings.woodenWall.artilleryDamageMultiplier`) ;
+  - un pont bâti est pris par un bataillon ennemi qui se tient dessus si aucun bataillon de son propriétaire (ou allié) n'est à 1 cellule ou moins (`buildings.bridge.guardRadiusCells`). Les autres structures suivent le propriétaire de leur cellule ;
+  - un pont réel de la carte se démolit aussi (200 de solidité, toute la travée) ; détruit, il redevient rivière pour les déplacements, les poussées et le territoire coupé.
+
+### Q68. Rayon du dépôt (jalon M7)
+
+- **Statut** : ouverte
+- **GDD** (§ Bâtiments lourds, § Ravitaillement) : le dépôt réduit l'entretien des « bataillons proches » et « étend le ravitaillement ».
+- **Défaut** : 8 cellules (`buildings.depot.radiusCells`, distance à vol d'oiseau), le double du rayon de ravitaillement autour du territoire (4) : un bataillon à 8 cellules ou moins d'un de ses dépôts en service paie 30 % de moins et reste ravitaillé, même loin de son territoire.
+
+### Q69. Route tenue et renforts (jalon M7)
+
+- **Statut** : ouverte
+- **GDD** (§ Territoire coupé, § Ravitaillement et renforts) : une cellule doit être reliée « par du territoire contigu ou une route tenue » ; « dans un rayon de 3 cellules d'un camp de troupes : +20 hommes par tour (coûte troupes et Argent) ».
+- **Défaut** :
+  - une route tenue est une cellule de route ou de pont (ponts bâtis compris) qui n'est pas à un adversaire, avec un bataillon du joueur dessus ou à côté, ou sous un de ses ponts bâtis. Elle relie le territoire qu'elle touche sans devenir territoire ; deux joueurs à la fois : elle n'est à personne ;
+  - les renforts vont à un bataillon payé, ravitaillé, ni au combat ni en déroute, à 3 cellules ou moins d'un de ses camps : jusqu'à 20 hommes de son type dominant (infanterie si ce type demande un atelier qu'il n'a plus), pris sur la réserve et payés au prix du camp (−20 %), dans la limite de l'effectif maximal et de ce qu'il peut payer. Un bataillon désorganisé mais payé et ravitaillé ce tour en reçoit.
 
 ## Diplomatie et horloge
 

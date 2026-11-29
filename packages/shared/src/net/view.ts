@@ -10,19 +10,35 @@
  */
 import { gameConfig } from '../gameConfig.ts';
 import { dominantType, strength, upkeep, visionRange } from '../sim/battalions.ts';
+import {
+  isBuilt,
+  lockedTypesFor,
+  maxPushesFor,
+  maxStrengthFor,
+  nearDepot,
+  razesOf,
+} from '../sim/buildings.ts';
 import { simplePower } from '../sim/combat.ts';
 import type { SimMap } from '../sim/simMap.ts';
 import { cellDistance } from '../sim/simMap.ts';
-import type { BattalionState, BattalionTrack, CombatReport, GameState } from '../sim/state.ts';
+import type {
+  BattalionState,
+  BattalionTrack,
+  CombatReport,
+  GameState,
+  StructureEvent,
+} from '../sim/state.ts';
 import { ranking, reserveCap, territoryShare } from '../sim/territory.ts';
 import { garrisonViewers, seenBy, type Viewer } from '../sim/vision.ts';
 import type { PlayerId } from '../types.ts';
 import type {
+  BuildingView,
   CombatEventView,
   ForceRange,
   GameView,
   OwnBattalionView,
   SeenBattalionView,
+  StructureView,
 } from './protocol.ts';
 
 /** Code un tableau d'entiers par plages : `[valeur, longueur, valeur, longueur, …]`. */
@@ -110,6 +126,7 @@ export function viewFor(
   playerId: PlayerId | null,
   tracks: readonly BattalionTrack[] | null = null,
   combats: readonly CombatReport[] | null = null,
+  structureEvents: readonly StructureEvent[] | null = null,
 ): GameView {
   const index = state.players.findIndex((player) => player.id === playerId);
   const self = state.players[index];
@@ -134,6 +151,7 @@ export function viewFor(
     contactTurns: battalion.contactTurns,
     holdingTurns: battalion.holdingTurns,
     combatStartMen: battalion.combatStartMen,
+    demolishTarget: battalion.demolishTarget,
     estimate: null,
   }));
 
@@ -194,6 +212,49 @@ export function viewFor(
     });
   }
   const seenIds = new Set(seen.map((enemy) => enemy.id));
+
+  // Bâtiments et structures (DÉFAUT Q66) : les siens, et ceux des autres vus à la fin du tour.
+  const endViewers: Viewer[] =
+    self === undefined
+      ? []
+      : [
+          ...garrisonViewers(state, index),
+          ...own.map((battalion) => ({ cell: battalion.cell, range: visionRange(battalion.men) })),
+        ];
+  const known = (owner: number, cells: readonly number[]) =>
+    (index >= 0 && owner === index) || cells.some((cell) => seenBy(map, endViewers, cell));
+  const buildings: BuildingView[] = state.buildings
+    .filter((b) => known(b.owner, [b.cell]))
+    .map((b) => ({
+      id: b.id,
+      type: b.type,
+      owner: b.owner,
+      cell: b.cell,
+      level: b.level,
+      hp: b.hp,
+      buildTurnsLeft: b.buildTurnsLeft,
+      buildTurns: b.buildTurnsLeft > 0 ? gameConfig.buildings.heavy[b.type].buildTurns : 0,
+      razing: b.razing,
+      ruined: b.ruined,
+    }));
+  const structures: StructureView[] = state.structures
+    .filter((s) => known(s.owner, s.cells))
+    .map((s) => ({
+      id: s.id,
+      type: s.type,
+      owner: s.owner,
+      cells: [...s.cells],
+      progress: s.progress,
+      hp: s.hp,
+      maxHp: gameConfig.buildings.durability[s.type],
+      builder: index >= 0 && s.owner === index && !isBuilt(s) ? s.builder : -1,
+      razing: s.razing,
+    }));
+  const structureEventViews = (structureEvents ?? []).filter(
+    (event) =>
+      (index >= 0 && (event.owner === index || event.by === index)) ||
+      seenBy(map, endViewers, event.cell),
+  );
   const combatViews: CombatEventView[] = [];
   for (const report of combats ?? []) {
     if (report.kind === 'siege') {
@@ -228,7 +289,22 @@ export function viewFor(
             engaged:
               self.pushes.reduce((sum, push) => sum + push.troops, 0) +
               own.reduce((sum, battalion) => sum + strength(battalion.men), 0),
-            upkeep: own.reduce((sum, battalion) => sum + upkeep(battalion.men), 0),
+            upkeep: own.reduce(
+              (sum, battalion) =>
+                sum +
+                upkeep(battalion.men) *
+                  (nearDepot({ map, buildings: state.buildings }, index, battalion.cell)
+                    ? 1 - gameConfig.buildings.depot.upkeepReduction
+                    : 1),
+              0,
+            ),
+            limits: {
+              maxStrength: maxStrengthFor(state.buildings, index),
+              maxPushes: maxPushesFor(state.buildings, index),
+              lockedTypes: lockedTypesFor(state.buildings, index),
+              razes: razesOf(state, index),
+              maxRazes: gameConfig.buildings.maxConcurrentRazes,
+            },
           },
     players: state.players.map((player) => ({
       id: player.id,
@@ -246,5 +322,9 @@ export function viewFor(
     battalions,
     seen,
     combats: combatViews,
+    buildings,
+    structures,
+    brokenBridges: [...state.brokenBridges],
+    structureEvents: structureEventViews,
   };
 }

@@ -4,9 +4,23 @@
  * exposé dans l'état : `toState` reconstruit un `GameState` neuf.
  */
 import { gameConfig } from '../gameConfig.ts';
-import type { BattalionType, PlaceType, PlayerId, Posture } from '../types.ts';
+import type {
+  BattalionType,
+  HeavyBuildingType,
+  LightStructureType,
+  PlaceType,
+  PlayerId,
+  Posture,
+} from '../types.ts';
 import { forEachNeighbor, type SimMap } from './simMap.ts';
-import type { BattalionState, GameState, PushState, WithdrawCondition } from './state.ts';
+import type {
+  BattalionState,
+  BuildingState,
+  GameState,
+  PushState,
+  StructureState,
+  WithdrawCondition,
+} from './state.ts';
 
 export interface WorkPush {
   id: number;
@@ -47,6 +61,31 @@ export interface WorkBattalion {
   combatStartMen: number;
   routed: boolean;
   pendingLoss: number;
+  demolishTarget: number;
+}
+
+export interface WorkBuilding {
+  id: number;
+  type: HeavyBuildingType;
+  owner: number;
+  cell: number;
+  level: number;
+  hp: number;
+  buildTurnsLeft: number;
+  razing: number;
+  ruined: boolean;
+}
+
+export interface WorkStructure {
+  id: number;
+  type: LightStructureType;
+  owner: number;
+  cells: number[];
+  progress: number;
+  hp: number;
+  builder: number;
+  razing: number;
+  natural: boolean;
 }
 
 export interface World {
@@ -60,6 +99,10 @@ export interface World {
   /** Index dans `places` du lieu à garnison de chaque cellule qui en porte un. */
   placeAt: Map<number, number>;
   battalions: WorkBattalion[];
+  buildings: WorkBuilding[];
+  structures: WorkStructure[];
+  brokenBridges: number[];
+  nextStructureId: number;
 }
 
 const toWorkBattalion = (battalion: BattalionState): WorkBattalion => ({
@@ -89,6 +132,13 @@ export function toWorld(map: SimMap, state: GameState): World {
     cellCount,
     placeAt: new Map(places.map((place, index) => [place.cell, index])),
     battalions: state.battalions.map(toWorkBattalion),
+    buildings: state.buildings.map((building) => ({ ...building })),
+    structures: state.structures.map((structure) => ({
+      ...structure,
+      cells: [...structure.cells],
+    })),
+    brokenBridges: [...state.brokenBridges],
+    nextStructureId: state.nextStructureId,
   };
 }
 
@@ -124,7 +174,15 @@ export function toState(world: World, base: GameState, changes: Partial<GameStat
       combatStartMen: battalion.combatStartMen,
       routed: battalion.routed,
       pendingLoss: battalion.pendingLoss,
+      demolishTarget: battalion.demolishTarget,
     })),
+    buildings: world.buildings.map((building): BuildingState => ({ ...building })),
+    structures: world.structures.map((structure): StructureState => ({
+      ...structure,
+      cells: [...structure.cells],
+    })),
+    brokenBridges: [...world.brokenBridges],
+    nextStructureId: world.nextStructureId,
     ...changes,
   };
 }

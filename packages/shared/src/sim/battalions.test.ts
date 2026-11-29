@@ -535,13 +535,13 @@ describe('capture par les bataillons (§ Capture par les bataillons)', () => {
     expect(after.owner[cellIndex(map, target)]).toBe(2);
   });
 
-  it('les cellules prises reviennent au neutre après 5 tours, sauf si l’expansion les relie', () => {
+  it('les cellules prises reviennent au neutre au 5e tour, sauf si l’expansion les relie', () => {
     const state = withBattalion(map, base, target, { cavalry: 20 });
     let current = advanceTurn(map, state, []).state;
     // Le bataillon repart : les cellules restent coupées de tout lieu de p1.
     current = advanceTurn(map, current, [move(1, { x: 50, y: 50 })]).state;
     const capturedCell = cellIndex(map, target);
-    for (let turn = 2; turn <= 5; turn++) {
+    for (let turn = 2; turn <= 4; turn++) {
       expect(current.owner[capturedCell]).toBe(1);
       current = advanceTurn(map, current, []).state;
     }

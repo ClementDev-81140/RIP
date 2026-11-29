@@ -7,6 +7,7 @@ import type { CellCoord, PlayerId } from '../types.ts';
 import { cellDistance, cellIndex, forEachNeighbor, isInside, type SimMap } from './simMap.ts';
 import {
   GAME_STATE_VERSION,
+  type GameOptions,
   type PlaceState,
   type PlayerSetup,
   type PlayerState,
@@ -104,6 +105,7 @@ export function createGame(
   map: SimMap,
   players: readonly PlayerSetup[],
   seed: number,
+  options: GameOptions = { combatRandomness: gameConfig.randomness.enabledByDefault },
 ): SetupResult {
   if (!Number.isInteger(seed)) {
     return fail('invalidSeed', 'La graine doit être un entier.');
@@ -181,6 +183,7 @@ export function createGame(
       nextPushId: 1,
       battalions: [],
       nextBattalionId: 1,
+      options: { combatRandomness: options.combatRandomness },
     },
   };
 }

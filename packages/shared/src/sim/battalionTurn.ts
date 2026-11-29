@@ -5,6 +5,7 @@
  */
 import { gameConfig } from '../gameConfig.ts';
 import { upkeep } from './battalions.ts';
+import { areHostile, type CombatTurn } from './combat.ts';
 import { stepTurns } from './pathfinding.ts';
 import { cellDistance } from './simMap.ts';
 import type { BattalionTrack } from './state.ts';
@@ -12,19 +13,21 @@ import { transferCell, type World } from './world.ts';
 
 const EPSILON = 1e-9;
 
-/**
- * Deux joueurs (indices) sont-ils ennemis ? Sans diplomatie (jalon M8), tout autre joueur l'est.
- * Toute règle qui oppose deux camps passe par ici.
- */
-export const areHostile = (a: number, b: number): boolean => a !== b;
+export { areHostile };
 
 /**
  * Fait avancer les bataillons pendant les `microTicksPerTurn` pas du tour : à chaque pas, chacun
  * dispose de 1/60 de tour et avance sur son itinéraire à la vitesse du terrain où il entre. Les
- * bataillons bougent en même temps : l'ordre de traitement n'a pas d'effet à ce jalon (pas de
- * contact). Renvoie la cellule de chaque bataillon à chaque pas et l'ensemble de ceux qui ont bougé.
+ * bataillons bougent en même temps ; après chaque pas, `combat.observe` relève les contacts.
+ * Un bataillon au contact s'arrête, sauf s'il se replie (posture « retraite » ou déroute) et
+ * n'est pas encerclé ; un bataillon qui tient ne bouge pas (GDD § Postures). À l'arrivée, il
+ * prend sa posture d'arrivée. Renvoie la cellule de chaque bataillon à chaque pas et l'ensemble
+ * de ceux qui ont bougé.
  */
-export function moveBattalions(world: World): { tracks: BattalionTrack[]; moved: Set<number> } {
+export function moveBattalions(
+  world: World,
+  combat: CombatTurn,
+): { tracks: BattalionTrack[]; moved: Set<number> } {
   const ticks = gameConfig.clock.microTicksPerTurn;
   const tickTurns = 1 / ticks;
   const moved = new Set<number>();
@@ -35,8 +38,17 @@ export function moveBattalions(world: World): { tracks: BattalionTrack[]; moved:
   }));
   // Avancement dans l'itinéraire, sans décaler le tableau à chaque pas.
   const heads = world.battalions.map(() => 0);
+  combat.observe(0);
   for (let tick = 1; tick <= ticks; tick++) {
     world.battalions.forEach((battalion, b) => {
+      const leaving = battalion.routed || battalion.posture === 'retreat';
+      const blocked =
+        battalion.posture === 'hold' ||
+        (combat.engaged.has(battalion.id) && (!leaving || combat.encircled(b)));
+      if (blocked) {
+        tracks[b]?.cells.push(battalion.cell);
+        return;
+      }
       let remaining = tickTurns;
       let head = heads[b] ?? 0;
       while (remaining > EPSILON && head < battalion.path.length) {
@@ -61,8 +73,13 @@ export function moveBattalions(world: World): { tracks: BattalionTrack[]; moved:
         }
       }
       heads[b] = head;
+      if (head > 0 && head >= battalion.path.length && battalion.arrivalPosture !== null) {
+        battalion.posture = battalion.arrivalPosture;
+        battalion.arrivalPosture = null;
+      }
       tracks[b]?.cells.push(battalion.cell);
     });
+    combat.observe(tick);
   }
   world.battalions.forEach((battalion, b) => {
     battalion.path = battalion.path.slice(heads[b] ?? 0);

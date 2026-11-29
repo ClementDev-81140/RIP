@@ -1,12 +1,14 @@
 /**
- * Ordres de bataillon (GDD « Bataillons, vision et ravitaillement », « Postures ») : recrutement,
- * déplacement, détachement, fusion et posture. Chaque ordre est validé contre l'état courant ;
- * un ordre invalide donne une erreur typée, jamais une exception.
+ * Ordres de bataillon (GDD « Bataillons, vision et ravitaillement », « Postures », « Ordres du
+ * joueur ») : recrutement, déplacement (avec posture à l'arrivée, condition et lieu de repli),
+ * détachement, fusion, posture et repli. Chaque ordre est validé contre l'état courant ; un ordre
+ * invalide donne une erreur typée, jamais une exception. Un bataillon en déroute n'obéit plus.
  */
 import { gameConfig } from '../gameConfig.ts';
 import { BATTALION_TYPES, POSTURES, type BattalionType } from '../types.ts';
 import { emptyComposition, recruitCost, strength } from './battalions.ts';
 import { findPath } from './pathfinding.ts';
+import { defaultWithdraw, isWithdrawCondition, ownsPlaceAt, retreatPath } from './retreat.ts';
 import { cellIndex, isInside, type SimMap } from './simMap.ts';
 import type {
   BattalionOrder,
@@ -18,6 +20,7 @@ import type {
   OrderResult,
   RecruitOrder,
   SplitOrder,
+  WithdrawOrder,
 } from './state.ts';
 
 const EPSILON = 1e-9;
@@ -47,6 +50,18 @@ function spawnCell(state: GameState, playerIndex: number): number | null {
   }
   return null;
 }
+
+/** Champs de combat d'un bataillon neuf. */
+export const freshCombatFields = () => ({
+  arrivalPosture: null,
+  withdraw: defaultWithdraw(),
+  retreatTo: -1,
+  contactTurns: 0,
+  holdingTurns: 0,
+  combatStartMen: 0,
+  routed: false,
+  pendingLoss: 0,
+});
 
 /** Composition valide : entiers positifs ou nuls pour chaque type, rien d'autre. */
 const isComposition = (men: RecruitOrder['men']): boolean =>
@@ -92,6 +107,7 @@ function recruit(state: GameState, order: RecruitOrder, playerIndex: number): Or
     experience: 0,
     disorganization: 0,
     holdTurns: 0,
+    ...freshCombatFields(),
   };
   const players = state.players.map((p, i) =>
     i === playerIndex
@@ -119,7 +135,28 @@ function ownBattalion(
   if (battalion.owner !== playerIndex) {
     return { code: 'notYourBattalion', message: 'Ce bataillon n’est pas le tien.' };
   }
+  if (battalion.routed) {
+    return { code: 'routed', message: 'Ce bataillon est en déroute : il n’obéit plus.' };
+  }
   return battalion;
+}
+
+/** Lieu de repli : une de ses cellules à lieu, ou `null` pour le lieu le plus proche. */
+function retreatCell(
+  map: SimMap,
+  state: GameState,
+  retreatTo: MoveOrder['retreatTo'],
+  playerIndex: number,
+): number | OrderError {
+  if (retreatTo === null || retreatTo === undefined) return -1;
+  if (!isInside(map, retreatTo)) {
+    return { code: 'invalidRetreatPlace', message: 'Le lieu de repli est hors de la carte.' };
+  }
+  const cell = cellIndex(map, retreatTo);
+  if (!ownsPlaceAt(state, cell, playerIndex)) {
+    return { code: 'invalidRetreatPlace', message: 'Le lieu de repli doit être un de tes lieux.' };
+  }
+  return cell;
 }
 
 const isError = (value: BattalionState | OrderError): value is OrderError => 'code' in value;
@@ -146,11 +183,80 @@ function move(map: SimMap, state: GameState, order: MoveOrder, playerIndex: numb
     path.push(...leg);
     from = to;
   }
+  if (order.arrivalPosture !== undefined && !POSTURES.includes(order.arrivalPosture)) {
+    return reject('invalidPosture', 'Posture inconnue.');
+  }
+  if (order.withdraw !== undefined && !isWithdrawCondition(order.withdraw)) {
+    return reject('invalidWithdraw', 'Condition de repli invalide.');
+  }
+  const retreatTo =
+    order.retreatTo === undefined
+      ? battalion.retreatTo
+      : retreatCell(map, state, order.retreatTo, playerIndex);
+  if (typeof retreatTo !== 'number') return { ok: false, error: retreatTo };
   // Un pas commencé n'est gardé que si le nouvel itinéraire passe par la même cellule.
   const progress = path[0] !== undefined && path[0] === battalion.path[0] ? battalion.progress : 0;
+  // DÉFAUT Q58 : un bataillon qui tient ou se replie reprend la marche ; la charge avance.
+  const posture = battalion.posture === 'charge' ? 'charge' : 'march';
+  const changes = {
+    path,
+    progress,
+    posture,
+    arrivalPosture: order.arrivalPosture ?? null,
+    withdraw: order.withdraw ?? battalion.withdraw,
+    retreatTo,
+  } as const;
   return withBattalions(
     state,
-    state.battalions.map((b) => (b.id === battalion.id ? { ...b, path, progress } : b)),
+    state.battalions.map((b) => (b.id === battalion.id ? { ...b, ...changes } : b)),
+  );
+}
+
+function setWithdraw(
+  map: SimMap,
+  state: GameState,
+  order: WithdrawOrder,
+  playerIndex: number,
+): OrderResult {
+  const battalion = ownBattalion(state, order.battalion, playerIndex);
+  if (isError(battalion)) return { ok: false, error: battalion };
+  if (!isWithdrawCondition(order.withdraw)) {
+    return reject('invalidWithdraw', 'Condition de repli invalide.');
+  }
+  const retreatTo = retreatCell(map, state, order.retreatTo, playerIndex);
+  if (typeof retreatTo !== 'number') return { ok: false, error: retreatTo };
+  return withBattalions(
+    state,
+    state.battalions.map((b) =>
+      b.id === battalion.id ? { ...b, withdraw: { ...order.withdraw }, retreatTo } : b,
+    ),
+  );
+}
+
+/**
+ * Posture (GDD § Postures, DÉFAUT Q58) : « tenir » arrête le bataillon ; « retraite » le met en
+ * route vers son lieu de repli (refusée s'il n'y a aucun chemin).
+ */
+function setPosture(
+  map: SimMap,
+  state: GameState,
+  battalionId: number,
+  posture: (typeof POSTURES)[number],
+  playerIndex: number,
+): OrderResult {
+  const battalion = ownBattalion(state, battalionId, playerIndex);
+  if (isError(battalion)) return { ok: false, error: battalion };
+  if (!POSTURES.includes(posture)) return reject('invalidPosture', 'Posture inconnue.');
+  let changes: Partial<BattalionState> = { posture };
+  if (posture === 'hold') changes = { posture, path: [], progress: 0, arrivalPosture: null };
+  if (posture === 'retreat') {
+    const path = retreatPath(map, state, battalion);
+    if (path === null) return reject('noPath', 'Aucun lieu ami accessible pour se replier.');
+    changes = { posture, path, progress: 0, arrivalPosture: null };
+  }
+  return withBattalions(
+    state,
+    state.battalions.map((b) => (b.id === battalion.id ? { ...b, ...changes } : b)),
   );
 }
 
@@ -172,6 +278,11 @@ function split(state: GameState, order: SplitOrder, playerIndex: number): OrderR
   if (strength(detached) < 1 || strength(kept) <= 0) {
     return reject('invalidComposition', 'Le détachement doit laisser des hommes des deux côtés.');
   }
+  // Au combat, chaque part garde sa part de l'effectif de départ (base du repli et de la déroute).
+  const startShare = (part: number) =>
+    battalion.combatStartMen > 0
+      ? Math.round((battalion.combatStartMen * part) / strength(battalion.men))
+      : 0;
   const newBattalion: BattalionState = {
     ...battalion,
     id: state.nextBattalionId,
@@ -180,11 +291,17 @@ function split(state: GameState, order: SplitOrder, playerIndex: number): OrderR
     progress: 0,
     posture: gameConfig.battalions.defaultPosture,
     holdTurns: 0,
+    arrivalPosture: null,
+    holdingTurns: 0,
+    combatStartMen: startShare(strength(detached)),
+    pendingLoss: 0,
   };
   return withBattalions(
     state,
     [
-      ...state.battalions.map((b) => (b.id === battalion.id ? { ...b, men: kept } : b)),
+      ...state.battalions.map((b) =>
+        b.id === battalion.id ? { ...b, men: kept, combatStartMen: startShare(strength(kept)) } : b,
+      ),
       newBattalion,
     ],
     { nextBattalionId: state.nextBattalionId + 1 },
@@ -220,6 +337,13 @@ function merge(state: GameState, order: MergeOrder, playerIndex: number): OrderR
     // DÉFAUT Q25 : la désorganisation se moyenne aussi.
     disorganization: weighted(source.disorganization, target.disorganization),
     holdTurns: Math.min(source.holdTurns, target.holdTurns),
+    contactTurns: Math.max(source.contactTurns, target.contactTurns),
+    holdingTurns: Math.min(source.holdingTurns, target.holdingTurns),
+    combatStartMen:
+      source.combatStartMen + target.combatStartMen > 0
+        ? (source.combatStartMen || sourceMen) + (target.combatStartMen || targetMen)
+        : 0,
+    pendingLoss: Math.min(0.999, source.pendingLoss + target.pendingLoss),
   };
   return withBattalions(
     state,
@@ -244,16 +368,9 @@ export function applyBattalionOrder(
       return split(state, order, playerIndex);
     case 'merge':
       return merge(state, order, playerIndex);
-    case 'setPosture': {
-      const battalion = ownBattalion(state, order.battalion, playerIndex);
-      if (isError(battalion)) return { ok: false, error: battalion };
-      if (!POSTURES.includes(order.posture)) {
-        return reject('invalidPosture', 'Posture inconnue.');
-      }
-      return withBattalions(
-        state,
-        state.battalions.map((b) => (b.id === battalion.id ? { ...b, posture: order.posture } : b)),
-      );
-    }
+    case 'setPosture':
+      return setPosture(map, state, order.battalion, order.posture, playerIndex);
+    case 'setWithdraw':
+      return setWithdraw(map, state, order, playerIndex);
   }
 }

@@ -9,6 +9,7 @@
 import { gameConfig } from '../gameConfig.ts';
 import type { PlaceType } from '../types.ts';
 import { captureByBattalions, moveBattalions, upkeepAndSupply } from './battalionTurn.ts';
+import { areHostile, captureSieges, finishCombat, startCombat } from './combat.ts';
 import { applyOrder } from './orders.ts';
 import { cellDistance, forEachNeighbor, type SimMap } from './simMap.ts';
 import type { GameState, Order, RejectedOrder, TurnResult } from './state.ts';
@@ -251,7 +252,10 @@ function produce(world: World): void {
 /** Reconstitution des garnisons des lieux tenus et reliés (GDD § Troupes, DÉFAUT Q17). */
 function regenerateGarrisons(world: World): void {
   for (const place of world.places) {
-    if (placeOwner(world, place.cell) < 0 || (world.cutTurns[place.cell] ?? 0) > 0) continue;
+    const owner = placeOwner(world, place.cell);
+    if (owner < 0 || (world.cutTurns[place.cell] ?? 0) > 0) continue;
+    // Assiégé : un bataillon ennemi sur le lieu empêche la garnison de se reconstituer (DÉFAUT Q62).
+    if (world.battalions.some((b) => b.cell === place.cell && areHostile(b.owner, owner))) continue;
     const max = gameConfig.troops.garrison[place.type];
     place.garrison = Math.min(max, place.garrison + gameConfig.troops.garrisonRegenPerTurn * max);
   }
@@ -274,15 +278,33 @@ export function advanceTurn(map: SimMap, state: GameState, orders: readonly Orde
     }
   }
   if (current.turn >= gameConfig.clock.turnsPerGame) {
-    return { state: current, rejected, tracks: [] };
+    return { state: current, rejected, tracks: [], combats: [] };
   }
   const world = toWorld(map, current);
-  const { tracks, moved } = moveBattalions(world);
+  const combat = startCombat(world);
+  const { tracks, moved } = moveBattalions(world, combat);
+  const { reports, rngState } = finishCombat(world, combat, moved, {
+    randomness: current.options.combatRandomness,
+    rngState: current.rngState,
+  });
+  captureSieges(
+    world,
+    moved,
+    (cell, playerIndex) => {
+      transferCell(world, cell, playerIndex);
+    },
+    reports,
+  );
   advancePushes(world, current.turn);
   captureByBattalions(world, moved);
   updateCutOff(world);
   produce(world);
   upkeepAndSupply(world);
   regenerateGarrisons(world);
-  return { state: toState(world, current, { turn: current.turn + 1 }), rejected, tracks };
+  return {
+    state: toState(world, current, { turn: current.turn + 1, rngState }),
+    rejected,
+    tracks,
+    combats: reports,
+  };
 }

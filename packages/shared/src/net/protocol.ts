@@ -4,10 +4,16 @@
  * champ `type`. Le client n'envoie que des intentions ; le serveur est la seule autorité.
  */
 import type { BattalionType, CellCoord, PlaceType, PlayerId, Posture } from '../types.ts';
-import type { Composition, OrderErrorCode } from '../sim/state.ts';
+import type {
+  CombatOutcome,
+  Composition,
+  OrderErrorCode,
+  SiegeReport,
+  WithdrawCondition,
+} from '../sim/state.ts';
 import type { RankingEntry } from '../sim/territory.ts';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Évènement Socket.io des messages du client vers le serveur. */
 export const CLIENT_EVENT = 'c';
@@ -37,12 +43,26 @@ export type ClientMessage =
   | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number }
   /** Recrute un bataillon (GDD § Bataillons), appliqué au tour suivant comme tous les ordres. */
   | { readonly type: 'recruit'; readonly men: Composition }
-  /** Déplace un bataillon vers une destination, par des points de passage éventuels. */
+  /**
+   * Déplace un bataillon vers une destination, par des points de passage éventuels, avec la
+   * posture à l'arrivée, la condition et le lieu de repli (GDD § Ordres du joueur).
+   */
   | {
       readonly type: 'move';
       readonly battalion: number;
       readonly destination: CellCoord;
       readonly waypoints: readonly CellCoord[];
+      readonly arrivalPosture?: Posture | undefined;
+      readonly withdraw?: WithdrawCondition | undefined;
+      /** `null` : le lieu ami le plus proche. */
+      readonly retreatTo?: CellCoord | null | undefined;
+    }
+  /** Fixe la condition et le lieu de repli d'un bataillon. */
+  | {
+      readonly type: 'setWithdraw';
+      readonly battalion: number;
+      readonly withdraw: WithdrawCondition;
+      readonly retreatTo: CellCoord | null;
     }
   /** Détache une part des hommes (de certains types, ou de tous si la liste est vide). */
   | {
@@ -147,6 +167,29 @@ export interface OwnBattalionView {
   readonly disorganization: number;
   /** Cellule à chaque micro-tick du dernier tour (une seule si le bataillon vient d'apparaître). */
   readonly track: readonly number[];
+  readonly arrivalPosture: Posture | null;
+  readonly withdraw: WithdrawCondition;
+  /** Lieu de repli (cellule), -1 : le lieu ami le plus proche. */
+  readonly retreatTo: number;
+  /** En déroute : n'obéit plus jusqu'à son lieu de repli. */
+  readonly routed: boolean;
+  /** Tours consécutifs au contact (0 : hors combat). */
+  readonly contactTurns: number;
+  /** Tours tenus sans bouger (bonus de défense, retranché à partir de 2). */
+  readonly holdingTurns: number;
+  /** Effectif au début du combat en cours (0 hors combat). */
+  readonly combatStartMen: number;
+  /**
+   * Rapport de force estimé contre les ennemis vus à portée à la fin du tour (puissance ennemie ÷
+   * la sienne), en fourchette ; `null` si aucun ennemi n'est vu à portée (DÉFAUT Q64).
+   */
+  readonly estimate: ForceRange | null;
+}
+
+/** Fourchette d'une estimation (bornes basse et haute). */
+export interface ForceRange {
+  readonly low: number;
+  readonly high: number;
 }
 
 /**
@@ -159,7 +202,39 @@ export interface SeenBattalionView {
   readonly approxStrength: number;
   readonly dominantType: BattalionType;
   readonly track: readonly number[];
+  /**
+   * Puissance estimée (hommes × attaque), en fourchette : plus large s'il n'était plus vu à la fin
+   * du tour (DÉFAUT Q64).
+   */
+  readonly power: ForceRange;
+  /** Posture « tenir » depuis au moins 2 tours ou en forêt : une charge échouerait (vu seulement). */
+  readonly entrenched: boolean;
+  /** En déroute (vu). */
+  readonly routed: boolean;
 }
+
+/**
+ * Évènement de combat du dernier tour, tel que le joueur le connaît (DÉFAUT Q63) : ses propres
+ * pertes exactes ; celles d'un ennemi arrondies à 5 hommes et son effectif approximatif.
+ */
+export interface BattalionCombatView {
+  readonly kind: 'battalion';
+  readonly battalion: number;
+  readonly owner: number;
+  readonly cell: number;
+  /** Effectif au début du tour (approximatif pour un ennemi). */
+  readonly menBefore: number;
+  /** Pertes du tour (arrondies pour un ennemi). */
+  readonly lost: number;
+  readonly enemies: readonly number[];
+  readonly outcome: CombatOutcome;
+  readonly ambushed: boolean;
+  readonly flanked: boolean;
+  readonly failedCharge: boolean;
+  readonly shelled: boolean;
+}
+
+export type CombatEventView = BattalionCombatView | SiegeReport;
 
 export interface PlaceView {
   readonly cell: number;
@@ -184,6 +259,8 @@ export interface GameView {
   readonly battalions: readonly OwnBattalionView[];
   /** Bataillons ennemis vus pendant le dernier tour (brouillard : `viewFor` seul en décide). */
   readonly seen: readonly SeenBattalionView[];
+  /** Combats du dernier tour qui le concernent ou qu'il a vus. */
+  readonly combats: readonly CombatEventView[];
 }
 
 /**
@@ -193,7 +270,18 @@ export interface GameView {
 export type PendingOrderView =
   | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number }
   | { readonly type: 'recruit'; readonly men: Composition }
-  | { readonly type: 'move'; readonly battalion: number; readonly path: readonly number[] }
+  | {
+      readonly type: 'move';
+      readonly battalion: number;
+      readonly path: readonly number[];
+      readonly arrivalPosture: Posture | null;
+    }
+  | {
+      readonly type: 'setWithdraw';
+      readonly battalion: number;
+      readonly withdraw: WithdrawCondition;
+      readonly retreatTo: number;
+    }
   | {
       readonly type: 'split';
       readonly battalion: number;

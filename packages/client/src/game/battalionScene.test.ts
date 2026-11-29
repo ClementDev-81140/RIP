@@ -22,6 +22,9 @@ const straight = Array.from({ length: TICKS + 1 }, (_, i) => Math.floor(i / 10))
 
 const men = (infantry: number, cavalry = 0) => ({ ...emptyComposition(), infantry, cavalry });
 
+/** Champs de combat d'un ennemi vu, sans intérêt pour ces tests. */
+const unknownPower = { power: { low: 0, high: 0 }, entrenched: false, routed: false };
+
 const view = (overrides: Partial<GameView> = {}): GameView => ({
   mapId: 'test',
   turn: 4,
@@ -42,9 +45,18 @@ const view = (overrides: Partial<GameView> = {}): GameView => ({
       experience: 0,
       disorganization: 0,
       track: straight,
+      arrivalPosture: null,
+      withdraw: { kind: 'losses', remainingShare: 0.4 },
+      retreatTo: -1,
+      routed: false,
+      contactTurns: 0,
+      holdingTurns: 0,
+      combatStartMen: 0,
+      estimate: null,
     },
   ],
   seen: [],
+  combats: [],
   ...overrides,
 });
 
@@ -89,6 +101,7 @@ describe('blocs de bataillons', () => {
           approxStrength: 20,
           dominantType: 'cavalry',
           track: Array<number>(TICKS + 1).fill(77),
+          ...unknownPower,
         },
       ],
     });
@@ -108,7 +121,16 @@ describe('blocs de bataillons', () => {
   it("garde un fantôme à la dernière position connue d'un ennemi perdu de vue", () => {
     const seenTrack = [...Array<number>(20).fill(42), ...Array<number>(41).fill(-1)];
     const v1 = view({
-      seen: [{ id: 9, owner: 1, approxStrength: 30, dominantType: 'infantry', track: seenTrack }],
+      seen: [
+        {
+          id: 9,
+          owner: 1,
+          approxStrength: 30,
+          dominantType: 'infantry',
+          track: seenTrack,
+          ...unknownPower,
+        },
+      ],
     });
     // Pendant le tour : vu au début, fantôme ensuite.
     const during = battalionBlocks(v1, [3, 5], 40, W, null, new Map());
@@ -151,7 +173,7 @@ describe('itinéraires', () => {
   it("montre tout de suite l'itinéraire d'un ordre accepté", () => {
     const [route] = battalionRoutes(
       view(),
-      [{ type: 'move', battalion: 3, path: [16, 26] }],
+      [{ type: 'move', battalion: 3, path: [16, 26], arrivalPosture: null }],
       TICKS,
       W,
       null,

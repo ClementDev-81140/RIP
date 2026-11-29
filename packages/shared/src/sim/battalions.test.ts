@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { deepFreeze } from '../deepFreeze.ts';
 import { gameConfig } from '../gameConfig.ts';
-import { viewFor } from '../net/view.ts';
+import { estimatePower, viewFor } from '../net/view.ts';
 import type { CellCoord, PlayerId } from '../types.ts';
+import { freshCombatFields } from './battalionOrders.ts';
 import { emptyComposition, speedOn, strength } from './battalions.ts';
 import { createGame } from './createGame.ts';
 import { applyOrder } from './orders.ts';
@@ -60,6 +61,7 @@ function withBattalion(
     experience: 0,
     disorganization: 0,
     holdTurns: 0,
+    ...freshCombatFields(),
     ...extra,
   };
   return {
@@ -446,6 +448,9 @@ describe('brouillard dans viewFor', () => {
         approxStrength: 40,
         dominantType: 'infantry',
         track: [cellIndex(map, { x: 25, y: 20 })],
+        power: estimatePower(40, 'infantry', true),
+        entrenched: false,
+        routed: false,
       },
     ]);
     expect(JSON.stringify(view.seen)).not.toContain('"men"');

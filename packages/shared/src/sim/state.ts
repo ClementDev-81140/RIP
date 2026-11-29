@@ -7,10 +7,19 @@
  */
 import type { BattalionType, CellCoord, PlaceType, PlayerId, Posture } from '../types.ts';
 
-export const GAME_STATE_VERSION = 2;
+export const GAME_STATE_VERSION = 3;
 
 /** Hommes d'un bataillon par type (GDD « Types et coûts »). */
 export type Composition = Readonly<Record<BattalionType, number>>;
+
+/**
+ * Condition de repli automatique (GDD § Ordres du joueur) : sur les pertes (l'effectif tombe à
+ * `remainingShare` de celui du début du combat) ou sur le rapport de force (la puissance ennemie
+ * au contact atteint `ratio` fois la sienne).
+ */
+export type WithdrawCondition =
+  | { readonly kind: 'losses'; readonly remainingShare: number }
+  | { readonly kind: 'ratio'; readonly ratio: number };
 
 /**
  * Bataillon (GDD « Bataillons, vision et ravitaillement »). Sa position est une cellule ; pendant
@@ -33,6 +42,28 @@ export interface BattalionState {
   readonly disorganization: number;
   /** Tours entiers passés immobile sur une cellule ennemie (capture par les bataillons). */
   readonly holdTurns: number;
+  /** Posture prise à l'arrivée au bout de l'itinéraire (`null` : inchangée). */
+  readonly arrivalPosture: Posture | null;
+  /** Condition de repli automatique. */
+  readonly withdraw: WithdrawCondition;
+  /** Lieu de repli (cellule), ou -1 pour le lieu ami le plus proche. */
+  readonly retreatTo: number;
+  /** Tours consécutifs terminés au contact de l'ennemi (0 : pas en combat). */
+  readonly contactTurns: number;
+  /** Tours consécutifs en posture « tenir » sans bouger (bonus de défense, retranchement). */
+  readonly holdingTurns: number;
+  /** Effectif au début du combat en cours (0 hors combat) : base du repli et de la déroute. */
+  readonly combatStartMen: number;
+  /** En déroute : ordres bloqués, repli automatique, attaque réduite. */
+  readonly routed: boolean;
+  /** Pertes déjà subies mais pas encore retirées (fraction d'homme, de 0 à 1). */
+  readonly pendingLoss: number;
+}
+
+/** Options de la partie, fixées à la création. */
+export interface GameOptions {
+  /** Hasard de ±10 % sur les pertes d'un tour (désactivé en mode tournoi). */
+  readonly combatRandomness: boolean;
 }
 
 /** Poussée d'expansion en cours. */
@@ -82,6 +113,7 @@ export interface GameState {
   /** Bataillons de tous les joueurs, par identifiant croissant. */
   readonly battalions: readonly BattalionState[];
   readonly nextBattalionId: number;
+  readonly options: GameOptions;
 }
 
 /** Joueur et emplacement de son QG, fournis à la création de la partie. */
@@ -106,13 +138,29 @@ export interface RecruitOrder {
   readonly men: Composition;
 }
 
-/** Déplace un bataillon vers une destination, par des points de passage éventuels. */
+/**
+ * Déplace un bataillon vers une destination, par des points de passage éventuels (GDD § Ordres
+ * du joueur : avec la posture à l'arrivée, la condition de repli et le lieu de repli).
+ */
 export interface MoveOrder {
   readonly type: 'move';
   readonly player: PlayerId;
   readonly battalion: number;
   readonly destination: CellCoord;
   readonly waypoints: readonly CellCoord[];
+  readonly arrivalPosture?: Posture | undefined;
+  readonly withdraw?: WithdrawCondition | undefined;
+  /** Lieu de repli ; `null` : le lieu ami le plus proche. */
+  readonly retreatTo?: CellCoord | null | undefined;
+}
+
+/** Fixe la condition et le lieu de repli d'un bataillon. */
+export interface WithdrawOrder {
+  readonly type: 'setWithdraw';
+  readonly player: PlayerId;
+  readonly battalion: number;
+  readonly withdraw: WithdrawCondition;
+  readonly retreatTo: CellCoord | null;
 }
 
 /** Détache une part des hommes d'un bataillon (de certains types, ou de tous) en un nouveau bataillon. */
@@ -142,7 +190,8 @@ export interface PostureOrder {
   readonly posture: Posture;
 }
 
-export type BattalionOrder = RecruitOrder | MoveOrder | SplitOrder | MergeOrder | PostureOrder;
+export type BattalionOrder =
+  RecruitOrder | MoveOrder | SplitOrder | MergeOrder | PostureOrder | WithdrawOrder;
 
 export type Order = ExpandOrder | BattalionOrder;
 
@@ -166,7 +215,10 @@ export type OrderErrorCode =
   | 'noPath'
   | 'tooManyWaypoints'
   | 'invalidPosture'
-  | 'notSameCell';
+  | 'notSameCell'
+  | 'routed'
+  | 'invalidWithdraw'
+  | 'invalidRetreatPlace';
 
 export interface OrderError {
   readonly code: OrderErrorCode;
@@ -209,10 +261,51 @@ export interface BattalionTrack {
   readonly cells: readonly number[];
 }
 
+/**
+ * Ce qui s'est passé pour un bataillon ou un lieu pendant le tour (journal de combat). `viewFor`
+ * filtre ces rapports selon ce que chaque joueur voit.
+ */
+export type CombatOutcome = 'fighting' | 'retreated' | 'routed' | 'destroyed' | 'won';
+
+export interface BattalionCombatReport {
+  readonly kind: 'battalion';
+  readonly battalion: number;
+  readonly owner: number;
+  /** Cellule à la fin du tour (ou de sa destruction). */
+  readonly cell: number;
+  readonly menBefore: number;
+  readonly lost: number;
+  /** Joueurs adverses rencontrés pendant le tour. */
+  readonly enemies: readonly number[];
+  readonly outcome: CombatOutcome;
+  /** A frappé en embuscade (non vu au début du tour, DÉFAUT Q61). */
+  readonly ambushed: boolean;
+  /** A subi un flanc, un échec de charge, un tir d'artillerie. */
+  readonly flanked: boolean;
+  readonly failedCharge: boolean;
+  readonly shelled: boolean;
+}
+
+export interface SiegeReport {
+  readonly kind: 'siege';
+  readonly placeCell: number;
+  /** Propriétaire du lieu au début du tour (indice), -1 s'il était neutre. */
+  readonly defender: number;
+  readonly attackers: readonly number[];
+  readonly garrisonBefore: number;
+  readonly garrisonLost: number;
+  /** Joueur qui prend le lieu ce tour, ou -1. */
+  readonly capturedBy: number;
+}
+
+export type CombatReport = BattalionCombatReport | SiegeReport;
+
 export interface TurnResult {
   readonly state: GameState;
   /** Ordres refusés pendant le tour, avec la raison. */
   readonly rejected: readonly RejectedOrder[];
   /** Trajet des bataillons pendant le tour, pour l'affichage et la vision au fil du tour. */
   readonly tracks: readonly BattalionTrack[];
+  /** Combats et sièges du tour. */
+  readonly combats: readonly CombatReport[];
 }

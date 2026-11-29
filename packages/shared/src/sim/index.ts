@@ -8,7 +8,9 @@ export {
   upkeep,
   visionRange,
 } from './battalions.ts';
-export { areHostile } from './battalionTurn.ts';
+export { areHostile, artilleryLossShare, isFlanked, simplePower } from './combat.ts';
+export { freshCombatFields } from './battalionOrders.ts';
+export { defaultWithdraw, isWithdrawCondition } from './retreat.ts';
 export { findPath, pathTurns, stepTurns } from './pathfinding.ts';
 export {
   battalionViewers,
@@ -30,7 +32,14 @@ export { GAME_STATE_VERSION } from './state.ts';
 export type {
   BattalionOrder,
   BattalionState,
+  BattalionCombatReport,
   BattalionTrack,
+  CombatOutcome,
+  CombatReport,
+  GameOptions,
+  SiegeReport,
+  WithdrawCondition,
+  WithdrawOrder,
   Composition,
   ExpandOrder,
   MergeOrder,

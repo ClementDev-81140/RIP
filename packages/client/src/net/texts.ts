@@ -40,4 +40,7 @@ export const orderErrorText: Record<OrderErrorCode, string> = {
   tooManyWaypoints: 'Trop de points de passage.',
   invalidPosture: 'Posture inconnue.',
   notSameCell: 'Les deux bataillons doivent être sur la même cellule.',
+  routed: 'Ce bataillon est en déroute : il n’obéit plus avant d’avoir rallié un lieu ami.',
+  invalidWithdraw: 'Condition de repli invalide.',
+  invalidRetreatPlace: 'Le lieu de repli doit être un de tes lieux.',
 };

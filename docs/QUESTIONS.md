@@ -582,6 +582,43 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Question** : ces critères départagent-ils dans cet ordre, l'un après l'autre ?
 - **Défaut** : oui, l'un après l'autre (jalon M8) : part du territoire contrôlable, puis QG tenus (le sien compris), puis villages et bourgs, puis Vaour. Égalités et éliminés : voir Q71.
 
+## Tour par tour et persistance (M9)
+
+### Q74. Placement des QG en asynchrone (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** : rien ; Q45 fixe le placement en temps réel.
+- **Question** : combien de temps laisser pour placer son QG dans une partie asynchrone, où les joueurs ne sont pas tous là au même moment ?
+- **Défaut** : 60 minutes (`clock.async.placementMinutes`), à l'horloge réelle, de nuit comme de jour. Si tout le monde a validé avant, la partie commence aussitôt. Le premier tour se résout à l'heure pile suivante de la plage de jeu : il peut donc être plus court qu'une heure.
+
+### Q75. Durée de vie des salons asynchrones et des parties finies (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** : rien ; Q46 fixe la durée de vie en temps réel.
+- **Question** : quand effacer un salon asynchrone, et combien de temps garder une partie finie ?
+- **Défaut** : une salle d'attente asynchrone sans joueur connecté est gardée 24 heures (`server.asyncLobbyRetentionHours`). Une partie asynchrone en cours n'expire jamais : elle se joue sans personne de connecté. Toute partie finie, quel que soit le mode, est gardée 48 heures (`server.endedRoomRetentionHours`) pour le classement, puis effacée de la mémoire et de la base, historique compris. En temps réel, la règle de Q46 reste valable avant la fin.
+
+### Q76. Heures des tours et nuit (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** (§ Horloge) : « 1 heure, de 8h à 22h » ; « 36 tours (~2,5 jours) ».
+- **Question** : à quelles heures exactes les tours se résolvent-ils, et que devient un ordre donné la nuit ?
+- **Défaut** : la plage de 8 h à 22 h compte 14 tours d'une heure, résolus à l'heure pile de 9 h à 22 h, heure de Paris (Q28). Le tour de 22 h est le dernier du jour ; le suivant se résout à 9 h. La nuit est gelée : les ordres donnés la nuit attendent le tour de 9 h, et aucun ne se perd. Aux changements d'heure, la plage suit l'heure locale : la nuit dure 10 heures en mars et 12 en octobre. Une partie lancée à 10 h 20 finit le surlendemain vers 18 h : 12 + 14 + 10 tours, soit environ 2,3 jours.
+
+### Q77. Redémarrage du serveur (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** : rien.
+- **Question** : que deviennent les parties quand le serveur s'arrête puis revient ?
+- **Défaut** : chaque salon est écrit en base à chaque changement (joueurs, ordres en attente, phase) et chaque tour résolu y est enregistré avec son état complet. Au retour du serveur, une partie asynchrone rattrape tous les tours dont l'heure est passée, dans l'ordre et sans les sauter : l'arrêt ne change rien au calendrier. Une partie en temps réel résout le tour échu, puis repart avec un tour plein de 30 secondes : rattraper une série de tours de 30 secondes sans les joueurs n'aurait pas de sens. Les joueurs reprennent avec leur lien et leur jeton, comme après une coupure réseau. Une partie qui aurait fini pendant l'arrêt est datée de son dernier tour prévu.
+
+### Q78. Ce que la base garde (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** : rien ; le brief M9 liste salons, joueurs sans mot de passe, ordres, état sérialisé à chaque tour, journal d'évènements.
+- **Question** : quelles données des joueurs garder, et sous quelle forme ?
+- **Défaut** : le nom choisi et l'empreinte SHA-256 du jeton de session, jamais le jeton lui-même ; aucun compte ni mot de passe avant M10. Pour chaque tour : l'état complet (JSON), les ordres résolus et les nouveaux évènements du journal public. Les messages de la roue et les pings ne sont pas gardés, seulement le nombre de pings du tour. L'historique part avec le salon (Q75). Les clients d'avant M9, qui n'envoient pas de mode, créent un salon en temps réel.
+
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).

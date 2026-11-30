@@ -1,0 +1,16 @@
+# Base PostgreSQL de développement (jalon M9) : `docker compose up -d`, puis
+# `pnpm --filter @rip/server db:migrate`. Identifiants locaux uniquement, à ne pas réutiliser.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: rip
+      POSTGRES_PASSWORD: rip-dev-local
+      POSTGRES_DB: rip
+    ports:
+      - '5432:5432'
+    volumes:
+      - rip-postgres:/var/lib/postgresql/data
+
+volumes:
+  rip-postgres:

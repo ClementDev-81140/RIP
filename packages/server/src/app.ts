@@ -4,6 +4,7 @@ import { systemClock, type Clock } from './clock.ts';
 import { DEFAULT_ALLOWED_ORIGINS, parseAllowedOrigins } from './security.ts';
 import { attachSockets } from './sockets.ts';
 import type { RoomManager } from './rooms.ts';
+import type { GameStore } from './store.ts';
 
 export interface AppOptions {
   readonly fastify?: FastifyServerOptions;
@@ -14,6 +15,8 @@ export interface AppOptions {
   readonly timeScale?: number;
   readonly placementTimeScale?: number;
   readonly seed?: () => number;
+  /** Persistance (jalon M9) : les salons gardés sont repris au démarrage. */
+  readonly store?: GameStore;
 }
 
 export interface App {
@@ -21,7 +24,7 @@ export interface App {
   readonly rooms: RoomManager | null;
 }
 
-export function buildApp(options: AppOptions = {}): App {
+export async function buildApp(options: AppOptions = {}): Promise<App> {
   const app = Fastify(options.fastify ?? {});
 
   app.get('/health', () => ({ status: 'ok' }));
@@ -34,12 +37,18 @@ export function buildApp(options: AppOptions = {}): App {
     timeScale: options.timeScale,
     placementTimeScale: options.placementTimeScale,
     seed: options.seed,
+    store: options.store,
     log: (event, details) => {
-      app.log.info({ event, ...details }, event);
+      if (event === 'storeError') app.log.error({ event, ...details }, event);
+      else app.log.info({ event, ...details }, event);
     },
   });
+  const { store } = options;
+  if (store) rooms.restore(await store.loadRooms());
   app.addHook('onClose', async () => {
     rooms.dispose();
+    await rooms.flush();
+    await store?.close();
     io.disconnectSockets(true);
     await new Promise<void>((resolve) => {
       io.engine.close();

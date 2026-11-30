@@ -1,2 +1,9 @@
 packages:
   - packages/*
+
+# Scripts d'installation des dépendances : ceux de Prisma téléchargent des moteurs inutiles ici
+# (client sans moteur natif, adaptateur `pg`) ; `prisma generate` tourne dans le postinstall de
+# @rip/server.
+allowBuilds:
+  '@prisma/engines': false
+  prisma: false

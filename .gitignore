@@ -3,3 +3,6 @@ dist/
 *.tsbuildinfo
 coverage/
 .DS_Store
+# Client Prisma : régénéré par `pnpm install` (postinstall de @rip/server).
+packages/server/src/generated/
+.env

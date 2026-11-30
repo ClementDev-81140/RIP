@@ -3,7 +3,11 @@
  * identifiant, les messages arrivent déjà validés (`parseClientMessage`) et repartent par `send`.
  *
  * Cycle d'un salon : `lobby` (attente) → `placement` (QG secrets) → `playing` (un tour toutes
- * les 30 s) → `ended` (classement). Toutes les règles de jeu viennent de `@rip/shared`.
+ * les 30 s, ou en asynchrone un tour par heure de 8 h à 22 h) → `ended` (classement). Toutes les
+ * règles de jeu viennent de `@rip/shared`.
+ *
+ * Persistance (jalon M9) : chaque changement est écrit dans le `GameStore` en tâche de fond, dans
+ * l'ordre, sans bloquer le jeu ; `restore` reprend les salons au démarrage, tours manqués compris.
  */
 import {
   advanceTurn,
@@ -22,6 +26,7 @@ import {
   type StructureEvent,
   type CellCoord,
   type ClientMessage,
+  type GameMode,
   type GameState,
   type Order,
   type OrderErrorCode,
@@ -34,7 +39,9 @@ import {
   type SimMap,
 } from '@rip/shared';
 import type { Clock, TimerHandle } from './clock.ts';
+import { nextResolution } from './schedule.ts';
 import { randomId, randomSeed, roomLabel, tokenDigest, tokenMatches } from './security.ts';
+import type { GameStore, StoredRoom } from './store.ts';
 
 interface Player {
   readonly id: PlayerId;
@@ -49,11 +56,14 @@ interface Player {
   /** Heure (ms) du dernier ping et de la dernière phrase ou emoji (limites de fréquence). */
   lastPingAt: number;
   lastMessageAt: number;
+  /** Dernière déconnexion (ms depuis l'époque) ; `null` tant qu'il est resté connecté. */
+  lastSeenAt: number | null;
 }
 
 interface Room {
   readonly id: string;
   readonly seed: number;
+  readonly mode: GameMode;
   creator: PlayerId;
   phase: RoomPhase;
   players: Player[];
@@ -74,7 +84,14 @@ interface Room {
   pending: Map<PlayerId, Order[]>;
   /** Codes des ordres refusés à la dernière résolution, par joueur. */
   rejected: Map<PlayerId, OrderErrorCode[]>;
+  /** Pings posés depuis la dernière résolution (asynchrone : 3 par tour). */
+  pings: Map<PlayerId, number>;
+  /** Fin de la partie (ms depuis l'époque), pour la purge. */
+  endedAt: number | null;
 }
+
+/** Fin de la phase en cours (lu après une résolution, qui l'a reprogrammée). */
+const dueOf = (room: Room): number => room.phaseEndsAt ?? Infinity;
 
 interface Binding {
   readonly room: Room;
@@ -82,7 +99,15 @@ interface Binding {
 }
 
 export type RoomEvent =
-  'roomCreated' | 'placementStarted' | 'gameStarted' | 'gameEnded' | 'roomClosed' | 'hqUnplaced';
+  | 'roomCreated'
+  | 'placementStarted'
+  | 'gameStarted'
+  | 'gameEnded'
+  | 'roomClosed'
+  | 'hqUnplaced'
+  | 'roomRestored'
+  | 'turnsCaughtUp'
+  | 'storeError';
 
 export interface RoomManagerOptions {
   readonly map: SimMap;
@@ -96,6 +121,8 @@ export interface RoomManagerOptions {
   readonly seed?: (() => number) | undefined;
   /** Journal d'évènements : jamais de jeton, et le salon par une étiquette courte. */
   readonly log?: ((event: RoomEvent, details: Record<string, string | number>) => void) | undefined;
+  /** Persistance (jalon M9) ; sans elle, tout reste en mémoire. */
+  readonly store?: GameStore | undefined;
 }
 
 export class RoomManager {
@@ -104,6 +131,8 @@ export class RoomManager {
   private readonly options: RoomManagerOptions;
   private readonly timeScale: number;
   private readonly placementTimeScale: number;
+  /** File d'écriture par salon : les écritures d'un salon partent dans l'ordre. */
+  private writes: Promise<void> = Promise.resolve();
 
   constructor(options: RoomManagerOptions) {
     this.options = options;
@@ -119,7 +148,8 @@ export class RoomManager {
     return (gameConfig.clock.realtime.turnSeconds * 1000) / this.timeScale;
   }
 
-  private get placementMs(): number {
+  private placementMs(room: Room): number {
+    if (room.mode === 'async') return gameConfig.clock.async.placementMinutes * 60_000;
     return (gameConfig.server.placementSeconds * 1000) / this.placementTimeScale;
   }
 
@@ -132,14 +162,29 @@ export class RoomManager {
     this.connections.delete(connection);
     if (binding) {
       binding.player.connection = null;
+      binding.player.lastSeenAt = this.options.clock.now();
       this.broadcastRoom(binding.room);
       this.refreshExpiry(binding.room);
+      this.persist(binding.room);
     }
   }
 
-  /** Arrête toutes les minuteries (fermeture du serveur). */
+  /** Attend la fin des écritures en cours (tests, arrêt du serveur). */
+  flush(): Promise<void> {
+    return this.writes;
+  }
+
+  /**
+   * Arrête toutes les minuteries (fermeture du serveur). Les salons restent dans la base : le
+   * prochain démarrage les reprend.
+   */
   dispose(): void {
-    for (const room of [...this.rooms.values()]) this.closeRoom(room);
+    for (const room of this.rooms.values()) {
+      this.cancelTimer(room);
+      if (room.expiry) this.options.clock.clearTimeout(room.expiry);
+      room.expiry = null;
+    }
+    this.rooms.clear();
     this.connections.clear();
   }
 
@@ -152,7 +197,7 @@ export class RoomManager {
           this.error(connection, 'alreadyInRoom');
           return;
         }
-        this.createRoom(connection, message.name);
+        this.createRoom(connection, message.name, message.mode);
         return;
       case 'joinRoom':
         if (binding) {
@@ -217,7 +262,7 @@ export class RoomManager {
   // Salon
   // -------------------------------------------------------------------------------------------
 
-  private createRoom(connection: string, name: string): void {
+  private createRoom(connection: string, name: string, mode: GameMode): void {
     if (this.rooms.size >= gameConfig.server.maxRooms) {
       this.error(connection, 'serverFull');
       return;
@@ -227,6 +272,7 @@ export class RoomManager {
     const room: Room = {
       id,
       seed: (this.options.seed ?? randomSeed)(),
+      mode,
       creator: 'p1' as PlayerId,
       phase: 'lobby',
       players: [],
@@ -240,6 +286,8 @@ export class RoomManager {
       structureEvents: null,
       pending: new Map(),
       rejected: new Map(),
+      pings: new Map(),
+      endedAt: null,
     };
     this.rooms.set(id, room);
     this.addPlayer(connection, room, name);
@@ -275,6 +323,7 @@ export class RoomManager {
       left: false,
       lastPingAt: -Infinity,
       lastMessageAt: -Infinity,
+      lastSeenAt: null,
     };
     if (room.players.length === 0) room.creator = player.id;
     room.players.push(player);
@@ -282,6 +331,7 @@ export class RoomManager {
     this.send(connection, { type: 'session', roomId: room.id, playerId: player.id, token });
     this.broadcastRoom(room);
     this.refreshExpiry(room);
+    this.persist(room);
   }
 
   private resume(connection: string, roomId: string, token: string): void {
@@ -327,6 +377,7 @@ export class RoomManager {
     }
     this.broadcastRoom(room);
     this.refreshExpiry(room);
+    this.persist(room);
   }
 
   private launch(connection: string, { room, player }: Binding): void {
@@ -343,9 +394,11 @@ export class RoomManager {
       return;
     }
     room.phase = 'placement';
-    this.schedule(room, this.placementMs, () => {
+    this.schedule(room, this.placementMs(room), () => {
       this.endPlacement(room);
     });
+    this.refreshExpiry(room);
+    this.persist(room);
     this.options.log?.('placementStarted', {
       room: roomLabel(room.id),
       players: room.players.length,
@@ -375,6 +428,7 @@ export class RoomManager {
     player.ready = false;
     this.send(connection, { type: 'placement', result: 'accepted', hq: this.hqCoord(player) });
     if (wasReady) this.broadcastRoom(room);
+    this.persist(room);
   }
 
   private setReady(connection: string, { room, player }: Binding, ready: boolean): void {
@@ -392,6 +446,7 @@ export class RoomManager {
       return;
     }
     this.broadcastRoom(room);
+    this.persist(room);
   }
 
   private everyoneReady(room: Room): boolean {
@@ -432,7 +487,9 @@ export class RoomManager {
     room.state = created.state;
     room.phase = 'playing';
     this.options.log?.('gameStarted', { room: roomLabel(room.id), players: setups.length });
-    this.scheduleTurn(room);
+    this.scheduleTurn(room, this.options.clock.now());
+    this.refreshExpiry(room);
+    this.persist(room, { turn: 0, state: created.state, orders: [] }, created.state.log);
     this.broadcastRoom(room);
     this.broadcastGame(room);
   }
@@ -492,6 +549,7 @@ export class RoomManager {
     room.pending.set(player.id, [...pending, order]);
     this.send(connection, { type: 'order', result: 'accepted' });
     this.sendGame(room, player);
+    this.persist(room);
   }
 
   /**
@@ -526,11 +584,19 @@ export class RoomManager {
         this.error(connection, 'malformed');
         return;
       }
-      if (now - player.lastPingAt < realtimePingCooldownSeconds * 1000) {
+      // Temps réel : un ping toutes les 5 s ; asynchrone : 3 pings par tour (GDD § Communication).
+      const used = room.pings.get(player.id) ?? 0;
+      if (
+        room.mode === 'async'
+          ? used >= gameConfig.communication.asyncPingsPerTurn
+          : now - player.lastPingAt < realtimePingCooldownSeconds * 1000
+      ) {
         this.error(connection, 'pingCooldown');
         return;
       }
       player.lastPingAt = now;
+      room.pings.set(player.id, used + 1);
+      if (room.mode === 'async') this.persist(room);
       const chat: ChatView = {
         kind: 'ping',
         from: player.id,
@@ -655,8 +721,13 @@ export class RoomManager {
     return views;
   }
 
-  private scheduleTurn(room: Room): void {
-    this.schedule(room, this.turnMs, () => {
+  /**
+   * Programme le prochain tour. Temps réel : 30 s après `from`. Asynchrone : la prochaine heure
+   * pile de la plage 8 h-22 h après `from` (la nuit est gelée).
+   */
+  private scheduleTurn(room: Room, from: number): void {
+    const at = room.mode === 'async' ? nextResolution(from) : from + this.turnMs;
+    this.schedule(room, at - this.options.clock.now(), () => {
       this.resolveTurn(room);
     });
   }
@@ -664,8 +735,10 @@ export class RoomManager {
   private resolveTurn(room: Room): void {
     const { state } = room;
     if (room.phase !== 'playing' || !state) return;
-    room.timer = null;
-    room.phaseEndsAt = null;
+    // Instant prévu de ce tour : le suivant se cale dessus, même si la minuterie a pris du retard.
+    const due = room.phaseEndsAt ?? this.options.clock.now();
+    // Vraie annulation : en rattrapage, le tour précédent a programmé une minuterie déjà échue.
+    this.cancelTimer(room);
     // Ordre déterministe : joueurs dans l'ordre de la partie, puis ordres dans l'ordre d'arrivée.
     const orders = state.players.flatMap((p) => room.pending.get(p.id) ?? []);
     room.pending.clear();
@@ -679,13 +752,22 @@ export class RoomManager {
       const codes = room.rejected.get(rejected.order.player) ?? [];
       room.rejected.set(rejected.order.player, [...codes, rejected.error.code]);
     }
+    room.pings.clear();
     if (isGameOver(result.state)) {
       room.phase = 'ended';
+      // Rattrapage après redémarrage : la partie a fini à l'heure prévue, pas à la reprise.
+      room.endedAt = Math.min(due, this.options.clock.now());
       this.options.log?.('gameEnded', { room: roomLabel(room.id), turn: result.state.turn });
+      this.refreshExpiry(room);
       this.broadcastRoom(room);
     } else {
-      this.scheduleTurn(room);
+      this.scheduleTurn(room, room.mode === 'async' ? due : this.options.clock.now());
     }
+    this.persist(
+      room,
+      { turn: result.state.turn, state: result.state, orders },
+      result.state.log.slice(state.log.length),
+    );
     this.broadcastGame(room);
   }
 
@@ -705,18 +787,33 @@ export class RoomManager {
     room.phaseEndsAt = null;
   }
 
-  /** Un salon sans joueur connecté est supprimé après `emptyRoomRetentionSeconds`. */
+  /**
+   * Durée de vie d'un salon (DÉFAUT Q46, Q75) :
+   * - partie finie : gardée `endedRoomRetentionHours` après la fin, puis purgée (base comprise) ;
+   * - temps réel : supprimé après `emptyRoomRetentionSeconds` sans joueur connecté ;
+   * - asynchrone : la partie continue sans personne ; seule une salle d'attente vide expire, après
+   *   `asyncLobbyRetentionHours`.
+   */
   private refreshExpiry(room: Room): void {
-    const anyoneConnected = room.players.some((p) => p.connection !== null);
-    if (anyoneConnected) {
-      if (room.expiry) this.options.clock.clearTimeout(room.expiry);
-      room.expiry = null;
-    } else if (!room.expiry) {
-      room.expiry = this.options.clock.setTimeout(() => {
+    if (room.expiry) this.options.clock.clearTimeout(room.expiry);
+    room.expiry = null;
+    const { server } = gameConfig;
+    let ms: number | null = null;
+    if (room.phase === 'ended') {
+      const endedAt = room.endedAt ?? this.options.clock.now();
+      ms = endedAt + server.endedRoomRetentionHours * 3_600_000 - this.options.clock.now();
+    } else if (!room.players.some((p) => p.connection !== null)) {
+      if (room.mode === 'realtime') ms = server.emptyRoomRetentionSeconds * 1000;
+      else if (room.phase === 'lobby') ms = server.asyncLobbyRetentionHours * 3_600_000;
+    }
+    if (ms === null) return;
+    room.expiry = this.options.clock.setTimeout(
+      () => {
         room.expiry = null;
         this.closeRoom(room);
-      }, gameConfig.server.emptyRoomRetentionSeconds * 1000);
-    }
+      },
+      Math.max(0, ms),
+    );
   }
 
   private closeRoom(room: Room): void {
@@ -732,6 +829,161 @@ export class RoomManager {
     }
     if (this.rooms.delete(room.id)) {
       this.options.log?.('roomClosed', { room: roomLabel(room.id) });
+      const { store } = this.options;
+      if (store) this.write(room, () => store.deleteRoom(room.id));
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Persistance (jalon M9)
+  // -------------------------------------------------------------------------------------------
+
+  /** Écrit le salon (et un tour résolu, avec ses nouvelles lignes du journal) en tâche de fond. */
+  private persist(
+    room: Room,
+    turn?: { turn: number; state: GameState; orders: readonly Order[] },
+    events: readonly GameState['log'][number][] = [],
+  ): void {
+    const { store } = this.options;
+    if (!store || !this.rooms.has(room.id)) return;
+    // L'instantané est pris tout de suite : les écritures différées voient l'état de ce moment.
+    const snapshot = this.snapshot(room);
+    const turnCopy = turn && { ...turn, orders: [...turn.orders] };
+    const eventsCopy = [...events];
+    this.write(room, async () => {
+      await store.saveRoom(snapshot);
+      if (turnCopy) await store.saveTurn(room.id, turnCopy, eventsCopy);
+    });
+  }
+
+  private write(room: Room, task: () => Promise<void>): void {
+    this.writes = this.writes.then(task).catch((error: unknown) => {
+      this.options.log?.('storeError', {
+        room: roomLabel(room.id),
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
+
+  private snapshot(room: Room): Omit<StoredRoom, 'state'> {
+    const pending = (room.state?.players ?? room.players).flatMap(
+      (p) => room.pending.get(p.id) ?? [],
+    );
+    return {
+      id: room.id,
+      seed: room.seed,
+      mode: room.mode,
+      phase: room.phase,
+      creator: room.creator,
+      nextPlayerNumber: room.nextPlayerNumber,
+      phaseEndsAt: room.phaseEndsAt,
+      players: room.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        tokenDigest: p.tokenDigest?.toString('hex') ?? null,
+        hq: p.hq,
+        ready: p.ready,
+        left: p.left,
+        lastSeenAt: p.lastSeenAt,
+      })),
+      pending,
+      lastTurn:
+        room.tracks && room.combats && room.structureEvents
+          ? {
+              tracks: room.tracks,
+              combats: room.combats,
+              structureEvents: room.structureEvents,
+              rejected: Object.fromEntries(room.rejected),
+            }
+          : null,
+      pings: Object.fromEntries(room.pings),
+      endedAt: room.endedAt,
+    };
+  }
+
+  /**
+   * Reprise au démarrage du serveur : chaque salon gardé est recréé, sans joueur connecté. Une
+   * phase échue pendant l'arrêt se termine tout de suite ; en asynchrone, chaque tour manqué est
+   * résolu, dans l'ordre, avec les ordres durables (aucun tour perdu).
+   */
+  restore(stored: readonly StoredRoom[]): void {
+    for (const saved of stored) {
+      if (this.rooms.has(saved.id)) continue;
+      const pending = new Map<PlayerId, Order[]>();
+      for (const order of saved.pending) {
+        pending.set(order.player, [...(pending.get(order.player) ?? []), order]);
+      }
+      const room: Room = {
+        id: saved.id,
+        seed: saved.seed,
+        mode: saved.mode,
+        creator: saved.creator,
+        phase: saved.phase,
+        players: saved.players.map((p) => ({
+          id: p.id,
+          name: p.name,
+          tokenDigest: p.tokenDigest === null ? null : Buffer.from(p.tokenDigest, 'hex'),
+          connection: null,
+          ready: p.ready,
+          hq: p.hq,
+          left: p.left,
+          lastPingAt: -Infinity,
+          lastMessageAt: -Infinity,
+          lastSeenAt: p.lastSeenAt,
+        })),
+        nextPlayerNumber: saved.nextPlayerNumber,
+        timer: null,
+        phaseEndsAt: null,
+        expiry: null,
+        state: saved.state,
+        tracks: saved.lastTurn?.tracks ?? null,
+        combats: saved.lastTurn?.combats ?? null,
+        structureEvents: saved.lastTurn?.structureEvents ?? null,
+        pending,
+        rejected: new Map(
+          Object.entries(saved.lastTurn?.rejected ?? {}).map(([id, codes]) => [
+            id as PlayerId,
+            [...codes],
+          ]),
+        ),
+        pings: new Map(Object.entries(saved.pings).map(([id, n]) => [id as PlayerId, n])),
+        endedAt: saved.endedAt,
+      };
+      if (room.phase === 'playing' && !room.state) continue;
+      this.rooms.set(room.id, room);
+      this.options.log?.('roomRestored', { room: roomLabel(room.id), phase: room.phase });
+      const now = this.options.clock.now();
+      const due = saved.phaseEndsAt ?? now;
+      if (room.phase === 'placement') {
+        this.schedule(room, due - now, () => {
+          this.endPlacement(room);
+        });
+      } else if (room.phase === 'playing') {
+        this.catchUp(room, due);
+      }
+      this.refreshExpiry(room);
+    }
+  }
+
+  /** Résout les tours échus pendant l'arrêt, puis programme le suivant. */
+  private catchUp(room: Room, due: number): void {
+    let caughtUp = 0;
+    let next = due;
+    const now = this.options.clock.now();
+    while (room.phase === 'playing' && next <= now) {
+      room.phaseEndsAt = next;
+      this.resolveTurn(room);
+      caughtUp++;
+      // Temps réel : un seul tour rattrapé, la partie repart de maintenant.
+      if (room.mode === 'realtime') return;
+      next = dueOf(room);
+    }
+    if (caughtUp > 0) {
+      this.options.log?.('turnsCaughtUp', { room: roomLabel(room.id), turns: caughtUp });
+    } else {
+      this.schedule(room, next - now, () => {
+        this.resolveTurn(room);
+      });
     }
   }
 
@@ -739,6 +991,7 @@ export class RoomManager {
     const { phaseEndsAt } = room;
     return {
       id: room.id,
+      mode: room.mode,
       phase: room.phase,
       creator: room.creator,
       you: player.id,

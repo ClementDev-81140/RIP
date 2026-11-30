@@ -92,6 +92,8 @@ export const gameConfig = deepFreeze({
       dayEndHour: 22,
       /** DÉFAUT Q28 : fuseau horaire de référence pour la plage 8h-22h. */
       timeZone: 'Europe/Paris',
+      /** DÉFAUT Q74 : durée du placement secret des QG en asynchrone, en minutes. */
+      placementMinutes: 60,
     },
   },
 
@@ -657,6 +659,10 @@ export const gameConfig = deepFreeze({
     /** Octets aléatoires du lien de salon et du jeton de session (DÉFAUT Q48). */
     roomIdBytes: 16,
     sessionTokenBytes: 32,
+    /** DÉFAUT Q75 : salle d'attente asynchrone sans joueur connecté gardée ce nombre d'heures. */
+    asyncLobbyRetentionHours: 24,
+    /** DÉFAUT Q75 : partie finie gardée (classement, base de données) ce nombre d'heures. */
+    endedRoomRetentionHours: 48,
   },
 } as const);
 

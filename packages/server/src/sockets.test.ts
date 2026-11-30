@@ -15,7 +15,7 @@ import { originAllowed, parseAllowedOrigins } from './security.ts';
 
 const ORIGIN = 'http://localhost:5173';
 const clock = new ManualClock();
-const { app } = buildApp({ map: loadMap(), clock, allowedOrigins: [ORIGIN] });
+const { app } = await buildApp({ map: loadMap(), clock, allowedOrigins: [ORIGIN] });
 let url = '';
 const sockets: Socket[] = [];
 

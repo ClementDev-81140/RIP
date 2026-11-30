@@ -22,7 +22,7 @@ export function Home({
 
   const create = () => {
     saveName(cleanName);
-    send({ type: 'createRoom', name: cleanName });
+    send({ type: 'createRoom', name: cleanName, mode: 'realtime' });
   };
   const join = () => {
     if (linkRoom === null) return;

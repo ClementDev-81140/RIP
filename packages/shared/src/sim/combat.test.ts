@@ -226,7 +226,13 @@ describe('C2/C3 — 2 contre 1 (GDD § Résolution)', () => {
     const start = withBattalions(map, state, [
       [0, { x: 29, y: 10 }, { infantry: 100 }],
       [0, { x: 29, y: 10 }, { infantry: 100 }],
-      [1, { x: 30, y: 10 }, { infantry: 100 }],
+      // Seuil de repli fixé à 40 % restants : le cas du GDD ne dépend pas du défaut (Q59).
+      [
+        1,
+        { x: 30, y: 10 },
+        { infantry: 100 },
+        { withdraw: { kind: 'losses', remainingShare: 0.4 } },
+      ],
     ]);
     const { results } = run(map, start, 3);
     expect(report(results[0], 3)).toMatchObject({ flanked: false, lost: 24 });
@@ -321,8 +327,18 @@ describe('C6 — forêt retranchée (GDD § Postures, échec de charge)', () => 
   it('la charge échoue : la cavalerie est en déroute au 2e tour, l’infanterie perd < 10 %', () => {
     const { map, state } = arena({ cells: [{ at: { x: 30, y: 10 }, code: 'f' }] });
     const start = withBattalions(map, state, [
-      [0, { x: 29, y: 10 }, { cavalry: 100 }, { posture: 'charge' }],
-      [1, { x: 30, y: 10 }, { infantry: 100 }, { posture: 'hold', holdingTurns: 2 }],
+      [
+        0,
+        { x: 29, y: 10 },
+        { cavalry: 100 },
+        { posture: 'charge', withdraw: { kind: 'losses', remainingShare: 0.4 } },
+      ],
+      [
+        1,
+        { x: 30, y: 10 },
+        { infantry: 100 },
+        { posture: 'hold', holdingTurns: 2, withdraw: { kind: 'losses', remainingShare: 0.4 } },
+      ],
     ]);
     const { state: one, results } = run(map, start, 1);
     expect(report(results[0], 1)).toMatchObject({

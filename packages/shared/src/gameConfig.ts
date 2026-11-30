@@ -769,6 +769,11 @@ export const gameConfig = deepFreeze({
       messagesPerSecond: 8,
       burst: 20,
     },
+    /**
+     * Ordres en attente au plus par joueur et par tour (DÉFAUT Q86) : chaque ordre est validé
+     * contre les précédents, et un tour asynchrone dure une heure.
+     */
+    maxPendingOrdersPerTurn: 100,
     /** Longueur maximale du nom d'un joueur, en caractères (DÉFAUT Q48). */
     playerNameMaxLength: 20,
     /** Octets aléatoires du lien de salon et du jeton de session (DÉFAUT Q48). */

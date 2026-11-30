@@ -359,6 +359,33 @@ describe('partie en temps réel', () => {
     expect(h.last(a, 'game')?.pending).toHaveLength(2);
   });
 
+  it('plafonne les ordres en attente d’un joueur pour un tour (DÉFAUT Q86)', () => {
+    const h = new Harness();
+    const { a } = h.started();
+    h.send(a, {
+      type: 'recruit',
+      men: { infantry: 10, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 },
+    });
+    h.clock.advance(TURN_MS);
+    const battalion = h.game(a).battalions[0];
+    if (!battalion) throw new Error('bataillon absent');
+    const { maxPendingOrdersPerTurn } = gameConfig.server;
+    for (let i = 0; i < maxPendingOrdersPerTurn; i++) {
+      h.send(a, {
+        type: 'setPosture',
+        battalion: battalion.id,
+        posture: i % 2 ? 'hold' : 'march',
+      });
+      expect(h.last(a, 'order')).toEqual({ type: 'order', result: 'accepted' });
+    }
+    h.send(a, { type: 'setPosture', battalion: battalion.id, posture: 'hold' });
+    expect(h.last(a, 'order')).toMatchObject({ result: 'rejected', code: 'tooManyOrders' });
+    // Le tour suivant remet le compteur à zéro.
+    h.clock.advance(TURN_MS);
+    h.send(a, { type: 'setPosture', battalion: battalion.id, posture: 'hold' });
+    expect(h.last(a, 'order')).toEqual({ type: 'order', result: 'accepted' });
+  });
+
   it('reprend une partie avec le bon jeton, refuse un mauvais jeton', () => {
     const h = new Harness();
     const { a, b, roomId } = h.started();

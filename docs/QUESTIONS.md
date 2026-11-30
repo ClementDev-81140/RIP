@@ -668,6 +668,20 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Question** : quels réglages, avec quelles valeurs par défaut ?
 - **Défaut** : réglages gardés dans le navigateur (`localStorage`, clé `rip.settings`), ouverts depuis l'accueil et le menu de la partie. Taille du texte : normal, grand, très grand (×1 ; ×1,15 ; ×1,3), appliquée à l'interface seule, pas à la carte. Animations réduites : suit `prefers-reduced-motion` du système au départ ; coupe le rejeu automatique du tour (« Revoir le tour » reste) et les transitions de l'interface. Sons synthétisés (Web Audio, aucun fichier, voir `docs/refs/sons/SOURCES.md`) : clic de bouton, validation d'un ordre accepté, début de tour, contact (combat d'un de ses bataillons ou lieux), victoire ; chacun sous 1 s, gain crête au plus 0,2 ; volume à 30 % par défaut, bouton « Couper le son ».
 
+### Q86. Nombre d'ordres en attente par tour (relecture)
+
+- **Statut** : ouverte
+- **GDD** : rien sur un plafond d'ordres par tour.
+- **Question** : combien d'ordres un joueur peut-il mettre en attente dans un même tour ?
+- **Défaut** : 100 par joueur et par tour (`gameConfig.server.maxPendingOrdersPerTurn`), bots compris ; au-delà, refus `tooManyOrders`. Sans plafond, un client pouvait empiler des milliers d'ordres pendant un tour asynchrone d'une heure (8 messages par seconde), chacun validé contre tous les précédents : coût quadratique pour le serveur. Un bot en envoie une quinzaine au plus (pactes, poussées, un recrutement, un ou deux ordres par bataillon, 6 bataillons au plus).
+
+### Q87. Solo hors ligne (relecture)
+
+- **Statut** : ouverte
+- **GDD** : rien sur une partie sans serveur.
+- **Question** : comment jouer seul contre des bots sans serveur ni connexion ?
+- **Défaut** : le moteur du serveur (`RoomManager`, bots) tourne dans la page. Temps réel seulement (un tour asynchrone par heure n'a pas de sens hors ligne), tours de 30 s avec « Pause » et « Finir le tour » ; pause automatique quand l'onglet est caché. Une seule partie sauvegardée par navigateur (`localStorage`, environ 90 ko pour 8 joueurs : salon, dernier tour, heure de jeu), reprise au rechargement ou depuis l'accueil, sans rattraper le temps passé page fermée. Abandon ou fin de partie : sauvegarde effacée. Une nouvelle partie hors ligne remplace l'ancienne après confirmation. Pas d'historique des tours hors ligne.
+
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).

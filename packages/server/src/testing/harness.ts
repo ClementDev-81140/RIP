@@ -17,6 +17,7 @@ import {
 import { ManualClock, scaledClock } from '../clock.ts';
 import { loadMaps } from '../map.ts';
 import { RoomManager } from '../rooms.ts';
+import { nodeSecurity } from '../security.ts';
 import type { GameStore } from '../store.ts';
 
 /** Toutes les cartes, chargées une fois pour tous les tests ; `map` : Vaour, celle par défaut. */
@@ -70,6 +71,7 @@ export class Harness {
     this.clock = options.clock ?? new ManualClock(options.start ?? 0);
     this.rooms = new RoomManager({
       maps,
+      security: nodeSecurity,
       clock: options.scale ? scaledClock(this.clock, options.scale) : this.clock,
       store: options.store,
       seed: () => seed,

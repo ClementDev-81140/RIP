@@ -1,7 +1,7 @@
 /**
  * Accueil : reprendre une de ses parties, créer un salon (temps réel ou asynchrone, avec ses
- * options : carte, joueurs, durée du tour, couleur), lancer une partie solo contre des bots, ou
- * rejoindre le salon d'un lien.
+ * options : carte, joueurs, durée du tour, couleur), lancer une partie solo contre des bots (sur
+ * le serveur, ou hors ligne dans la page), ou rejoindre le salon d'un lien.
  */
 import {
   DEFAULT_MAP_ID,
@@ -38,6 +38,8 @@ export function Home({
   games,
   onResume,
   onSettings,
+  offlineSave,
+  onOffline,
 }: {
   /** Salon du lien ouvert (`?salle=…`). */
   invitedRoom: string | null;
@@ -48,6 +50,10 @@ export function Home({
   onResume: (game: SavedGame) => void;
   /** Ouvre les réglages (accessibilité, caméra, son ; jalon M10). */
   onSettings: () => void;
+  /** Une partie hors ligne est sauvegardée dans ce navigateur. */
+  offlineSave: boolean;
+  /** Solo hors ligne : nouvelle partie (`createSolo`) ou reprise de la sauvegarde (`null`). */
+  onOffline: (first: ClientMessage | null) => void;
 }) {
   const [name, setName] = useState(loadName);
   const [link, setLink] = useState('');
@@ -56,7 +62,7 @@ export function Home({
   const [maxPlayers, setMaxPlayers] = useState(mapCapacity(DEFAULT_MAP_ID));
   const [turnSeconds, setTurnSeconds] = useState<number>(gameConfig.clock.realtime.turnSeconds);
   const [color, setColor] = useState(0);
-  const [solo, setSolo] = useState(false);
+  const [solo, setSolo] = useState<'online' | 'offline' | null>(null);
   const cleanName = name.trim();
   const linkRoom = invitedRoom ?? roomIdFromInput(link);
   const ready = online && cleanName.length > 0;
@@ -71,17 +77,24 @@ export function Home({
     send({ type: 'joinRoom', roomId: linkRoom, name: cleanName });
   };
 
-  if (solo) {
+  if (solo !== null) {
+    const offline = solo === 'offline';
     return (
       <SoloSetup
         name={cleanName}
-        ready={ready}
+        ready={offline ? cleanName.length > 0 : ready}
+        offline={offline}
         send={(message) => {
           saveName(cleanName);
-          send(message);
+          if (offline) {
+            // Remplace la partie hors ligne sauvegardée, s'il y en a une (confirmée plus haut).
+            onOffline(message);
+          } else {
+            send(message);
+          }
         }}
         onBack={() => {
-          setSolo(false);
+          setSolo(null);
         }}
       />
     );
@@ -199,16 +212,49 @@ export function Home({
             </div>
             <div className="mt-6">
               <Title>Partie solo</Title>
-              <Button
-                className="w-full"
-                disabled={!ready}
-                data-testid="solo-open"
-                onClick={() => {
-                  setSolo(true);
-                }}
-              >
-                Jouer contre des bots
-              </Button>
+              {offlineSave && (
+                <Button
+                  primary
+                  className="mb-2 w-full"
+                  data-testid="offline-resume"
+                  onClick={() => {
+                    onOffline(null);
+                  }}
+                >
+                  Reprendre la partie hors ligne
+                </Button>
+              )}
+              <div className="flex gap-2">
+                <Button
+                  className="flex-1"
+                  disabled={!ready}
+                  data-testid="solo-open"
+                  onClick={() => {
+                    setSolo('online');
+                  }}
+                >
+                  En ligne
+                </Button>
+                <Button
+                  className="flex-1"
+                  disabled={cleanName.length === 0}
+                  data-testid="offline-open"
+                  onClick={() => {
+                    if (
+                      offlineSave &&
+                      !window.confirm('Une partie hors ligne est sauvegardée : la remplacer ?')
+                    ) {
+                      return;
+                    }
+                    setSolo('offline');
+                  }}
+                >
+                  Hors ligne
+                </Button>
+              </div>
+              <p className="mt-2 text-[12px] leading-4 text-[var(--hud-muted-text)]">
+                Hors ligne : sans serveur, la partie tourne et se sauvegarde dans ce navigateur.
+              </p>
             </div>
             <div className="mt-6">
               <Title>Rejoindre</Title>
@@ -227,7 +273,7 @@ export function Home({
         )}
         {!online && (
           <p className="mt-4 text-center text-[13px] text-[var(--menu-danger)]">
-            Connexion au serveur…
+            Connexion au serveur… Le solo hors ligne reste jouable.
           </p>
         )}
       </Panel>

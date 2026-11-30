@@ -573,7 +573,9 @@ export type OrderErrorCode =
   | 'notAllied'
   | 'invalidTrade'
   | 'tradeLimit'
-  | 'noPassage';
+  | 'noPassage'
+  /** Refus du serveur : trop d'ordres en attente ce tour (DÉFAUT Q86). */
+  | 'tooManyOrders';
 
 export interface OrderError {
   readonly code: OrderErrorCode;

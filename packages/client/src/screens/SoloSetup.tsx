@@ -1,7 +1,9 @@
 /**
  * Partie solo (jalon M9) : mode, carte, durée du tour et couleur (jalon M10-bis), puis 1 bot à la
  * capacité de la carte moins un (7 sur Vaour, 3 sur les cartes de 2 km), chacun avec sa
- * personnalité et sa difficulté. Les bots prennent les couleurs libres.
+ * personnalité et sa difficulté. Les bots prennent les couleurs libres. Hors ligne (relecture de
+ * M10) : la partie tourne dans la page, en temps réel seulement (DÉFAUT Q87), avec pause et «
+ * Finir le tour ».
  */
 import {
   BOT_DIFFICULTIES,
@@ -31,12 +33,15 @@ const select =
 export function SoloSetup({
   name,
   ready,
+  offline = false,
   send,
   onBack,
 }: {
   name: string;
-  /** Connecté et nom saisi. */
+  /** Connecté (ou hors ligne) et nom saisi. */
   ready: boolean;
+  /** Solo hors ligne : sans serveur, temps réel seulement. */
+  offline?: boolean;
   send: (message: ClientMessage) => void;
   onBack: () => void;
 }) {
@@ -53,19 +58,34 @@ export function SoloSetup({
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-[var(--menu-backdrop)] p-4">
       <Panel label="Partie solo" className="max-h-full w-[520px] max-w-full overflow-y-auto">
-        <Title>Partie solo</Title>
+        <Title>{offline ? 'Solo hors ligne' : 'Partie solo'}</Title>
         <p className="-mt-2 mb-4 text-[13px] text-[var(--hud-muted-text)]">
           Toi contre des bots, signalés comme tels. Ils ne voient que ce que leur joueur voit.
         </p>
 
-        <p className={`${caps} mb-1 text-[12px] text-[var(--hud-muted-text)]`}>Mode</p>
-        <Segmented
-          label="Mode"
-          options={MODE_OPTIONS}
-          value={mode}
-          onChange={setMode}
-          testId="solo-mode"
-        />
+        {offline ? (
+          <p
+            className="mb-5 text-[13px] leading-5 text-[var(--hud-button-text)]"
+            data-testid="solo-offline-hint"
+          >
+            Sans serveur ni connexion : la partie tourne dans ce navigateur et s’y sauvegarde. Tours
+            de 30 s, avec pause et « Finir le tour » ; elle s’arrête quand l’onglet est caché.
+          </p>
+        ) : (
+          <>
+            <p className={`${caps} mb-1 text-[12px] text-[var(--hud-muted-text)]`}>Mode</p>
+            <Segmented
+              label="Mode"
+              options={MODE_OPTIONS}
+              value={mode}
+              onChange={setMode}
+              testId="solo-mode"
+            />
+            <p className="mt-2 mb-5 text-[13px] leading-5 text-[var(--hud-button-text)]">
+              {MODE_HINTS[mode]}
+            </p>
+          </>
+        )}
         <OptionLabel>Carte</OptionLabel>
         <MapPicker
           value={map}
@@ -164,7 +184,15 @@ export function SoloSetup({
             disabled={!ready}
             data-testid="solo-start"
             onClick={() => {
-              send({ type: 'createSolo', name, mode, bots, map, turnSeconds, color });
+            send({
+              type: 'createSolo',
+              name,
+              mode: offline ? 'realtime' : mode,
+              bots,
+              map,
+              turnSeconds,
+              color,
+            });
             }}
           >
             Lancer la partie

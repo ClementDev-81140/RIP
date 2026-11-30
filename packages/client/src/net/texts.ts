@@ -71,4 +71,5 @@ export const orderErrorText: Record<OrderErrorCode, string> = {
   invalidTrade: 'Montant invalide.',
   tradeLimit: 'Plafond du tour : 50 % de l’Argent et 30 % de la réserve du début du tour.',
   noPassage: 'Pas de passage sur le territoire d’un partenaire de PNA.',
+  tooManyOrders: 'Trop d’ordres en attente pour ce tour : attends le prochain.',
 };

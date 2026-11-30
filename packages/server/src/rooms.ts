@@ -12,6 +12,9 @@
  *
  * Persistance (jalon M9) : chaque changement est écrit dans le `GameStore` en tâche de fond, dans
  * l'ordre, sans bloquer le jeu ; `restore` reprend les salons au démarrage, tours manqués compris.
+ *
+ * Sans dépendance à Node (relecture de M10) : le hasard et les empreintes de jeton arrivent par
+ * `security`. Le solo hors ligne exécute ce même module dans le navigateur.
  */
 import {
   advanceTurn,
@@ -51,7 +54,6 @@ import { decide, type BotOrder, type BotRole } from './bots/brain.ts';
 import type { Clock, TimerHandle } from './clock.ts';
 import type { MapRegistry } from './map.ts';
 import { nextResolution, resolutionsBetween } from './schedule.ts';
-import { randomId, randomSeed, roomLabel, tokenDigest, tokenMatches } from './security.ts';
 import type { GameStore, StoredRoom } from './store.ts';
 
 interface Player {
@@ -60,7 +62,7 @@ interface Player {
   /** Couleur (0 à 7, ordre du GDD), unique dans le salon (DÉFAUT Q93). */
   color: number;
   /** Empreinte du jeton de session ; `null` après un départ volontaire. */
-  tokenDigest: Buffer | null;
+  tokenDigest: string | null;
   connection: string | null;
   ready: boolean;
   /** QG proposé pendant le placement (index de cellule). */
@@ -131,16 +133,34 @@ export type RoomEvent =
   | 'storeError'
   | 'internalError';
 
+/**
+ * Hasard et empreintes des jetons, fournis par l'hôte : `node:crypto` sur le serveur
+ * (`nodeSecurity`), le navigateur pour le solo hors ligne.
+ */
+export interface RoomSecurity {
+  /** Identifiant aléatoire en base64url sans remplissage (lien de salon, jeton). */
+  readonly randomId: (bytes: number) => string;
+  /** Graine de partie. */
+  readonly randomSeed: () => number;
+  /** Empreinte d'un jeton, seule forme gardée (en mémoire comme en base). */
+  readonly tokenDigest: (token: string) => string;
+  /** Le jeton reçu correspond-il à l'empreinte ? (`false` pour `null`). */
+  readonly tokenMatches: (token: string, digest: string | null) => boolean;
+  /** Étiquette courte d'un salon pour les journaux, qui ne révèle pas son lien. */
+  readonly roomLabel: (roomId: string) => string;
+}
+
 export interface RoomManagerOptions {
   /** Cartes de simulation par identifiant (jalon M10-bis). */
   readonly maps: MapRegistry;
+  readonly security: RoomSecurity;
   readonly clock: Clock;
   readonly send: (connection: string, message: ServerMessage) => void;
   /** Divise la durée des tours (développement et tests de bout en bout). */
   readonly timeScale?: number | undefined;
   /** Divise la durée du placement (par défaut comme `timeScale`). */
   readonly placementTimeScale?: number | undefined;
-  /** Graine des parties (par défaut tirée par `node:crypto`). */
+  /** Graine des parties (par défaut `security.randomSeed`). */
   readonly seed?: (() => number) | undefined;
   /** Journal d'évènements : jamais de jeton, et le salon par une étiquette courte. */
   readonly log?: ((event: RoomEvent, details: Record<string, string | number>) => void) | undefined;
@@ -198,6 +218,18 @@ export class RoomManager {
     }
   }
 
+  /**
+   * Renvoie à une connexion l'état de son salon et de sa partie, échéances recalculées (solo hors
+   * ligne : après une pause, l'horloge a été arrêtée).
+   */
+  resend(connection: string): void {
+    const binding = this.connections.get(connection);
+    if (!binding) return;
+    const { room, player } = binding;
+    this.send(connection, { type: 'room', room: this.roomView(room, player) });
+    this.sendGame(room, player);
+  }
+
   /** Attend la fin des écritures en cours (tests, arrêt du serveur). */
   flush(): Promise<void> {
     return this.writes;
@@ -227,7 +259,7 @@ export class RoomManager {
     } catch (error) {
       const room = this.connections.get(connection)?.room;
       this.options.log?.('internalError', {
-        room: room ? roomLabel(room.id) : '-',
+        room: room ? this.options.security.roomLabel(room.id) : '-',
         message: message.type,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -333,11 +365,11 @@ export class RoomManager {
       this.error(connection, 'serverFull');
       return null;
     }
-    let id = randomId(gameConfig.server.roomIdBytes);
-    while (this.rooms.has(id)) id = randomId(gameConfig.server.roomIdBytes);
+    let id = this.options.security.randomId(gameConfig.server.roomIdBytes);
+    while (this.rooms.has(id)) id = this.options.security.randomId(gameConfig.server.roomIdBytes);
     const room: Room = {
       id,
-      seed: (this.options.seed ?? randomSeed)(),
+      seed: this.options.seed ? this.options.seed() : this.options.security.randomSeed(),
       mode,
       map: options.map,
       maxPlayers: options.maxPlayers,
@@ -360,7 +392,10 @@ export class RoomManager {
     };
     this.rooms.set(id, room);
     this.addPlayer(connection, room, name, color);
-    this.options.log?.('roomCreated', { room: roomLabel(id), map: room.map });
+    this.options.log?.('roomCreated', {
+      room: this.options.security.roomLabel(id),
+      map: room.map,
+    });
     return room;
   }
 
@@ -397,7 +432,10 @@ export class RoomManager {
         bot: profile,
       });
     }
-    this.options.log?.('soloCreated', { room: roomLabel(room.id), bots: bots.length });
+    this.options.log?.('soloCreated', {
+      room: this.options.security.roomLabel(room.id),
+      bots: bots.length,
+    });
     this.startPlacement(room);
   }
 
@@ -429,12 +467,12 @@ export class RoomManager {
   }
 
   private addPlayer(connection: string, room: Room, name: string, color: number): void {
-    const token = randomId(gameConfig.server.sessionTokenBytes);
+    const token = this.options.security.randomId(gameConfig.server.sessionTokenBytes);
     const player: Player = {
       id: `p${String(room.nextPlayerNumber++)}` as PlayerId,
       name,
       color,
-      tokenDigest: tokenDigest(token),
+      tokenDigest: this.options.security.tokenDigest(token),
       connection,
       ready: false,
       hq: null,
@@ -455,7 +493,9 @@ export class RoomManager {
 
   private resume(connection: string, roomId: string, token: string): void {
     const room = this.rooms.get(roomId);
-    const player = room?.players.find((p) => tokenMatches(token, p.tokenDigest));
+    const player = room?.players.find((p) =>
+      this.options.security.tokenMatches(token, p.tokenDigest),
+    );
     if (!room || !player) {
       this.error(connection, 'badSession');
       return;
@@ -577,7 +617,7 @@ export class RoomManager {
     this.refreshExpiry(room);
     this.persist(room);
     this.options.log?.('placementStarted', {
-      room: roomLabel(room.id),
+      room: this.options.security.roomLabel(room.id),
       players: room.players.length,
     });
     this.broadcastRoom(room);
@@ -658,7 +698,10 @@ export class RoomManager {
     const setups = active.flatMap((player, i) => {
       const hq = hqs[i] ?? null;
       if (hq === null) {
-        this.options.log?.('hqUnplaced', { room: roomLabel(room.id), player: player.id });
+        this.options.log?.('hqUnplaced', {
+          room: this.options.security.roomLabel(room.id),
+          player: player.id,
+        });
         return [];
       }
       player.hq = hq;
@@ -672,7 +715,10 @@ export class RoomManager {
     }
     room.state = created.state;
     room.phase = 'playing';
-    this.options.log?.('gameStarted', { room: roomLabel(room.id), players: setups.length });
+    this.options.log?.('gameStarted', {
+      room: this.options.security.roomLabel(room.id),
+      players: setups.length,
+    });
     this.scheduleTurn(room, this.options.clock.now());
     this.refreshExpiry(room);
     this.persist(room, { turn: 0, state: created.state, orders: [] }, created.state.log);
@@ -746,6 +792,7 @@ export class RoomManager {
     if (!state.players.some((p) => p.id === player.id)) return 'wrongPhase';
     const order: Order = { ...message, player: player.id };
     const pending = room.pending.get(player.id) ?? [];
+    if (pending.length >= gameConfig.server.maxPendingOrdersPerTurn) return 'tooManyOrders';
     // L'ordre est validé contre l'état qu'il trouvera au prochain tour : celui-ci plus les ordres
     // déjà acceptés du même joueur (les ordres d'un joueur ne dépendent pas de ceux des autres).
     let preview = state;
@@ -1014,7 +1061,10 @@ export class RoomManager {
       room.phase = 'ended';
       // Rattrapage après redémarrage : la partie a fini à l'heure prévue, pas à la reprise.
       room.endedAt = Math.min(due, this.options.clock.now());
-      this.options.log?.('gameEnded', { room: roomLabel(room.id), turn: result.state.turn });
+      this.options.log?.('gameEnded', {
+        room: this.options.security.roomLabel(room.id),
+        turn: result.state.turn,
+      });
       this.refreshExpiry(room);
       this.broadcastRoom(room);
     } else {
@@ -1050,7 +1100,7 @@ export class RoomManager {
       task();
     } catch (error) {
       this.options.log?.('internalError', {
-        room: roomLabel(room.id),
+        room: this.options.security.roomLabel(room.id),
         message: step,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -1109,7 +1159,7 @@ export class RoomManager {
       player.connection = null;
     }
     if (this.rooms.delete(room.id)) {
-      this.options.log?.('roomClosed', { room: roomLabel(room.id) });
+      this.options.log?.('roomClosed', { room: this.options.security.roomLabel(room.id) });
       const { store } = this.options;
       if (store) this.write(room, () => store.deleteRoom(room.id));
     }
@@ -1140,7 +1190,7 @@ export class RoomManager {
   private write(room: Room, task: () => Promise<void>): void {
     this.writes = this.writes.then(task).catch((error: unknown) => {
       this.options.log?.('storeError', {
-        room: roomLabel(room.id),
+        room: this.options.security.roomLabel(room.id),
         message: error instanceof Error ? error.message : String(error),
       });
     });
@@ -1165,7 +1215,7 @@ export class RoomManager {
         id: p.id,
         name: p.name,
         color: p.color,
-        tokenDigest: p.tokenDigest?.toString('hex') ?? null,
+        tokenDigest: p.tokenDigest,
         hq: p.hq,
         ready: p.ready,
         left: p.left,
@@ -1218,7 +1268,7 @@ export class RoomManager {
           id: p.id,
           name: p.name,
           color: p.color,
-          tokenDigest: p.tokenDigest === null ? null : Buffer.from(p.tokenDigest, 'hex'),
+          tokenDigest: p.tokenDigest,
           connection: null,
           ready: p.ready,
           hq: p.hq,
@@ -1249,7 +1299,10 @@ export class RoomManager {
       };
       if (room.phase === 'playing' && !room.state) continue;
       this.rooms.set(room.id, room);
-      this.options.log?.('roomRestored', { room: roomLabel(room.id), phase: room.phase });
+      this.options.log?.('roomRestored', {
+        room: this.options.security.roomLabel(room.id),
+        phase: room.phase,
+      });
       const now = this.options.clock.now();
       const due = saved.phaseEndsAt ?? now;
       if (room.phase === 'placement') {
@@ -1279,7 +1332,10 @@ export class RoomManager {
       next = dueOf(room);
     }
     if (caughtUp > 0) {
-      this.options.log?.('turnsCaughtUp', { room: roomLabel(room.id), turns: caughtUp });
+      this.options.log?.('turnsCaughtUp', {
+        room: this.options.security.roomLabel(room.id),
+        turns: caughtUp,
+      });
     } else {
       this.schedule(room, next - now, () => {
         this.resolveTurn(room);

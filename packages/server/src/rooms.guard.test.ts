@@ -6,6 +6,7 @@ import type { ServerMessage } from '@rip/shared';
 import { describe, expect, it } from 'vitest';
 import { ManualClock } from './clock.ts';
 import { RoomManager } from './rooms.ts';
+import { nodeSecurity } from './security.ts';
 import { HQ_A, HQ_B, TURN_MS, map } from './testing/harness.ts';
 
 function setup(shouldThrow: (message: ServerMessage) => boolean) {
@@ -14,6 +15,7 @@ function setup(shouldThrow: (message: ServerMessage) => boolean) {
   const logs: { event: string; details: Record<string, unknown> }[] = [];
   const rooms = new RoomManager({
     map,
+    security: nodeSecurity,
     clock,
     seed: () => 7,
     log: (event, details) => {

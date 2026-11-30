@@ -17,7 +17,7 @@ export interface Clock {
 
 /** Horloge réelle du processus. */
 export function systemClock(): Clock {
-  const timers = new Map<number, NodeJS.Timeout>();
+  const timers = new Map<number, ReturnType<typeof setTimeout>>();
   let nextId = 1;
   return {
     now: () => Date.now(),

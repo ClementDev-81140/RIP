@@ -6,6 +6,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { gameConfig } from '@rip/shared';
 import type { Clock } from './clock.ts';
+import type { RoomSecurity } from './rooms.ts';
 
 /** Identifiant aléatoire en base64url, sans remplissage. */
 export const randomId = (bytes: number): string => randomBytes(bytes).toString('base64url');
@@ -13,18 +14,30 @@ export const randomId = (bytes: number): string => randomBytes(bytes).toString('
 /** Graine de partie, tirée à la création du salon. */
 export const randomSeed = (): number => randomInt(0, 2 ** 31 - 1);
 
-/** Empreinte d'un jeton (seule forme conservée en mémoire). */
-export const tokenDigest = (token: string): Buffer => createHash('sha256').update(token).digest();
+/** Empreinte SHA-256 d'un jeton, en hexadécimal (seule forme conservée). */
+export const tokenDigest = (token: string): string =>
+  createHash('sha256').update(token).digest('hex');
 
 /** Comparaison à temps constant d'un jeton reçu avec une empreinte. */
-export function tokenMatches(token: string, digest: Buffer | null): boolean {
+export function tokenMatches(token: string, digest: string | null): boolean {
   if (digest === null) return false;
-  return timingSafeEqual(tokenDigest(token), digest);
+  const expected = Buffer.from(digest, 'hex');
+  const received = createHash('sha256').update(token).digest();
+  return expected.length === received.length && timingSafeEqual(received, expected);
 }
 
 /** Étiquette courte d'un salon pour les journaux, qui ne révèle pas son lien. */
 export const roomLabel = (roomId: string): string =>
   createHash('sha256').update(roomId).digest('hex').slice(0, 8);
+
+/** Hasard et empreintes du serveur, par `node:crypto`. */
+export const nodeSecurity: RoomSecurity = {
+  randomId,
+  randomSeed,
+  tokenDigest,
+  tokenMatches,
+  roomLabel,
+};
 
 /** Seau à jetons : `burst` messages d'avance, puis `perSecond` par seconde. */
 export class TokenBucket {

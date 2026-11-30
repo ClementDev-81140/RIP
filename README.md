@@ -12,26 +12,28 @@ pnpm install
 
 ## Commandes
 
-| Commande                                | Rôle                                                                              |
-| --------------------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm lint`                             | ESLint et vérification Prettier                                                   |
-| `pnpm format`                           | Formatage Prettier                                                                |
-| `pnpm typecheck`                        | Vérification des types de tous les paquets                                        |
-| `pnpm test`                             | Tests Vitest                                                                      |
-| `pnpm build`                            | Build de tous les paquets                                                         |
-| `pnpm --filter @rip/server dev`         | Serveur de jeu sur les sources (port 3000) : salons, placement, parties           |
-| `pnpm --filter @rip/client dev`         | Client en développement (port 5173), qui relaie `/socket.io` vers le serveur      |
-| `pnpm --filter @rip/client e2e`         | Test de bout en bout : deux navigateurs jouent une partie accélérée (Chromium)    |
-| `pnpm --filter @rip/client e2e:solo`    | Test de bout en bout du jalon M9 : solo contre des bots, mode asynchrone accéléré |
-| `pnpm --filter @rip/client e2e:huit`    | Test de bout en bout du jalon M10 : partie à 8 joueurs, réglages d'accessibilité  |
-| `pnpm --filter @rip/client capture`     | Captures `docs/refs/rendu/client-*.png` de la démonstration (Playwright)          |
-| `pnpm --filter @rip/server start`       | Serveur compilé (après `pnpm build`)                                              |
-| `pnpm --filter @rip/server db:migrate`  | Crée ou met à jour les tables PostgreSQL (`DATABASE_URL`)                         |
-| `pnpm --filter @rip/server db:generate` | Régénère le client Prisma (fait aussi par `pnpm install`)                         |
-| `pnpm --filter @rip/server test:pg`     | Test d'intégration sur une vraie base PostgreSQL (`DATABASE_URL`, hors CI)        |
-| `pnpm --filter mapgen fetch-data`       | Télécharge les données brutes de la carte (réseau)                                |
-| `pnpm --filter mapgen generate`         | Régénère `packages/mapgen/maps/vaour.json` et `vaour-buildings.json`, sans réseau |
-| `pnpm --filter @rip/client preview:png` | Redessine `docs/refs/map-preview.png`                                             |
+| Commande                                  | Rôle                                                                               |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| `pnpm lint`                               | ESLint et vérification Prettier                                                    |
+| `pnpm format`                             | Formatage Prettier                                                                 |
+| `pnpm typecheck`                          | Vérification des types de tous les paquets                                         |
+| `pnpm test`                               | Tests Vitest                                                                       |
+| `pnpm build`                              | Build de tous les paquets                                                          |
+| `pnpm --filter @rip/server dev`           | Serveur de jeu sur les sources (port 3000) : salons, placement, parties            |
+| `pnpm --filter @rip/client dev`           | Client en développement (port 5173), qui relaie `/socket.io` vers le serveur       |
+| `pnpm --filter @rip/client e2e`           | Test de bout en bout : deux navigateurs jouent une partie accélérée (Chromium)     |
+| `pnpm --filter @rip/client e2e:solo`      | Test de bout en bout du jalon M9 : solo contre des bots, mode asynchrone accéléré  |
+| `pnpm --filter @rip/client e2e:huit`      | Test de bout en bout du jalon M10 : partie à 8 joueurs, réglages d'accessibilité   |
+| `pnpm --filter @rip/client e2e:horsligne` | Test de bout en bout du solo hors ligne, sans serveur de jeu                       |
+| `pnpm --filter @rip/server fuzz`          | Parties au hasard (messages faux ou absurdes, absences, redémarrage) et invariants |
+| `pnpm --filter @rip/client capture`       | Captures `docs/refs/rendu/client-*.png` de la démonstration (Playwright)           |
+| `pnpm --filter @rip/server start`         | Serveur compilé (après `pnpm build`)                                               |
+| `pnpm --filter @rip/server db:migrate`    | Crée ou met à jour les tables PostgreSQL (`DATABASE_URL`)                          |
+| `pnpm --filter @rip/server db:generate`   | Régénère le client Prisma (fait aussi par `pnpm install`)                          |
+| `pnpm --filter @rip/server test:pg`       | Test d'intégration sur une vraie base PostgreSQL (`DATABASE_URL`, hors CI)         |
+| `pnpm --filter mapgen fetch-data`         | Télécharge les données brutes de la carte (réseau)                                 |
+| `pnpm --filter mapgen generate`           | Régénère `packages/mapgen/maps/vaour.json` et `vaour-buildings.json`, sans réseau  |
+| `pnpm --filter @rip/client preview:png`   | Redessine `docs/refs/map-preview.png`                                              |
 
 ## Paquets
 
@@ -60,6 +62,10 @@ RIP_TIME_SCALE=10 pnpm --filter @rip/server dev     # tours de 3 s
 ```
 
 En asynchrone, un tour tombe à chaque heure pile de 9 h à 22 h (heure de Paris). Ferme l'onglet quand tu veux : tes ordres partent quand même, et « Mes parties », sur l'accueil, te ramène dans la partie (le jeton est gardé dans ce navigateur). Pour une partie asynchrone en quelques minutes : `RIP_CLOCK_SCALE=180 pnpm --filter @rip/server dev` (une heure de jeu en 20 s). Avec une base de données (ci-dessous), la partie survit aussi à un redémarrage du serveur. Le navigateur ne parle qu'au serveur Vite, qui relaie `/socket.io` vers le serveur de jeu (`RIP_SERVER_URL`, par défaut `http://localhost:3000`).
+
+### Solo hors ligne
+
+Sans serveur de jeu ni connexion : `pnpm --filter @rip/client dev` suffit (ou le client construit, servi tel quel). Sur l'accueil : ton nom, « Hors ligne », 1 à 7 bots, « Lancer la partie ». Le moteur du serveur (`RoomManager` et les bots) tourne alors dans la page, chargé à la demande. Temps réel seulement (tours de 30 s), avec « Pause » et « Finir le tour » en haut de l'écran ; la partie s'arrête quand l'onglet est caché. Elle est sauvegardée dans ce navigateur (`localStorage`, une seule partie) : un rechargement la reprend au même tour, « Garder et revenir à l'accueil » (menu) la met de côté, « Reprendre la partie hors ligne » la rouvre. Rien n'est rattrapé pendant que la page est fermée. « Abandonner la partie » ou la fin de partie effacent la sauvegarde.
 
 Variables du serveur :
 
@@ -101,6 +107,10 @@ Pour voir une partie asynchrone se jouer en quelques secondes : `RIP_CLOCK_SCALE
 Le test de bout en bout (`pnpm --filter @rip/client e2e`, environ 3 à 5 minutes) demande Chromium : `npx playwright install chromium` dans `packages/client`, avec ses bibliothèques système. Il ne tourne pas en CI. `--captures` écrit les captures `docs/refs/salons/m4-*.png` `docs/refs/bataillons/m5-*.png` et `docs/refs/combat/m6-*.png`. Sur une machine lente, `E2E_TIME_SCALE=5` allonge les tours (6 s au lieu de 3 s).
 
 `pnpm --filter @rip/client e2e:solo` (environ 4 minutes) joue une partie solo contre 4 bots jusqu'au classement, puis une partie solo asynchrone avec une horloge accélérée : minuteur à l'heure de Paris, ordre durable, onglet fermé pendant la résolution, reprise par « Mes parties », rejeu du tour. `--captures` écrit `docs/refs/m9/*.png`.
+
+`pnpm --filter @rip/client e2e:horsligne` (environ 2 minutes) lance le client seul, sans serveur de jeu, et joue un solo hors ligne : pause, « Finir le tour », rechargement de la page, retour à l'accueil et reprise, partie jusqu'au classement, sauvegarde effacée en quittant, aucune requête `/socket.io` pendant la partie. `E2E_BUILD=1` le joue sur le client construit (`pnpm build`) ; `--captures` écrit `docs/refs/m10/horsligne-*.png`.
+
+`pnpm --filter @rip/server fuzz [parties] [graine]` joue des parties complètes où des joueurs envoient au hasard des messages plausibles, faux ou absurdes (passés par `parseClientMessage`), avec des bots, des absences, des reprises et un redémarrage du serveur au milieu ; il vérifie les invariants de l'état et des vues après chaque tour, et que la partie redémarrée finit comme celle sans redémarrage. `FUZZ_DEBUG=1` détaille un écart.
 
 `pnpm --filter @rip/client e2e:huit` (environ 3 minutes) joue une partie à 8 joueurs (un humain et 7 bots) jusqu'au classement, en passant par les réglages : taille du texte, motifs daltoniens (8 motifs distincts), animations réduites, caméra inclinée. `--captures` écrit `docs/refs/m10/*.png` : carte et vue de jeu avec et sans motifs, vue de dessus et vue inclinée, et leurs versions simulées en protanopie, deutéranopie et tritanopie.
 

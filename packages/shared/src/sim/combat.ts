@@ -20,17 +20,28 @@ import { dominantType, speedOn, strength, visionRange } from './battalions.ts';
 import { retreatPath } from './retreat.ts';
 import { seenBy, type Viewer } from './vision.ts';
 import { cellDistance, type SimMap } from './simMap.ts';
-import type { BattalionCombatReport, CombatOutcome, CombatReport, SiegeReport } from './state.ts';
+import { hostileIn } from './diplomacy.ts';
+import type {
+  BattalionCombatReport,
+  CombatOutcome,
+  CombatReport,
+  DiplomacyState,
+  SiegeReport,
+} from './state.ts';
 import type { WorkBattalion, World } from './world.ts';
 
 const EPSILON = 1e-9;
 const config = gameConfig.combat;
 
 /**
- * Deux joueurs (indices) sont-ils ennemis ? Sans diplomatie (jalon M8), tout autre joueur l'est.
- * Toute règle qui oppose deux camps passe par ici.
+ * Deux joueurs (indices) sont-ils ennemis ? Deux joueurs différents sans pacte (jalon M8). Pendant
+ * un tour, toute règle qui oppose deux camps passe par `world.hostile`, construit sur cette règle.
  */
-export const areHostile = (a: number, b: number): boolean => a !== b;
+export const areHostile = (
+  diplomacy: Pick<DiplomacyState, 'pacts'>,
+  a: number,
+  b: number,
+): boolean => hostileIn(diplomacy)(a, b);
 
 /** Distance de contact : les 8 voisines ou la même cellule (DÉFAUT Q57). */
 export const chebyshev = (map: SimMap, a: number, b: number): number =>
@@ -85,17 +96,21 @@ export const isEntrenched = (world: World, battalion: WorkBattalion): boolean =>
   (battalion.posture === 'hold' &&
     battalion.holdingTurns >= config.failedCharge.entrenchedAfterHoldTurns);
 
-/** Ce que voit un camp : ses bataillons à leur cellule et les garnisons de ses lieux. */
+/**
+ * Ce que voit un camp : ses bataillons à leur cellule et les garnisons de ses lieux, plus ceux de
+ * ses alliés (vision partagée, non transitive).
+ */
 function viewersOf(world: World, owner: number, cells: readonly number[]): Viewer[] {
   const viewers: Viewer[] = [];
   world.battalions.forEach((battalion, i) => {
-    if (battalion.owner === owner && strength(battalion.men) > 0) {
+    if (world.friendly(owner, battalion.owner) && strength(battalion.men) > 0) {
       viewers.push({ cell: cells[i] ?? battalion.cell, range: visionRange(battalion.men) });
     }
   });
   const garrisonRange = gameConfig.battalions.types[gameConfig.vision.garrisonVisionType].vision;
   for (const place of world.places) {
-    if (place.garrison > 0 && world.owner[place.cell] === owner + 1) {
+    const holder = (world.owner[place.cell] ?? 0) - 1;
+    if (place.garrison > 0 && holder >= 0 && world.friendly(owner, holder)) {
       viewers.push({ cell: place.cell, range: garrisonRange });
     }
   }
@@ -140,6 +155,8 @@ export function startCombat(world: World): CombatTurn & {
   readonly garrisonLoss: number[];
   readonly records: CombatRecord[];
   readonly besieged: Set<number>;
+  /** Dégâts infligés aux garnisons pendant le tour, par identifiant de bataillon. */
+  readonly damageById: ReadonlyMap<number, number>;
   readonly menAtStart: number[];
   readonly compositionAtStart: Readonly<Record<BattalionType, number>>[];
 } {
@@ -161,6 +178,7 @@ export function startCombat(world: World): CombatTurn & {
     lastOpponents: [],
   }));
   const besieged = new Set<number>();
+  const damageById = new Map<number, number>();
   let engaged = new Set<number>();
   let previousPairs = new Set<string>();
   const startCells = world.battalions.map((b) => b.cell);
@@ -224,7 +242,12 @@ export function startCombat(world: World): CombatTurn & {
         ? config.ambushAttackMultiplier
         : 1;
     return (
-      sum * postureAttack * (1 + attacker.experience) * (1 - attacker.disorganization) * ambush
+      sum *
+      postureAttack *
+      (1 + attacker.experience) *
+      (1 - attacker.disorganization) *
+      ambush *
+      (world.attackMod[attacker.owner] ?? 1)
     );
   }
 
@@ -237,13 +260,34 @@ export function startCombat(world: World): CombatTurn & {
         postureDefense(battalion) *
         combatTerrain(world, battalion.cell).defense *
         fortifiedPostMultiplier(world, battalion.owner, battalion.cell) *
-        (1 - battalion.disorganization),
+        (1 - battalion.disorganization) *
+        (world.defenseMod[battalion.owner] ?? 1),
     );
   };
 
   /** Part des hommes qui combattent, selon le terrain de leur cellule (largeur de front). */
   const frontShare = (cell: number, menCount: number) =>
     menCount > 0 ? Math.min(1, combatTerrain(world, cell).frontWidth / menCount) : 0;
+
+  /**
+   * Hommes du camp d'un bataillon sur sa cellule : les bataillons empilés du joueur et de ses
+   * alliés partagent la largeur de front (GDD § Ce qui se partage entre alliés).
+   */
+  const stackMen = (i: number): number => {
+    const battalion = battalionAt(i);
+    let sum = 0;
+    for (let j = 0; j < n; j++) {
+      const other = battalionAt(j);
+      if (
+        alive(j) &&
+        other.cell === battalion.cell &&
+        world.friendly(battalion.owner, other.owner)
+      ) {
+        sum += total0[j] ?? 0;
+      }
+    }
+    return sum;
+  };
 
   /** Pertes réparties sur les types, artillerie escortée ou non (§ Artillerie, DÉFAUT Q13). */
   const escortFactor = (i: number): number => {
@@ -282,7 +326,7 @@ export function startCombat(world: World): CombatTurn & {
     const y = Math.floor(battalion.cell / map.width);
     const hostiles = world.battalions
       .map((other, j) => ({ other, j }))
-      .filter(({ other, j }) => alive(j) && areHostile(battalion.owner, other.owner));
+      .filter(({ other, j }) => alive(j) && world.hostile(battalion.owner, other.owner));
     for (let ny = y - 1; ny <= y + 1; ny++) {
       for (let nx = x - 1; nx <= x + 1; nx++) {
         if ((nx === x && ny === y) || nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) {
@@ -314,7 +358,7 @@ export function startCombat(world: World): CombatTurn & {
       for (let j = i + 1; j < n; j++) {
         if (!alive(j)) continue;
         const b = battalionAt(j);
-        if (!areHostile(a.owner, b.owner)) continue;
+        if (!world.hostile(a.owner, b.owner)) continue;
         if (chebyshev(map, a.cell, b.cell) > config.contactDistanceCells) continue;
         opponents[i]?.push(j);
         opponents[j]?.push(i);
@@ -325,7 +369,7 @@ export function startCombat(world: World): CombatTurn & {
         const placeOwner = (world.owner[a.cell] ?? 0) - 1;
         if (
           placeOwner >= 0 &&
-          areHostile(a.owner, placeOwner) &&
+          world.hostile(a.owner, placeOwner) &&
           (garrison0[placeIndex] ?? 0) - (garrisonLoss[placeIndex] ?? 0) > EPSILON
         ) {
           sieges[i]?.push(placeIndex);
@@ -404,7 +448,7 @@ export function startCombat(world: World): CombatTurn & {
         for (const a of attackers) {
           const attacker = battalionAt(a);
           const share_ = allocation(a, target);
-          const front = frontShare(attacker.cell, total0[a] ?? 0);
+          const front = frontShare(attacker.cell, stackMen(a));
           contributions.push({
             amount: power(a, target) * front * share_,
             men: (total0[a] ?? 0) * front * share_,
@@ -462,7 +506,7 @@ export function startCombat(world: World): CombatTurn & {
         const parts = list.map((a) => {
           const battalion = battalionAt(a);
           const share_ = allocation(a, target);
-          const front = frontShare(battalion.cell, total0[a] ?? 0);
+          const front = frontShare(battalion.cell, stackMen(a));
           fighting += (total0[a] ?? 0) * front * share_;
           return power(a, target) * front * share_;
         });
@@ -475,9 +519,19 @@ export function startCombat(world: World): CombatTurn & {
           gameConfig.battalions.types[config.siege.garrisonType].defense *
           terrain.defense *
           wallMultiplier(world, place.cell, holder) *
-          fortifiedPostMultiplier(world, holder, place.cell);
+          fortifiedPostMultiplier(world, holder, place.cell) *
+          (world.defenseMod[holder] ?? 1);
         garrisonLoss[p] =
           (garrisonLoss[p] ?? 0) + (config.lossCoefficient * incoming * share) / garrisonDefense;
+        // Dégâts de chaque assiégeant, pour départager une capture à plusieurs (§ Cas limites).
+        list.forEach((a, k) => {
+          const id = battalionAt(a).id;
+          damageById.set(
+            id,
+            (damageById.get(id) ?? 0) +
+              (config.lossCoefficient * (parts[k] ?? 0) * squeeze * share) / garrisonDefense,
+          );
+        });
       }
 
       // Artillerie (§ Artillerie) : à portée, hors mêlée, sur l'ennemi le plus proche.
@@ -489,7 +543,7 @@ export function startCombat(world: World): CombatTurn & {
         let target = -1;
         let best = Infinity;
         for (let b = 0; b < n; b++) {
-          if (!alive(b) || !areHostile(shooter.owner, battalionAt(b).owner)) continue;
+          if (!alive(b) || !world.hostile(shooter.owner, battalionAt(b).owner)) continue;
           const distance = cellDistance(map, shooter.cell, battalionAt(b).cell);
           if (distance <= artillery.rangeCells && distance < best) {
             best = distance;
@@ -519,6 +573,7 @@ export function startCombat(world: World): CombatTurn & {
           vsHold *
           (1 + shooter.experience) *
           (1 - shooter.disorganization) *
+          (world.attackMod[shooter.owner] ?? 1) *
           (seen ? 1 : artillery.blindFireDamageShare);
         lossRate[target] =
           (lossRate[target] ?? 0) +
@@ -544,6 +599,7 @@ export function startCombat(world: World): CombatTurn & {
     garrisonLoss,
     records,
     besieged,
+    damageById,
     menAtStart: total0,
     compositionAtStart: men0,
   };
@@ -846,22 +902,40 @@ export function captureSieges(
   moved: ReadonlySet<number>,
   transfer: (cell: number, playerIndex: number) => void,
   reports: CombatReport[],
+  damageById: ReadonlyMap<number, number> = new Map(),
 ): void {
   const { map } = world;
   const radius = config.siege.captureRadiusCells;
+  // Capture à plusieurs (GDD § Cas limites) : parmi les bataillons qui peuvent prendre le lieu, le
+  // plus gros effectif l'emporte, puis celui qui a infligé le plus de dégâts à la garnison.
+  const takers = new Map<number, WorkBattalion>();
   for (const battalion of world.battalions) {
     const p = world.placeAt.get(battalion.cell);
     if (p === undefined || moved.has(battalion.id)) continue;
     const place = world.places[p];
     const previous = (world.owner[battalion.cell] ?? 0) - 1;
-    if (!place || previous < 0 || !areHostile(battalion.owner, previous)) continue;
+    if (!place || previous < 0 || !world.hostile(battalion.owner, previous)) continue;
     if (place.garrison > EPSILON) continue;
     const contested = world.battalions.some(
       (other) =>
-        areHostile(battalion.owner, other.owner) &&
+        world.hostile(battalion.owner, other.owner) &&
         chebyshev(map, other.cell, battalion.cell) <= config.contactDistanceCells,
     );
     if (contested) continue;
+    const best = takers.get(p);
+    const men = strength(battalion.men);
+    const bestMen = best ? strength(best.men) : -1;
+    const better =
+      !best ||
+      men > bestMen + EPSILON ||
+      (Math.abs(men - bestMen) <= EPSILON &&
+        (damageById.get(battalion.id) ?? 0) > (damageById.get(best.id) ?? 0) + EPSILON);
+    if (better) takers.set(p, battalion);
+  }
+  for (const [p, battalion] of [...takers].sort((x, y) => x[0] - y[0])) {
+    const place = world.places[p];
+    const previous = (world.owner[battalion.cell] ?? 0) - 1;
+    if (!place || previous < 0) continue;
     transfer(place.cell, battalion.owner);
     place.garrison = 0;
     const r = Math.ceil(radius);

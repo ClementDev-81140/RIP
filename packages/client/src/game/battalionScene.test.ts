@@ -13,6 +13,7 @@ import {
   trackPosition,
   updateGhosts,
 } from './battalionScene.ts';
+import { noDiplomacy } from './testing/viewDefaults.ts';
 
 const W = 10;
 const TICKS = gameConfig.clock.microTicksPerTurn;
@@ -49,6 +50,7 @@ const view = (overrides: Partial<GameView> = {}): GameView => ({
   ownerRuns: [],
   places: [{ cell: 55, type: 'hq', garrison: 10 }],
   ranking: null,
+  ...noDiplomacy,
   buildings: [],
   structures: [],
   brokenBridges: [],

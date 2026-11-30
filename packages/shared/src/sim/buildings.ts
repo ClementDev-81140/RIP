@@ -389,6 +389,16 @@ export function advanceStructures(
       battalion.demolishTarget = -1;
       continue;
     }
+    if (
+      target !== 'naturalBridge' &&
+      target.owner >= 0 &&
+      target.owner !== battalion.owner &&
+      !areHostile(battalion.owner, target.owner)
+    ) {
+      // Devenu allié ou partenaire de PNA : la démolition s'arrête (GDD § Diplomatie).
+      battalion.demolishTarget = -1;
+      continue;
+    }
     if (engaged.has(battalion.id) || battalion.routed) continue;
     const cells =
       target === 'naturalBridge'

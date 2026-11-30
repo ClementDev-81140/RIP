@@ -6,6 +6,7 @@
  * d'exception. L'Argent est dépensé au lancement.
  */
 import { gameConfig } from '../gameConfig.ts';
+import { relationOf } from './diplomacy.ts';
 import { HEAVY_BUILDING_TYPES, LIGHT_STRUCTURE_TYPES } from '../types.ts';
 import {
   chebyshev,
@@ -320,6 +321,21 @@ function demolish(
     if (battalion.routed) return reject('routed', 'Ce bataillon est en déroute : il n’obéit plus.');
     if (!hasDemolitionTarget(toWorld(map, state), live, cell)) {
       return reject('nothingToDemolish', 'Rien à démolir ici (le QG est indestructible).');
+    }
+    // Les structures d'un allié ou d'un partenaire de PNA sont intouchables (GDD § Diplomatie).
+    const holder =
+      state.structures.find((s) => s.cells.includes(cell))?.owner ??
+      state.buildings.find((b) => b.cell === cell)?.owner ??
+      -1;
+    if (
+      holder >= 0 &&
+      holder !== playerIndex &&
+      relationOf(state.diplomacy, playerIndex, holder) !== 'none'
+    ) {
+      return reject(
+        'nothingToDemolish',
+        'Cette structure appartient à un joueur en pacte avec toi.',
+      );
     }
     return {
       ok: true,

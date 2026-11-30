@@ -22,6 +22,7 @@ import {
   pendingLosses,
   withdrawText,
 } from './combatView.ts';
+import { noDiplomacy } from './testing/viewDefaults.ts';
 
 const W = 10;
 const TICKS = gameConfig.clock.microTicksPerTurn;
@@ -105,6 +106,7 @@ const view = (overrides: Partial<GameView> = {}): GameView => ({
     { cell: 90, type: 'hamlet', garrison: 20 },
   ],
   ranking: null,
+  ...noDiplomacy,
   buildings: [],
   structures: [],
   brokenBridges: [],

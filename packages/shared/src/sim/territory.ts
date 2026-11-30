@@ -1,5 +1,5 @@
 /**
- * Mesures du territoire, utilisées plus tard pour la victoire (GDD « Seuil dégressif »).
+ * Mesures du territoire, pour la victoire (GDD « Seuil dégressif ») et les QG trophées.
  */
 import { farmCount } from './buildings.ts';
 import { gameConfig } from '../gameConfig.ts';
@@ -44,28 +44,26 @@ export function reserveCap(state: GameState, playerId: PlayerId): number {
   );
 }
 
-/** Ligne du classement de fin de partie. */
-export interface RankingEntry {
-  readonly playerId: PlayerId;
-  /** Rang, à partir de 1 ; deux joueurs à égalité ont le même rang. */
-  readonly rank: number;
-  readonly territoryShare: number;
+/**
+ * QG trophées d'un joueur (GDD § Élimination) : les QG de départ des autres joueurs qu'il tient.
+ */
+export function trophyHqs(
+  state: { readonly places: readonly { readonly cell: number; readonly type: PlaceType }[] } & {
+    readonly owner: readonly number[];
+    readonly players: readonly { readonly hqCell: number }[];
+  },
+  index: number,
+): number {
+  const own = state.players[index]?.hqCell;
+  return state.places.filter(
+    (place) => place.type === 'hq' && place.cell !== own && state.owner[place.cell] === index + 1,
+  ).length;
 }
 
-/**
- * Classement de fin de partie par part du territoire contrôlable (GDD § Seuil dégressif, ligne
- * « Fin » ; les critères suivants, QG tenus, villages et Vaour, viendront avec la victoire).
- */
-export function ranking(state: GameState): RankingEntry[] {
-  const shares = state.players.map((player) => ({
-    playerId: player.id,
-    territoryShare: territoryShare(state, player.id),
-  }));
-  const sorted = [...shares].sort((a, b) => b.territoryShare - a.territoryShare);
-  return sorted.map((entry) => ({
-    ...entry,
-    rank: 1 + sorted.filter((other) => other.territoryShare > entry.territoryShare).length,
-  }));
+/** Réduction du coût en Argent des recrues et renforts due aux QG trophées (DÉFAUT Q31). */
+export function trophyRecruitDiscount(trophies: number): number {
+  const rules = gameConfig.elimination.hqTrophy;
+  return Math.min(rules.maxRecruitCostReduction, trophies * rules.recruitCostReductionPerHq);
 }
 
 /**

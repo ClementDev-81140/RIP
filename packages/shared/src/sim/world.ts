@@ -12,12 +12,14 @@ import type {
   PlayerId,
   Posture,
 } from '../types.ts';
+import { friendlyIn, hostileIn, modifiersOf, relationOf } from './diplomacy.ts';
 import { forEachNeighbor, type SimMap } from './simMap.ts';
 import type {
   BattalionState,
   BuildingState,
   GameState,
   PushState,
+  Relation,
   StructureState,
   WithdrawCondition,
 } from './state.ts';
@@ -34,6 +36,8 @@ export interface WorkPlayer {
   money: number;
   hqCell: number;
   pushes: WorkPush[];
+  lastStand: number;
+  eliminatedTurn: number;
 }
 
 export interface WorkPlace {
@@ -103,6 +107,15 @@ export interface World {
   structures: WorkStructure[];
   brokenBridges: number[];
   nextStructureId: number;
+  /** Relation du tour entre deux joueurs (indices), lue dans `state.diplomacy` (jalon M8). */
+  readonly relation: (a: number, b: number) => Relation;
+  /** Deux joueurs ennemis : différents et sans pacte. Toute règle entre deux camps passe par ici. */
+  readonly hostile: (a: number, b: number) => boolean;
+  /** Le joueur lui-même ou un allié. */
+  readonly friendly: (a: number, b: number) => boolean;
+  /** Multiplicateurs d'attaque et de défense de chaque joueur (malus de trahison, bonus de victime). */
+  readonly attackMod: readonly number[];
+  readonly defenseMod: readonly number[];
 }
 
 const toWorkBattalion = (battalion: BattalionState): WorkBattalion => ({
@@ -120,8 +133,14 @@ export function toWorld(map: SimMap, state: GameState): World {
     if (owner > 0) cellCount[owner - 1] = (cellCount[owner - 1] ?? 0) + 1;
   }
   const places = state.places.map((place) => ({ ...place }));
+  const modifiers = state.players.map((_, i) => modifiersOf(state.diplomacy, i, state.turn));
   return {
     map,
+    relation: (a, b) => (a === b ? 'alliance' : relationOf(state.diplomacy, a, b)),
+    hostile: hostileIn(state.diplomacy),
+    friendly: friendlyIn(state.diplomacy),
+    attackMod: modifiers.map((m) => m.attack),
+    defenseMod: modifiers.map((m) => m.defense),
     owner: [...state.owner],
     cutTurns: [...state.cutTurns],
     players: state.players.map((player) => ({
@@ -153,6 +172,8 @@ export function toState(world: World, base: GameState, changes: Partial<GameStat
       money: player.money,
       hqCell: player.hqCell,
       pushes: player.pushes.map((push): PushState => ({ ...push })),
+      lastStand: player.lastStand,
+      eliminatedTurn: player.eliminatedTurn,
     })),
     places: world.places.map((place) => ({ ...place })),
     battalions: world.battalions.map((battalion): BattalionState => ({
@@ -209,6 +230,10 @@ export function captureCost(world: World, cell: number, playerIndex: number): nu
   if (owner === 0) {
     // Lieu neutre : sa garnison se défend (DÉFAUT Q39).
     return terrainCost + (place?.garrison ?? 0);
+  }
+  // Territoire d'un allié ou d'un partenaire de PNA : intouchable (GDD § Diplomatie).
+  if (!world.hostile(playerIndex, owner - 1)) {
+    return null;
   }
   // Lieu ennemi tenu : infranchissable pour une poussée (DÉFAUT Q22).
   if (place && place.garrison > 0) {

@@ -84,14 +84,42 @@ export type {
   SetupErrorCode,
   SetupResult,
   TurnResult,
+  AnswerPactOrder,
+  BreakMode,
+  BreakPactOrder,
+  DiplomacyOrder,
+  DiplomacyState,
+  GameOutcome,
+  GraceState,
+  ModifierState,
+  PactKind,
+  PactProposal,
+  Pact,
+  PairTimer,
+  ProposePactOrder,
+  PublicEvent,
+  RankingEntry,
+  Relation,
+  TradeOrder,
+  VictoryReason,
 } from './state.ts';
 export {
-  ranking,
   reserveCap,
   reserveCapFor,
   territoryCells,
   territoryShare,
+  trophyHqs,
+  trophyRecruitDiscount,
   victoryThreshold,
 } from './territory.ts';
-export type { RankingEntry } from './territory.ts';
+export { isGameOver, nextThreshold, ranking } from './victory.ts';
+export {
+  alliesOf,
+  allowancesFor,
+  friendlyIn,
+  hostileIn,
+  modifiersOf,
+  pactOf,
+  relationOf,
+} from './diplomacy.ts';
 export { advanceTurn } from './turn.ts';

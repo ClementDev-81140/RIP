@@ -8,9 +8,11 @@ import { gameConfig } from '../gameConfig.ts';
 import { BATTALION_TYPES, POSTURES } from '../types.ts';
 import { emptyComposition, recruitCost, strength } from './battalions.ts';
 import { activeOf, lockedTypesFor, maxStrengthFor } from './buildings.ts';
+import { relationOf } from './diplomacy.ts';
 import { findPath } from './pathfinding.ts';
 import { defaultWithdraw, isWithdrawCondition, ownsPlaceAt, retreatPath } from './retreat.ts';
 import { cellIndex, isInside, type SimMap } from './simMap.ts';
+import { trophyHqs, trophyRecruitDiscount } from './territory.ts';
 import type {
   BattalionOrder,
   BattalionState,
@@ -112,7 +114,9 @@ function recruit(
   }
   const base = recruitCost(order.men);
   const discount = camps.length > 0 ? gameConfig.buildings.troopCamp.recruitCostReduction : 0;
-  const cost = { troops: base.troops, money: base.money * (1 - discount) };
+  // QG trophées : recrues moins chères (DÉFAUT Q31).
+  const trophy = trophyRecruitDiscount(trophyHqs(state, playerIndex));
+  const cost = { troops: base.troops, money: base.money * (1 - discount) * (1 - trophy) };
   if (cost.troops > player.reserve + EPSILON) {
     return reject('noTroops', 'Pas assez de troupes en réserve.');
   }
@@ -207,6 +211,20 @@ function move(map: SimMap, state: GameState, order: MoveOrder, playerIndex: numb
     if (leg === null) return reject('noPath', 'Aucun chemin praticable vers cette cellule.');
     path.push(...leg);
     from = to;
+  }
+  // Pas de passage sur le territoire d'un partenaire de PNA (GDD § Trois états, DÉFAUT Q70).
+  let previous = battalion.cell;
+  for (const cell of path) {
+    const host = (state.owner[cell] ?? 0) - 1;
+    if (
+      host >= 0 &&
+      host !== playerIndex &&
+      state.owner[previous] !== host + 1 &&
+      relationOf(state.diplomacy, playerIndex, host) === 'nonAggression'
+    ) {
+      return reject('noPassage', 'Pas de passage sur le territoire d’un partenaire de PNA.');
+    }
+    previous = cell;
   }
   if (order.arrivalPosture !== undefined && !POSTURES.includes(order.arrivalPosture)) {
     return reject('invalidPosture', 'Posture inconnue.');

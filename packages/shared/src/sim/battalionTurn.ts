@@ -7,6 +7,8 @@ import { gameConfig } from '../gameConfig.ts';
 import { dominantType, emptyComposition, recruitCost, strength, upkeep } from './battalions.ts';
 import { activeOf, lockedTypesFor, maxStrengthFor, nearCamp, nearDepot } from './buildings.ts';
 import { areHostile, type CombatTurn } from './combat.ts';
+import { mayEnter } from './diplomacy.ts';
+import { trophyHqs, trophyRecruitDiscount } from './territory.ts';
 import { stepTurns } from './pathfinding.ts';
 import { cellDistance } from './simMap.ts';
 import type { BattalionTrack } from './state.ts';
@@ -54,9 +56,12 @@ export function moveBattalions(
       let head = heads[b] ?? 0;
       while (remaining > EPSILON && head < battalion.path.length) {
         const next = battalion.path[head] ?? battalion.cell;
-        const step = stepTurns(world.map, battalion.cell, next, battalion.men);
+        const step = mayEnter(world, battalion.owner, battalion.cell, next)
+          ? stepTurns(world.map, battalion.cell, next, battalion.men)
+          : null;
         if (step === null) {
-          // Itinéraire devenu impossible (composition changée) : le bataillon s'arrête.
+          // Itinéraire devenu impossible (composition changée, territoire d'un partenaire de PNA) :
+          // le bataillon s'arrête.
           battalion.path = battalion.path.slice(0, head);
           break;
         }
@@ -102,7 +107,7 @@ export function captureByBattalions(world: World, moved: ReadonlySet<number>): v
   const { map } = world;
   for (const battalion of world.battalions) {
     const cellOwner = (world.owner[battalion.cell] ?? 0) - 1;
-    const onEnemyCell = cellOwner >= 0 && areHostile(battalion.owner, cellOwner);
+    const onEnemyCell = cellOwner >= 0 && world.hostile(battalion.owner, cellOwner);
     if (moved.has(battalion.id) || !onEnemyCell) {
       battalion.holdTurns = 0;
       continue;
@@ -111,7 +116,7 @@ export function captureByBattalions(world: World, moved: ReadonlySet<number>): v
     if (battalion.holdTurns < holdTurns) continue;
     const contested = world.battalions.some(
       (other) =>
-        areHostile(battalion.owner, other.owner) &&
+        world.hostile(battalion.owner, other.owner) &&
         cellDistance(map, battalion.cell, other.cell) <= radiusCells,
     );
     if (contested) continue;
@@ -124,7 +129,7 @@ export function captureByBattalions(world: World, moved: ReadonlySet<number>): v
         const owner = (world.owner[cell] ?? 0) - 1;
         if (
           owner >= 0 &&
-          areHostile(battalion.owner, owner) &&
+          world.hostile(battalion.owner, owner) &&
           !world.placeAt.has(cell) &&
           Math.hypot(x - bx, y - by) <= radiusCells
         ) {
@@ -138,14 +143,16 @@ export function captureByBattalions(world: World, moved: ReadonlySet<number>): v
 
 /**
  * Distance en pas (8 voisines) de chaque cellule à la plus proche cellule du territoire relié du
- * joueur, bornée à `limit` + 1. Le territoire relié est celui dont `cutTurns` vaut 0.
+ * joueur ou d'un de ses alliés (ravitaillement dans le réseau allié, GDD § Ce qui se partage entre
+ * alliés), bornée à `limit` + 1. Le territoire relié est celui dont `cutTurns` vaut 0.
  */
 function supplyDistance(world: World, playerIndex: number, limit: number): Uint8Array {
   const { map } = world;
   const distance = new Uint8Array(map.size).fill(limit + 1);
   const queue: number[] = [];
   for (let cell = 0; cell < map.size; cell++) {
-    if (world.owner[cell] === playerIndex + 1 && (world.cutTurns[cell] ?? 0) === 0) {
+    const owner = (world.owner[cell] ?? 0) - 1;
+    if (owner >= 0 && world.friendly(playerIndex, owner) && (world.cutTurns[cell] ?? 0) === 0) {
       distance[cell] = 0;
       queue.push(cell);
     }
@@ -237,7 +244,8 @@ export function reinforce(
       ? 'infantry'
       : dominant;
     const unit = recruitCost({ ...emptyComposition(), [type]: 1 });
-    const unitMoney = unit.money * discount;
+    const unitMoney =
+      unit.money * discount * (1 - trophyRecruitDiscount(trophyHqs(world, battalion.owner)));
     let men = Math.min(menPerTurn, room);
     if (unit.troops > 0) men = Math.min(men, player.reserve / unit.troops);
     if (unitMoney > 0) men = Math.min(men, player.money / unitMoney);

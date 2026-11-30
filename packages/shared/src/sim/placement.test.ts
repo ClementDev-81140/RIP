@@ -4,7 +4,8 @@ import type { PlayerId } from '../types.ts';
 import { createGame, hqSiteError } from './createGame.ts';
 import { autoPlaceHqs, canPlaceHq } from './placement.ts';
 import { cellCoord, cellDistance, cellIndex } from './simMap.ts';
-import { ranking, reserveCap, reserveCapFor, victoryThreshold } from './territory.ts';
+import { reserveCap, reserveCapFor, victoryThreshold } from './territory.ts';
+import { ranking } from './victory.ts';
 import { fabricatedMap, uniformMap } from './testing/fabricatedMap.ts';
 import { advanceTurn } from './turn.ts';
 

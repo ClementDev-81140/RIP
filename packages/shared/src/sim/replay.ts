@@ -8,6 +8,7 @@ import { hashString } from './hash.ts';
 import type { SimMap } from './simMap.ts';
 import type { GameState, Order, PlayerSetup, RejectedOrder } from './state.ts';
 import { advanceTurn } from './turn.ts';
+import { isGameOver } from './victory.ts';
 
 export interface GameSetup {
   readonly seed: number;
@@ -32,7 +33,10 @@ export function hashState(state: GameState): string {
   return hashString(JSON.stringify(state));
 }
 
-/** Joue une partie complète de `turnsPerGame` tours. Lève une erreur si la mise en place est invalide. */
+/**
+ * Joue une partie complète : `turnsPerGame` tours, ou jusqu'à une victoire avant le terme. Lève une
+ * erreur si la mise en place est invalide.
+ */
 export function runGame(map: SimMap, setup: GameSetup, script: OrderScript): ReplayResult {
   const created = createGame(map, setup.players, setup.seed);
   if (!created.ok) {
@@ -49,6 +53,7 @@ export function runGame(map: SimMap, setup: GameSetup, script: OrderScript): Rep
     states.push(state);
     turnHashes.push(hashState(state));
     rejected.push(...result.rejected.map((r) => ({ ...r, turn })));
+    if (isGameOver(state)) break;
   }
   return { finalState: state, turnHashes, states, rejected };
 }

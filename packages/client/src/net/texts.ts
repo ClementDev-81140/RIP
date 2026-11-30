@@ -24,6 +24,7 @@ export const serverErrorText: Record<ServerErrorCode, string> = {
   colorTaken:
     'Cette couleur vient d’être prise par un autre joueur, arrivé avant toi : choisis-en une autre.',
   invalidOptions: 'Options impossibles : le salon compte déjà plus de joueurs que ce maximum.',
+  internal: 'Erreur du serveur : l’action n’a pas été prise en compte, réessaie.',
 };
 
 export const orderErrorText: Record<OrderErrorCode, string> = {

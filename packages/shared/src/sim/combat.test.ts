@@ -614,6 +614,28 @@ describe('R3 — repli, déroute, poursuite', () => {
     expect(battalion(after, 3)?.posture).toBe('hold');
   });
 
+  it('ordre de retraite encerclé : il tient, sans garder un pas entamé (relecture M10)', () => {
+    const { map, state } = arena();
+    const start = withBattalions(map, state, [
+      [0, { x: 29, y: 10 }, { infantry: 100 }],
+      [0, { x: 31, y: 10 }, { infantry: 100 }],
+      [
+        1,
+        { x: 30, y: 10 },
+        { infantry: 100 },
+        {
+          posture: 'retreat',
+          path: [cellIndex(map, { x: 30, y: 11 })],
+          progress: 0.4,
+          contactTurns: 1,
+          combatStartMen: 100,
+        },
+      ],
+    ]);
+    const { state: after } = run(map, start, 1);
+    expect(battalion(after, 3)).toMatchObject({ posture: 'hold', path: [], progress: 0 });
+  });
+
   it('face à une rivière sans pont, sans lieu accessible, il tient', () => {
     const { map, state } = arena({ columns: [{ x: 40, code: '~' }] });
     const start = withBattalions(map, state, [

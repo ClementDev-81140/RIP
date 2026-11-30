@@ -811,6 +811,7 @@ export function finishCombat(
       // Ordre de retraite impossible : encerclé, il se défend (DÉFAUT Q60).
       battalion.posture = 'hold';
       battalion.path = [];
+      battalion.progress = 0;
     }
     if (!outcomes.has(battalion.id) && record.engaged) outcomes.set(battalion.id, 'fighting');
 

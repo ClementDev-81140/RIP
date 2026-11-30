@@ -128,7 +128,8 @@ export type RoomEvent =
   | 'roomRestored'
   | 'turnsCaughtUp'
   | 'roomSkipped'
-  | 'storeError';
+  | 'storeError'
+  | 'internalError';
 
 export interface RoomManagerOptions {
   /** Cartes de simulation par identifiant (jalon M10-bis). */
@@ -216,7 +217,25 @@ export class RoomManager {
     this.connections.clear();
   }
 
+  /**
+   * Message d'un client. Une exception (un bug) ne doit pas arrêter le serveur ni les autres
+   * parties : elle est journalisée, sans le contenu du message, et le client reçoit `internal`.
+   */
   handle(connection: string, message: ClientMessage): void {
+    try {
+      this.dispatch(connection, message);
+    } catch (error) {
+      const room = this.connections.get(connection)?.room;
+      this.options.log?.('internalError', {
+        room: room ? roomLabel(room.id) : '-',
+        message: message.type,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      this.error(connection, 'internal');
+    }
+  }
+
+  private dispatch(connection: string, message: ClientMessage): void {
     if (!this.connections.has(connection)) return;
     const binding = this.connections.get(connection) ?? null;
     switch (message.type) {
@@ -1017,7 +1036,25 @@ export class RoomManager {
   private schedule(room: Room, ms: number, callback: () => void): void {
     this.cancelTimer(room);
     room.phaseEndsAt = this.options.clock.now() + ms;
-    room.timer = this.options.clock.setTimeout(callback, ms);
+    room.timer = this.options.clock.setTimeout(() => {
+      this.guarded(room, 'timer', callback);
+    }, ms);
+  }
+
+  /**
+   * Exécute une étape d'un salon (minuterie, reprise) sans laisser une exception arrêter le
+   * serveur : elle est journalisée et seul ce salon en pâtit.
+   */
+  private guarded(room: Room, step: string, task: () => void): void {
+    try {
+      task();
+    } catch (error) {
+      this.options.log?.('internalError', {
+        room: roomLabel(room.id),
+        message: step,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private cancelTimer(room: Room): void {
@@ -1052,7 +1089,9 @@ export class RoomManager {
     room.expiry = this.options.clock.setTimeout(
       () => {
         room.expiry = null;
-        this.closeRoom(room);
+        this.guarded(room, 'expiry', () => {
+          this.closeRoom(room);
+        });
       },
       Math.max(0, ms),
     );
@@ -1218,7 +1257,9 @@ export class RoomManager {
           this.endPlacement(room);
         });
       } else if (room.phase === 'playing') {
-        this.catchUp(room, due);
+        this.guarded(room, 'catchUp', () => {
+          this.catchUp(room, due);
+        });
       }
       this.refreshExpiry(room);
     }

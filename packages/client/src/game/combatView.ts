@@ -18,6 +18,7 @@ import {
   type WithdrawCondition,
 } from '@rip/shared';
 import type { Point } from '../scene/polylines.ts';
+import { de } from './french';
 
 const TICKS = gameConfig.clock.microTicksPerTurn;
 const CONTACT = gameConfig.combat.contactDistanceCells;
@@ -105,7 +106,7 @@ export function combatLines(view: GameView, names: CombatNames): CombatLine[] {
       const place = names.place(report.placeCell);
       const left = report.garrisonBefore - report.garrisonLost;
       const defender = report.defender >= 0 ? names.player(report.defender) : 'neutre';
-      let text = `Siège de ${place} (${defender}) : garnison ${whole.format(report.garrisonBefore)} → ${whole.format(Math.max(0, left))}`;
+      let text = `Siège ${de(place)} (${defender}) : garnison ${whole.format(report.garrisonBefore)} → ${whole.format(Math.max(0, left))}`;
       if (report.capturedBy >= 0) text = `${names.player(report.capturedBy)} prend ${place}`;
       sieges.push({
         key: `s${String(report.placeCell)}`,

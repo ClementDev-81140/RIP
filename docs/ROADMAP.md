@@ -26,9 +26,9 @@ Modes de revue : **Humain** (le propriétaire relit et fusionne lui-même) ou **
 | **M5 Bataillons et vision** | Recrutement, composition par curseurs, ordres, vitesses, vision (hauteurs, alliés), brouillard, blocs de points | M4 | Un bataillon traverse la carte en route en environ 7 tours, la vision suit le relief | Auto | Fait |
 | **M6 Combat** | Formule, postures, terrain, largeur de front, artillerie, sièges, expérience, hasard réglable | M5 | Les cas de test du GDD (village contre bataillon, pont tenu, forêt retranchée) donnent les bons ordres de grandeur | Humain | Fait |
 | **M7 Bâtiments et génie** | Bâtiments lourds, structures légères, ponts, destruction, ravitaillement, territoire coupé | M6 | Un pont se construit, se défend, se détruit ; une poche coupée s'effondre en 5 tours | Auto | Fait |
-| **M8 Diplomatie et victoire** | Trois états de pacte, trahison, échanges, roue de messages, seuil dégressif, classement, élimination | M7 | Une partie à 4 joueurs peut finir par une victoire, un classement ou une élimination | Humain | En revue |
-| **M9 Tour par tour et bots** | Mode asynchrone (tours d'une heure, 8h à 22h, rejeu du tour), base de données, bots gardien et de jeu | M8 | Une partie asynchrone complète sans humain connecté en continu | Auto | En revue : horloge et base (1/3), bots (2/3), client et rejeu (3/3) |
-| **M10 Finitions** | Inclinaison de caméra, motifs daltoniens, sons, tests de charge, réglage d'équilibre, comptes joueurs | M9 | Une partie de 8 joueurs tourne de bout en bout et reste lisible | Humain | À faire |
+| **M8 Diplomatie et victoire** | Trois états de pacte, trahison, échanges, roue de messages, seuil dégressif, classement, élimination | M7 | Une partie à 4 joueurs peut finir par une victoire, un classement ou une élimination | Humain | Fait |
+| **M9 Tour par tour et bots** | Mode asynchrone (tours d'une heure, 8h à 22h, rejeu du tour), base de données, bots gardien et de jeu | M8 | Une partie asynchrone complète sans humain connecté en continu | Auto | Fait |
+| **M10 Finitions** | Inclinaison de caméra, motifs daltoniens, sons, tests de charge, réglage d'équilibre, comptes joueurs | M9 | Une partie de 8 joueurs tourne de bout en bout et reste lisible | Humain | En cours : accessibilité et rendu (a), puis comptes (b), équilibre et charge (c), déploiement (d) |
 
 ## Pourquoi ces modes de revue
 

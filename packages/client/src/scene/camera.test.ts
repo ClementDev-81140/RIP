@@ -6,7 +6,9 @@ import {
   gameScale,
   lodFor,
   panBy,
+  scaleY,
   screenToWorld,
+  squashFor,
   wheelFactor,
   zoomAt,
 } from './camera.ts';
@@ -55,5 +57,39 @@ describe('caméra', () => {
   it('zoome vers l’avant quand la molette monte', () => {
     expect(wheelFactor(-100)).toBeCloseTo(theme.camera.wheelZoomStep, 9);
     expect(wheelFactor(100)).toBeCloseTo(1 / theme.camera.wheelZoomStep, 9);
+  });
+});
+
+describe('caméra inclinée (jalon M10, Q84)', () => {
+  const squash = squashFor(theme.tilt.degrees);
+  const tilted = { centerX: vaour.x, centerY: vaour.y, scale: gameScale(viewport), squash };
+
+  it('tasse le sol verticalement du cosinus de l’inclinaison', () => {
+    expect(squashFor(0)).toBe(1);
+    expect(squash).toBeCloseTo(Math.cos((35 * Math.PI) / 180), 12);
+    expect(scaleY(tilted)).toBeCloseTo(tilted.scale * squash, 12);
+    // Un point 100 pixels sous le centre de l'écran est plus loin dans le monde qu'en vue de dessus.
+    const flat = screenToWorld({ ...tilted, squash: 1 }, viewport, 700, 600);
+    const seen = screenToWorld(tilted, viewport, 700, 600);
+    expect(seen.x).toBeCloseTo(flat.x, 9);
+    expect(seen.y - vaour.y).toBeCloseTo((flat.y - vaour.y) / squash, 9);
+  });
+
+  it('garde le point sous le curseur pendant le zoom et suit le glisser', () => {
+    const before = screenToWorld(tilted, viewport, 900, 300);
+    const zoomed = zoomAt(tilted, viewport, world, 1.5, 900, 300);
+    const after = screenToWorld(zoomed, viewport, 900, 300);
+    expect(after.x).toBeCloseTo(before.x, 6);
+    expect(after.y).toBeCloseTo(before.y, 6);
+    expect(zoomed.squash).toBe(squash);
+    const panned = panBy(tilted, viewport, world, 0, 50);
+    expect(tilted.centerY - panned.centerY).toBeCloseTo(50 / scaleY(tilted), 9);
+  });
+
+  it('borne le centre avec la hauteur tassée : on voit plus loin vers le nord et le sud', () => {
+    const top = clampCamera({ ...tilted, centerY: 0 }, viewport, world);
+    const flatTop = clampCamera({ ...tilted, squash: 1, centerY: 0 }, viewport, world);
+    expect(top.centerY).toBeCloseTo(viewport.height / scaleY(tilted) / 2, 9);
+    expect(top.centerY).toBeGreaterThan(flatTop.centerY);
   });
 });

@@ -647,6 +647,27 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Question** : combien dure le rejeu, comment retrouve-t-on sa partie, et comment sait-on qu'un tour est tombé ?
 - **Défaut** : les 60 micro-ticks du dernier tour se rejouent, filtrés par `viewFor` comme en temps réel, mais en 20 s au lieu de la durée du tour, dès qu'on arrive ; « Revoir le tour » les relance à la demande (dans les deux modes). Le minuteur dit l'heure de Paris du prochain tour et le temps restant (« Prochain tour demain à 9 h 00 · dans 10 h 05 »), et les ordres en attente sont listés avec leur heure de départ. Chaque partie est gardée dans le navigateur (`localStorage` : salon, jeton, nom, mode ; 8 au plus) et l'accueil propose de la reprendre (« Mes parties ») ; elle en sort quand on la quitte ou que le serveur ne la connaît plus. Pas de compte avant M10 : changer de navigateur fait perdre l'accès. Quand un tour tombe, onglet caché, le titre de l'onglet porte le numéro du tour ; une notification du navigateur s'y ajoute si le joueur l'a demandée dans le menu (« Me prévenir à chaque tour »). Pas de courriel ni de notification poussée onglet fermé (M10). Le protocole passe en v8 : temps restants en millisecondes réelles et heures du jeu (`nextTurnAt`, `phaseEndsAt`, `now`), justes aussi avec l'horloge accélérée.
 
+### Q83. Motifs daltoniens (jalon M10)
+
+- **Statut** : ouverte
+- **GDD** : § Direction artistique : 8 couleurs de joueurs ; aide aux daltoniens par motifs, sans détail. Paires à distinguer en priorité : 4/1/3 (orange, rouge, jaune) et 6/2/7 (cyan, bleu, vert).
+- **Question** : quel motif et quel contour pour chaque joueur, et où les afficher ?
+- **Défaut** : réglage « Motifs daltoniens », non par défaut. Remplissage du territoire, joueurs 1 à 8 : hachures obliques (/), points, lignes horizontales, croisillons obliques, hachures obliques (\\), lignes verticales, anneaux, grille ; période 0,75 cellule, motif à 50 % d'opacité dans la couleur du joueur (encre claire sur les couleurs sombres). Contour : plein, tirets longs, pointillé, tiret-point, double trait, tirets courts, tiret-point-point, long-court. Les blocs de points des bataillons gardent leur forme (le type d'unité) et reçoivent un trait de marque au motif du joueur au-dessus du bloc. Pastilles à motif dans le tableau des joueurs, le classement et les réglages. Le magenta `#FF00FF` reste réservé aux menus. Mesures (simulation de Machado 2009, contraste WCAG du contour sur le fond) : 3 cas sous 3:1 (J1 en protanopie 2,51, J2 en vision normale 2,98 et en deutéranopie 2,91), compensés par le contour et le motif ; captures dans `docs/refs/m10/`.
+
+### Q84. Caméra inclinée (jalon M10)
+
+- **Statut** : ouverte
+- **GDD** : « inclinaison légère de la caméra, optionnelle » ; vue de dessus par défaut.
+- **Question** : quel angle, et comment le relief se voit-il ?
+- **Défaut** : réglage « Caméra inclinée », non par défaut. Inclinaison de 35° simulée en écrasant l'axe nord-sud (facteur cos 35° ≈ 0,82) autour du point visé, sans vraie 3D ; les bâtiments sont montés 1,7 fois plus haut pour que leur relief ressorte. Les clics restent justes (la conversion écran → carte tient compte de l'écrasement).
+
+### Q85. Réglages d'accessibilité et sons (jalon M10)
+
+- **Statut** : ouverte
+- **GDD** : rien sur la taille du texte, les animations ni le son.
+- **Question** : quels réglages, avec quelles valeurs par défaut ?
+- **Défaut** : réglages gardés dans le navigateur (`localStorage`, clé `rip.settings`), ouverts depuis l'accueil et le menu de la partie. Taille du texte : normal, grand, très grand (×1 ; ×1,15 ; ×1,3), appliquée à l'interface seule, pas à la carte. Animations réduites : suit `prefers-reduced-motion` du système au départ ; coupe le rejeu automatique du tour (« Revoir le tour » reste) et les transitions de l'interface. Sons synthétisés (Web Audio, aucun fichier, voir `docs/refs/sons/SOURCES.md`) : clic de bouton, validation d'un ordre accepté, début de tour, contact (combat d'un de ses bataillons ou lieux), victoire ; chacun sous 1 s, gain crête au plus 0,2 ; volume à 30 % par défaut, bouton « Couper le son ».
+
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).

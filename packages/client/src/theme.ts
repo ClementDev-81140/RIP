@@ -130,6 +130,105 @@ export const theme = {
     0xb6f23a, // 8 vert citron lumineux
   ],
 
+  /**
+   * Motifs daltoniens (jalon M10, DÉFAUT Q83), du joueur 1 au joueur 8 : en plus de la couleur,
+   * un motif dans le territoire et une forme de contour propres à chaque joueur (GDD § Couleurs
+   * des joueurs : « la couleur est doublée […] d'un liseré sur les bords du territoire »). Les
+   * paires que le GDD signale (rouge et orange, bleu et cyan, cyan et menthe, jaune et citron)
+   * diffèrent à la fois par le motif et par le contour. Activables dans les réglages.
+   */
+  patterns: {
+    /** Motif du territoire, par joueur. */
+    fills: ['slash', 'dots', 'horizontal', 'cross', 'backslash', 'vertical', 'rings', 'grid'],
+    /**
+     * Contour, par joueur : longueurs alternées trait, blanc, trait… en cellules (vide : trait
+     * plein) ; `double` : trait sombre au milieu.
+     */
+    outlines: [
+      { dash: [], double: false },
+      { dash: [0.7, 0.32], double: false },
+      { dash: [0.02, 0.3], double: false },
+      { dash: [0.7, 0.22, 0.02, 0.22], double: false },
+      { dash: [], double: true },
+      { dash: [0.26, 0.2], double: false },
+      { dash: [0.7, 0.2, 0.02, 0.16, 0.02, 0.2], double: false },
+      { dash: [1, 0.2, 0.32, 0.2], double: false },
+    ],
+    /** Période du motif, en cellules ; épaisseur des traits du motif ; opacité. */
+    periodCells: 0.75,
+    strokeCells: 0.07,
+    alpha: 0.5,
+    /** Contour en motif : plus épais que le contour simple, pour que les tirets se lisent. */
+    outlineCells: { game: 0.11, strategic: 0.18 },
+    /** Trait sombre du contour double, en part de l'épaisseur. */
+    doubleInner: 0.4,
+    doubleColor: 0x232120,
+    /** Bataillons : repère du joueur au-dessus du bloc, dans sa forme de contour. */
+    battalionTagCells: 0.08,
+    battalionTagGapCells: 0.22,
+  },
+
+  /**
+   * Caméra inclinée (jalon M10, DÉFAUT Q84) : vue oblique légère, en option. Le sol est tassé
+   * verticalement (cos de l'inclinaison) et les blocs extrudés montent plus haut.
+   */
+  tilt: {
+    /** Inclinaison, en degrés depuis la verticale. */
+    degrees: 35,
+    /** Les bâtiments montent de ce facteur en vue inclinée. */
+    buildingLift: 1.7,
+  },
+
+  /** Réglages d'accessibilité et de son (jalon M10, DÉFAUT Q85). */
+  settings: {
+    /** Taille du texte de l'interface : normale, grande, très grande. */
+    textScales: [1, 1.15, 1.3],
+    /** Volume par défaut (0 à 1) : bas, rien de bruyant. */
+    volume: 0.3,
+  },
+
+  /**
+   * Sons synthétisés dans le code (jalon M10) : aucun fichier. Chaque son est une suite de notes
+   * (fréquence en Hz, début et durée en secondes, forme d'onde) ; `gain` est le niveau de crête
+   * avant le volume du joueur. Sources et licence : `docs/refs/sons/SOURCES.md`.
+   */
+  sounds: {
+    click: { gain: 0.12, notes: [{ freq: 1400, start: 0, duration: 0.03, wave: 'triangle' }] },
+    validate: {
+      gain: 0.16,
+      notes: [
+        { freq: 660, start: 0, duration: 0.07, wave: 'triangle' },
+        { freq: 990, start: 0.06, duration: 0.11, wave: 'triangle' },
+      ],
+    },
+    turn: {
+      gain: 0.14,
+      notes: [
+        { freq: 523, start: 0, duration: 0.12, wave: 'sine' },
+        { freq: 784, start: 0.1, duration: 0.18, wave: 'sine' },
+      ],
+    },
+    contact: {
+      gain: 0.18,
+      notes: [
+        { freq: 196, start: 0, duration: 0.09, wave: 'square' },
+        { freq: 147, start: 0.08, duration: 0.14, wave: 'square' },
+      ],
+    },
+    victory: {
+      gain: 0.16,
+      notes: [
+        { freq: 523, start: 0, duration: 0.16, wave: 'triangle' },
+        { freq: 659, start: 0.15, duration: 0.16, wave: 'triangle' },
+        { freq: 784, start: 0.3, duration: 0.16, wave: 'triangle' },
+        { freq: 1047, start: 0.45, duration: 0.45, wave: 'triangle' },
+      ],
+    },
+    /** Attaque et relâchement de chaque note, en secondes. */
+    attack: 0.005,
+    release: 0.04,
+  },
+
   /** QG des joueurs (lieux) et poussées d'expansion en cours (ordres). */
   markers: {
     /** QG : carré plein de la couleur du joueur, liseré sombre puis blanc cassé. */

@@ -69,6 +69,15 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
             </li>
           ))}
         </ul>
+        {!enough && (
+          <p
+            className="-mt-3 mb-5 text-[13px] leading-5 text-[var(--hud-muted-text)]"
+            data-testid="lobby-alone"
+          >
+            Envoie le lien à tes amis : la partie peut commencer dès qu’un 2ᵉ joueur arrive, et
+            jusqu’à {gameConfig.players.max} joueurs.
+          </p>
+        )}
 
         <div className="flex gap-3">
           <Button

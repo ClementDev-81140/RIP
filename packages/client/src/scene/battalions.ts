@@ -9,6 +9,7 @@ import { Graphics, Sprite, Texture } from 'pixi.js';
 import type { BattalionBlock, BlockGroup, RouteLine } from '../game/battalionScene.ts';
 import type { CombatMarker } from '../game/combatView.ts';
 import { theme } from '../theme.ts';
+import { strokePlayerTag } from './patternFill.ts';
 import type { Point } from './polylines.ts';
 
 const U = theme.worldPxPerCell;
@@ -102,7 +103,10 @@ function shape(g: Graphics, type: BattalionType, x: number, y: number, r: number
 }
 
 /** Blocs de points : les siens, les ennemis vus, les fantômes en grisé. */
-export function buildBattalionBlocks(blocks: readonly BattalionBlock[]): Graphics {
+export function buildBattalionBlocks(
+  blocks: readonly BattalionBlock[],
+  patterns = false,
+): Graphics {
   const g = new Graphics();
   const style = theme.battalions;
   const r = style.dotRadiusCells * U;
@@ -121,6 +125,19 @@ export function buildBattalionBlocks(blocks: readonly BattalionBlock[]): Graphic
           : 1;
     g.fill({ color: playerColor(block.player), alpha });
     if (layout.dots.length === 0) continue;
+    if (patterns) {
+      // Motifs daltoniens (Q83) : la forme de contour du joueur, en trait au-dessus du bloc.
+      const y = (cy - layout.halfHeight - theme.patterns.battalionTagGapCells) * U;
+      const half = layout.halfWidth + style.dotRadiusCells;
+      strokePlayerTag(
+        g,
+        { x: (cx - half) * U, y },
+        { x: (cx + half) * U, y },
+        block.player,
+        playerColor(block.player),
+        alpha,
+      );
+    }
     if (block.routed && !block.ghost) {
       const padX = layout.halfWidth + style.selectedPaddingCells / 2;
       const padY = layout.halfHeight + style.selectedPaddingCells / 2;

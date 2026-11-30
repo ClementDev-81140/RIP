@@ -13,16 +13,29 @@
  *    pendant la résolution, partie reprise depuis « Mes parties » avec l'ordre exécuté, rejeu du
  *    tour. Demande Chromium (`npx playwright install chromium`) : hors CI.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { gameConfig } from '@rip/shared';
 import { chromium, type Browser, type Page } from 'playwright';
-import { createServer, type ViteDevServer } from 'vite';
+import {
+  CHROMIUM_ARGS,
+  VIEWPORT,
+  check,
+  elapsed,
+  expand,
+  newPage,
+  open,
+  phase,
+  placeHq,
+  recordFrames,
+  shares,
+  startStack,
+  stopStack,
+  turnOf,
+  untilTurn,
+  TIMEOUT,
+} from './e2eKit.ts';
 
-const clientDir = fileURLToPath(new URL('..', import.meta.url));
-const serverEntry = fileURLToPath(new URL('../../server/src/index.ts', import.meta.url));
 const captureDir = fileURLToPath(new URL('../../../docs/refs/m9/', import.meta.url));
 const captures = process.argv.includes('--captures');
 /** Temps réel : 30 s → 3 s par tour. */
@@ -30,100 +43,6 @@ const TIME_SCALE = 10;
 /** Asynchrone : une heure de jeu en 20 s. */
 const CLOCK_SCALE = 180;
 const HOUR_MS = 3_600_000 / CLOCK_SCALE;
-const VIEWPORT = { width: 1280, height: 900 };
-const TIMEOUT = 60_000;
-const started = performance.now();
-const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
-
-function check(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(`Échec : ${message}`);
-  console.log(`  ✓ ${message} (${elapsed()})`);
-}
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createNetServer().listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as AddressInfo;
-      probe.close(() => {
-        resolve(port);
-      });
-    });
-  });
-}
-
-interface Stack {
-  readonly base: string;
-  readonly server: ChildProcess;
-  readonly vite: ViteDevServer;
-}
-
-/** Un serveur de jeu et son client Vite (qui relaie `/socket.io` vers lui). */
-async function startStack(env: Record<string, string>): Promise<Stack> {
-  const serverPort = await freePort();
-  const vitePort = await freePort();
-  const server = spawn(process.execPath, ['--conditions=source', serverEntry], {
-    env: {
-      ...process.env,
-      PORT: String(serverPort),
-      HOST: '127.0.0.1',
-      RIP_ALLOWED_ORIGINS: `http://127.0.0.1:${String(vitePort)}`,
-      DATABASE_URL: '',
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.stdout.on('data', (chunk: Buffer) => {
-      if (chunk.toString().includes('Server listening')) resolve();
-    });
-    server.on('exit', (code) => {
-      reject(new Error(`Le serveur de jeu s'est arrêté (code ${String(code)}).`));
-    });
-  });
-  process.env.RIP_SERVER_URL = `http://127.0.0.1:${String(serverPort)}`;
-  const vite = await createServer({
-    root: clientDir,
-    logLevel: 'warn',
-    server: { port: vitePort, strictPort: true, host: '127.0.0.1' },
-  });
-  await vite.listen();
-  const base = vite.resolvedUrls?.local[0];
-  if (base === undefined) throw new Error('Adresse du serveur Vite introuvable.');
-  return { base, server, vite };
-}
-
-async function stopStack(stack: Stack | null) {
-  if (!stack) return;
-  await stack.vite.close();
-  stack.server.kill();
-}
-
-async function newPage(browser: Browser): Promise<Page> {
-  const page = await (await browser.newContext({ viewport: VIEWPORT })).newPage();
-  page.on('pageerror', (error) => {
-    console.error(`Erreur de la page : ${error.message}`);
-  });
-  return page;
-}
-
-/** Trames Socket.io reçues par une page. */
-function recordFrames(page: Page): string[] {
-  const frames: string[] = [];
-  page.on('websocket', (socket) => {
-    socket.on('framereceived', ({ payload }) => {
-      frames.push(typeof payload === 'string' ? payload : payload.toString());
-    });
-  });
-  return frames;
-}
-
-async function open(page: Page, url: string) {
-  await page.goto(url);
-  await page.waitForSelector('[data-testid="map"][data-ready="true"]', { timeout: TIMEOUT });
-}
-
-const phase = (page: Page, value: string, timeout = TIMEOUT) =>
-  page.waitForSelector(`main[data-phase="${value}"]`, { timeout });
 
 async function capture(page: Page, name: string) {
   if (!captures) return;
@@ -131,76 +50,6 @@ async function capture(page: Page, name: string) {
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${captureDir}${name}.png` });
   console.log(`  capture : docs/refs/m9/${name}.png`);
-}
-
-const turnOf = async (page: Page) => {
-  const text = await page.getByLabel('Tour', { exact: true }).textContent();
-  return Number(/Tour\s+(\d+)/i.exec(text ?? '')?.[1] ?? NaN);
-};
-
-async function untilTurn(page: Page, turn: number, timeout = TIMEOUT) {
-  await page.waitForFunction(
-    (wanted) => {
-      const text = document.querySelector('[aria-label="Tour"]')?.textContent ?? '';
-      return Number(/Tour\s+(\d+)/i.exec(text)?.[1] ?? 0) >= wanted;
-    },
-    turn,
-    { timeout },
-  );
-}
-
-/** Pose le QG par clic autour d'un point de l'écran (vue d'ensemble du placement). */
-async function placeHq(page: Page, around: { x: number; y: number }): Promise<string> {
-  for (const [dx, dy] of [
-    [0, 0],
-    [40, 0],
-    [0, 40],
-    [-40, 0],
-    [0, -40],
-    [60, 60],
-  ] as const) {
-    await page.mouse.click(around.x + dx, around.y + dy);
-    await page.waitForTimeout(400);
-    const text = (await page.getByTestId('placement-status').textContent()) ?? '';
-    if (text.startsWith('QG posé')) return text;
-  }
-  throw new Error('Aucun emplacement de QG accepté.');
-}
-
-const acceptedSince = (frames: readonly string[], since: number) =>
-  frames.slice(since).some((f) => f.includes('"type":"order"') && f.includes('"accepted"'));
-
-/** Poussée par clic à une douzaine de cellules du centre de l'écran (la vue est sur son QG). */
-async function expand(page: Page, frames: readonly string[]): Promise<boolean> {
-  const cellPx = Math.min(VIEWPORT.width, VIEWPORT.height) / 56;
-  await page.getByTestId('share-50').click();
-  for (const [dx, dy] of [
-    [12, 0],
-    [0, 12],
-    [-12, 0],
-    [0, -12],
-    [9, 9],
-  ] as const) {
-    const before = frames.length;
-    await page.mouse.click(VIEWPORT.width / 2 + dx * cellPx, VIEWPORT.height / 2 + dy * cellPx);
-    await page.waitForTimeout(500);
-    if (acceptedSince(frames, before)) return true;
-  }
-  return false;
-}
-
-/** Parts de territoire lues dans le tableau des joueurs, par nom. */
-async function shares(page: Page): Promise<Map<string, number>> {
-  const rows = await page
-    .getByTestId('scoreboard')
-    .locator('li')
-    .evaluateAll((items) =>
-      items.map((li) => [
-        (li.querySelector('span.flex-1')?.textContent ?? '').replace(' (toi)', ''),
-        Number(li.getAttribute('data-share')),
-      ]),
-    );
-  return new Map(rows as [string, number][]);
 }
 
 /** Instant de la prochaine journée à `hour` h, heure de Paris (pour l'horloge accélérée). */
@@ -296,7 +145,19 @@ async function soloRealtime(browser: Browser) {
       const start = early.get(names[i] ?? '') ?? 1;
       return p.territoryShare > start;
     }).length;
-    check(grown === 4, 'chaque bot a gagné du terrain pendant la partie');
+    const detail = names
+      .map(
+        (n, i) => `${n} ${String(early.get(n))} → ${String(view.players[i + 1]?.territoryShare)}`,
+      )
+      .join(', ');
+    // Un bot peut finir grignoté par ses voisins (hasard du serveur) : 3 sur 4 au moins grandissent,
+    // et les bots ensemble finissent au-dessus de leur départ.
+    const before = names.reduce((sum, n) => sum + (early.get(n) ?? 0), 0);
+    const after = view.players.slice(1).reduce((sum, p) => sum + p.territoryShare, 0);
+    check(
+      grown >= 3 && after > before,
+      `les bots gagnent du terrain : ${String(grown)} sur 4, ensemble ×${(after / before).toFixed(1)} (${detail})`,
+    );
     await capture(page, 'solo-fin');
     await page.context().close();
   } finally {
@@ -381,9 +242,7 @@ async function soloAsync(browser: Browser) {
   }
 }
 
-const browser = await chromium.launch({
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
-});
+const browser = await chromium.launch({ args: CHROMIUM_ARGS });
 let failed = false;
 try {
   if (!process.argv.includes('--async')) await soloRealtime(browser);

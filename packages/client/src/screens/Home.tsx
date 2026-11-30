@@ -31,6 +31,7 @@ export function Home({
   send,
   games,
   onResume,
+  onSettings,
 }: {
   /** Salon du lien ouvert (`?salle=…`). */
   invitedRoom: string | null;
@@ -39,6 +40,8 @@ export function Home({
   /** Parties gardées dans ce navigateur (jalon M9). */
   games: readonly SavedGame[];
   onResume: (game: SavedGame) => void;
+  /** Ouvre les réglages (accessibilité, caméra, son ; jalon M10). */
+  onSettings: () => void;
 }) {
   const [name, setName] = useState(loadName);
   const [link, setLink] = useState('');
@@ -77,7 +80,17 @@ export function Home({
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-[var(--menu-backdrop)] p-4">
       <Panel label="Accueil" className="max-h-full w-[440px] max-w-full overflow-y-auto">
-        <Logo className="mx-auto mb-4 h-[130px] w-[130px]" />
+        <div className="relative">
+          <Logo className="mx-auto mb-4 h-[130px] w-[130px]" />
+          {/* En haut, toujours visible : le panneau défile quand l'écran est bas. */}
+          <Button
+            className="absolute top-0 right-0 !px-3 !py-2 !text-[12px]"
+            data-testid="settings-open"
+            onClick={onSettings}
+          >
+            Réglages
+          </Button>
+        </div>
         <p className={`${caps} mb-5 text-center text-[12px] text-[var(--hud-muted-text)]`}>
           Stratégie à plusieurs autour de Vaour
         </p>

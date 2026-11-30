@@ -22,6 +22,7 @@ import {
   type Relation,
   type VictoryReason,
 } from '@rip/shared';
+import { de } from './french';
 
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 0 });
 const sharePercent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
@@ -142,7 +143,7 @@ const queuedText = (
       return order.accept ? 'Proposition acceptée' : 'Proposition refusée';
     case 'breakPact':
       return order.mode === 'betray'
-        ? `Trahison de ${names.player(index)} en cours`
+        ? `Trahison ${de(names.player(index))} en cours`
         : order.mode === 'notice'
           ? 'Préavis envoyé'
           : 'Fin de l’alliance envoyée';
@@ -392,7 +393,7 @@ export function eventText(event: PublicEvent, names: DiplomacyNames): string {
       const from = event.from >= 0 ? ` à ${p(event.from)}` : '';
       if (event.placeType === 'hq') {
         const owner = event.hqOf >= 0 ? p(event.hqOf) : '?';
-        return `${p(event.by)} prend le QG de ${owner}${event.from >= 0 && event.from !== event.hqOf ? ` à ${p(event.from)}` : ''}.`;
+        return `${p(event.by)} prend le QG ${de(owner)}${event.from >= 0 && event.from !== event.hqOf ? ` à ${p(event.from)}` : ''}.`;
       }
       const name =
         event.placeType === 'vaour'
@@ -500,7 +501,7 @@ export function chatText(chat: ChatView, name: (id: string) => string): string {
     case 'emoji':
       return EMOJI_NAMES[chat.emoji];
     case 'ping':
-      return chat.phrase === null ? `Ping de ${name(chat.from)}` : PHRASE_TEXTS[chat.phrase];
+      return chat.phrase === null ? `Ping ${de(name(chat.from))}` : PHRASE_TEXTS[chat.phrase];
   }
 }
 
@@ -508,7 +509,7 @@ export function chatText(chat: ChatView, name: (id: string) => string): string {
 export function outcomeTitle(outcome: GameOutcome, self: number, names: DiplomacyNames): string {
   if (outcome.winner < 0) return 'Match nul';
   if (outcome.winner === self) return 'Victoire !';
-  return `Victoire de ${names.player(outcome.winner)}`;
+  return `Victoire ${de(names.player(outcome.winner))}`;
 }
 
 /** Résumé d'une ligne du classement : critères dans l'ordre du GDD. */

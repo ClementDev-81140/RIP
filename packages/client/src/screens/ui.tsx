@@ -4,6 +4,8 @@
  */
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import logoUrl from '../../../../docs/refs/branding/logo.svg';
+import { patternTile, playerPattern } from '../scene/patterns.ts';
+import { useSettings } from '../settings.ts';
 import { theme } from '../theme.ts';
 
 export const caps = 'uppercase tracking-[0.12em]';
@@ -96,6 +98,8 @@ export function Logo({ className = '' }: { className?: string }) {
 
 /** Pastille de couleur d'un joueur. */
 export function Swatch({ color, dim = false }: { color: number; dim?: boolean }) {
+  const { patterns } = useSettings();
+  if (patterns) return <PatternSwatch color={color} dim={dim} />;
   return (
     <span
       aria-hidden="true"
@@ -104,6 +108,59 @@ export function Swatch({ color, dim = false }: { color: number; dim?: boolean })
     />
   );
 }
+
+/**
+ * Pastille avec le motif du joueur (motifs daltoniens activés, jalon M10) : couleur, motif en
+ * sombre par-dessus, pour reconnaître sur la carte le territoire de chaque nom.
+ */
+export function PatternSwatch({
+  color,
+  dim = false,
+  size = 14,
+}: {
+  color: number;
+  dim?: boolean;
+  size?: number;
+}) {
+  const kind = playerPattern(color + 1);
+  const tile = patternTile(kind, size / 2);
+  const id = `motif-${String(color)}-${String(size)}`;
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox={`0 0 ${String(size)} ${String(size)}`}
+      className="inline-block shrink-0"
+      style={{ opacity: dim ? 0.35 : 1 }}
+      data-pattern={kind}
+    >
+      <defs>
+        <pattern id={id} width={size / 2} height={size / 2} patternUnits="userSpaceOnUse">
+          {tile.lines.map(([x1, y1, x2, y2], i) => (
+            <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={PATTERN_INK} strokeWidth={1.3} />
+          ))}
+          {tile.circles.map((c, i) => (
+            <circle
+              key={`c${String(i)}`}
+              cx={c.x}
+              cy={c.y}
+              r={c.r}
+              fill={c.filled ? PATTERN_INK : 'none'}
+              stroke={PATTERN_INK}
+              strokeWidth={c.filled ? 0 : 1.1}
+            />
+          ))}
+        </pattern>
+      </defs>
+      <rect width={size} height={size} rx={3} fill={playerCss(color)} />
+      <rect width={size} height={size} rx={3} fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
+/** Encre du motif sur la pastille : l'anthracite du fond de carte. */
+const PATTERN_INK = `#${theme.patterns.doubleColor.toString(16).padStart(6, '0')}`;
 
 /** Choix à deux ou trois boutons (mode de jeu, difficulté) : un seul enfoncé. */
 export function Segmented<T extends string>({

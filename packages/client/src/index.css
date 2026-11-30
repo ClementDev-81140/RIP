@@ -4,3 +4,19 @@
   /* GDD « Couches, de bas en haut » : fond anthracite. */
   --color-anthracite: #232120;
 }
+
+/* Interface agrandie (jalon M10) : la couche laisse passer les clics vers la carte, ses enfants
+   les reçoivent comme avant (spécificité nulle : les utilitaires pointer-events-* gardent la main). */
+@layer base {
+  :where(.hud-layer > *) {
+    pointer-events: auto;
+  }
+}
+
+/* Animations réduites (réglage d'accessibilité, jalon M10). */
+[data-reduced-motion] *,
+[data-reduced-motion] *::before,
+[data-reduced-motion] *::after {
+  transition: none !important;
+  animation: none !important;
+}

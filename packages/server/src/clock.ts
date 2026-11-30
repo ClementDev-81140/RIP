@@ -11,6 +11,8 @@ export interface Clock {
   now(): number;
   setTimeout(callback: () => void, ms: number): TimerHandle;
   clearTimeout(handle: TimerHandle): void;
+  /** Le temps passe `scale` fois plus vite que le temps réel (horloge accélérée ; défaut 1). */
+  readonly scale?: number | undefined;
 }
 
 /** Horloge réelle du processus. */
@@ -46,6 +48,7 @@ export function systemClock(): Clock {
 export function scaledClock(base: Clock, scale: number, origin = base.now()): Clock {
   return {
     now: () => origin + (base.now() - origin) * scale,
+    scale: scale * (base.scale ?? 1),
     setTimeout: (callback, ms) => base.setTimeout(callback, ms / scale),
     clearTimeout: (handle) => {
       base.clearTimeout(handle);

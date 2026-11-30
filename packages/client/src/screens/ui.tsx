@@ -104,3 +104,58 @@ export function Swatch({ color, dim = false }: { color: number; dim?: boolean })
     />
   );
 }
+
+/** Choix à deux ou trois boutons (mode de jeu, difficulté) : un seul enfoncé. */
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  testId,
+}: {
+  label: string;
+  options: readonly { readonly value: T; readonly label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  testId: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex gap-1 rounded-[10px] bg-[var(--menu-field)] p-1"
+    >
+      {options.map((option) => {
+        const on = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={on}
+            data-testid={`${testId}-${option.value}`}
+            onClick={() => {
+              onChange(option.value);
+            }}
+            className={`${caps} flex-1 rounded-[8px] px-2 py-2 text-[12px] ${
+              on ? 'bg-[var(--hud-button)] text-[var(--hud-text)]' : 'text-[var(--hud-muted-text)]'
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export const MODE_OPTIONS = [
+  { value: 'realtime', label: 'Temps réel' },
+  { value: 'async', label: 'Asynchrone' },
+] as const;
+
+/** Une ligne d'explication du mode choisi (GDD § Horloge et modes de jeu). */
+export const MODE_HINTS = {
+  realtime: 'Un tour toutes les 30 secondes : une partie en 18 minutes, tout le monde connecté.',
+  async:
+    'Un tour à chaque heure pile, de 9 h à 22 h (heure de Paris) : une partie en deux jours et demi. Tes ordres attendent le tour, même déconnecté.',
+} as const;

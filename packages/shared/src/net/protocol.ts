@@ -29,7 +29,7 @@ import type {
 import type { EmojiId, PhraseId } from './phrases.ts';
 import type { RankingEntry } from '../sim/state.ts';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Horloge d'une partie (GDD § Horloge et modes de jeu) : 30 s par tour, ou une heure de 8 h à 22 h. */
 export type GameMode = 'realtime' | 'async';
@@ -209,8 +209,13 @@ export interface RoomView {
   readonly creator: PlayerId;
   readonly you: PlayerId;
   readonly players: readonly RoomPlayerView[];
-  /** Temps restant de la phase en cours (placement ou tour), en millisecondes. */
+  /** Temps restant de la phase en cours (placement ou tour), en millisecondes réelles. */
   readonly phaseEndsInMs: number | null;
+  /**
+   * Heure de la fin de la phase (millisecondes depuis l'époque Unix, horloge du jeu, accélérée en
+   * développement) : le client en tire l'heure de Paris affichée en asynchrone (jalon M9).
+   */
+  readonly phaseEndsAt: number | null;
   /** Son propre QG pendant le placement (jamais celui des autres). */
   readonly yourHq: CellCoord | null;
 }
@@ -564,7 +569,12 @@ export type ServerMessage =
   | {
       readonly type: 'game';
       readonly view: GameView;
+      /** Temps avant la prochaine résolution, en millisecondes réelles. */
       readonly nextTurnInMs: number | null;
+      /** Heure de la prochaine résolution (horloge du jeu, comme `RoomView.phaseEndsAt`). */
+      readonly nextTurnAt: number | null;
+      /** Heure du jeu à l'envoi : le client en déduit « demain à 9 h 00 ». */
+      readonly now: number;
       readonly pending: readonly PendingOrderView[];
       /** Ordres refusés à la résolution du dernier tour. */
       readonly rejected: readonly OrderErrorCode[];

@@ -24,7 +24,8 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
           <div>
             <Title>Salle d’attente</Title>
             <p className="-mt-2 text-[13px] text-[var(--hud-muted-text)]">
-              {room.players.length} / {gameConfig.players.max} joueurs · salon privé
+              {room.players.length} / {gameConfig.players.max} joueurs · salon privé ·{' '}
+              {room.mode === 'async' ? 'asynchrone' : 'temps réel'}
             </p>
           </div>
         </div>
@@ -56,6 +57,9 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
                   <span className="text-[var(--hud-muted-text)]"> (toi)</span>
                 )}
               </span>
+              {player.bot && (
+                <span className={`${caps} text-[11px] text-[var(--hud-muted-text)]`}>Bot</span>
+              )}
               {player.id === room.creator && (
                 <span className={`${caps} text-[11px] text-[var(--hud-muted-text)]`}>Créateur</span>
               )}

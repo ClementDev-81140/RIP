@@ -45,6 +45,19 @@ describe('partie asynchrone', () => {
     expect(h.last(a, 'game')?.nextTurnInMs).toBe(HOUR);
   });
 
+  it('donne l’heure du tour (horloge du jeu) et le temps réel restant, horloge accélérée comprise', () => {
+    const start = paris(2026, 12, 1, 10, 20);
+    const h = new Harness(1234, { mode: 'async', start, scale: 3600 });
+    const { a } = h.started();
+    const message = h.last(a, 'game');
+    // Une heure de jeu par seconde : le tour de 11 h tombe 40 min de jeu plus tard, 0,67 s réelle.
+    expect(message?.nextTurnAt).toBe(start + 40 * MINUTE);
+    expect(message?.nextTurnInMs).toBeCloseTo((40 * MINUTE) / 3600, 6);
+    h.clock.advance(Math.ceil((40 * MINUTE) / 3600));
+    expect(h.game(a).turn).toBe(1);
+    expect(h.last(a, 'game')?.nextTurnAt).toBe(start + 100 * MINUTE);
+  });
+
   it('la nuit est gelée : après le tour de 22 h, le suivant tombe à 9 h', () => {
     const h = asyncHarness(paris(2026, 12, 1, 21, 30));
     const { a } = h.started();

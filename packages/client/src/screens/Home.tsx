@@ -1,28 +1,56 @@
-/** Accueil : créer un salon, ou rejoindre celui d'un lien. */
-import { gameConfig, type ClientMessage } from '@rip/shared';
+/**
+ * Accueil : reprendre une de ses parties, créer un salon (temps réel ou asynchrone), lancer une
+ * partie solo contre des bots, ou rejoindre le salon d'un lien.
+ */
+import { gameConfig, type ClientMessage, type GameMode } from '@rip/shared';
 import { useState } from 'react';
-import { loadName, roomIdFromInput, saveName } from '../net/session.ts';
-import { Button, Logo, Panel, TextField, Title, caps } from './ui.tsx';
+import { loadName, roomIdFromInput, saveName, type SavedGame } from '../net/session.ts';
+import { SoloSetup } from './SoloSetup.tsx';
+import {
+  Button,
+  Logo,
+  MODE_HINTS,
+  MODE_OPTIONS,
+  Panel,
+  Segmented,
+  TextField,
+  Title,
+  caps,
+} from './ui.tsx';
+
+const MODE_NAMES: Record<GameMode, string> = { realtime: 'Temps réel', async: 'Asynchrone' };
+const savedDate = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+});
 
 export function Home({
   invitedRoom,
   online,
   send,
+  games,
+  onResume,
 }: {
   /** Salon du lien ouvert (`?salle=…`). */
   invitedRoom: string | null;
   online: boolean;
   send: (message: ClientMessage) => void;
+  /** Parties gardées dans ce navigateur (jalon M9). */
+  games: readonly SavedGame[];
+  onResume: (game: SavedGame) => void;
 }) {
   const [name, setName] = useState(loadName);
   const [link, setLink] = useState('');
+  const [mode, setMode] = useState<GameMode>('realtime');
+  const [solo, setSolo] = useState(false);
   const cleanName = name.trim();
   const linkRoom = invitedRoom ?? roomIdFromInput(link);
   const ready = online && cleanName.length > 0;
 
   const create = () => {
     saveName(cleanName);
-    send({ type: 'createRoom', name: cleanName, mode: 'realtime' });
+    send({ type: 'createRoom', name: cleanName, mode });
   };
   const join = () => {
     if (linkRoom === null) return;
@@ -30,10 +58,26 @@ export function Home({
     send({ type: 'joinRoom', roomId: linkRoom, name: cleanName });
   };
 
+  if (solo) {
+    return (
+      <SoloSetup
+        name={cleanName}
+        ready={ready}
+        send={(message) => {
+          saveName(cleanName);
+          send(message);
+        }}
+        onBack={() => {
+          setSolo(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-[var(--menu-backdrop)] p-4">
-      <Panel label="Accueil" className="w-[420px] max-w-full">
-        <Logo className="mx-auto mb-4 h-[150px] w-[150px]" />
+      <Panel label="Accueil" className="max-h-full w-[440px] max-w-full overflow-y-auto">
+        <Logo className="mx-auto mb-4 h-[130px] w-[130px]" />
         <p className={`${caps} mb-5 text-center text-[12px] text-[var(--hud-muted-text)]`}>
           Stratégie à plusieurs autour de Vaour
         </p>
@@ -57,8 +101,51 @@ export function Home({
           </>
         ) : (
           <>
+            {games.length > 0 && (
+              <div className="mt-6">
+                <Title>Mes parties</Title>
+                <ul className="space-y-2" data-testid="my-games">
+                  {games.map((game) => (
+                    <li
+                      key={game.roomId}
+                      className="flex items-center gap-3 rounded-[9px] bg-[var(--hud-button)] px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[14px]">
+                          {game.name}
+                          {game.solo ? ' · solo' : ''}
+                        </p>
+                        <p className={`${caps} text-[10px] text-[var(--hud-muted-text)]`}>
+                          {MODE_NAMES[game.mode]} · {savedDate.format(game.savedAt)}
+                        </p>
+                      </div>
+                      <Button
+                        className="!px-3 !py-2"
+                        disabled={!online}
+                        data-testid="resume-game"
+                        onClick={() => {
+                          onResume(game);
+                        }}
+                      >
+                        Reprendre
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="mt-6">
               <Title>Nouveau salon</Title>
+              <Segmented
+                label="Mode"
+                options={MODE_OPTIONS}
+                value={mode}
+                onChange={setMode}
+                testId="mode"
+              />
+              <p className="mt-2 mb-3 text-[13px] leading-5 text-[var(--hud-button-text)]">
+                {MODE_HINTS[mode]}
+              </p>
               <Button
                 primary
                 className="w-full"
@@ -67,6 +154,19 @@ export function Home({
                 data-testid="create"
               >
                 Créer un salon
+              </Button>
+            </div>
+            <div className="mt-6">
+              <Title>Partie solo</Title>
+              <Button
+                className="w-full"
+                disabled={!ready}
+                data-testid="solo-open"
+                onClick={() => {
+                  setSolo(true);
+                }}
+              >
+                Jouer contre des bots
               </Button>
             </div>
             <div className="mt-6">

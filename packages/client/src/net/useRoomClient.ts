@@ -16,13 +16,23 @@ import {
 } from '@rip/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { loadSession, saveSession, setRoomInUrl } from './session.ts';
+import {
+  forgetGame,
+  loadGames,
+  loadSession,
+  rememberGame,
+  saveSession,
+  setRoomInUrl,
+  type SavedGame,
+} from './session.ts';
 import { orderErrorText, serverErrorText } from './texts.ts';
 
 export interface GameState {
   readonly view: GameView;
   /** Échéance du tour en cours (`performance.now()`), `null` en fin de partie. */
   readonly nextTurnAt: number | null;
+  /** Heure du prochain tour et heure du jeu à la réception (horloge du serveur, jalon M9). */
+  readonly clock: { readonly nextTurnAt: number | null; readonly now: number };
   readonly pending: readonly PendingOrderView[];
   readonly rejected: readonly OrderErrorCode[];
 }
@@ -60,6 +70,10 @@ export interface RoomClient {
   readonly send: (message: ClientMessage) => void;
   /** Reprend sa place (après `replaced`). */
   readonly resume: () => void;
+  /** Parties gardées dans ce navigateur (« Mes parties », jalon M9). */
+  readonly games: readonly SavedGame[];
+  /** Reprend une partie gardée. */
+  readonly resumeGame: (game: SavedGame) => void;
 }
 
 let noticeId = 0;
@@ -77,6 +91,7 @@ export function useRoomClient(): RoomClient {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [replaced, setReplaced] = useState(false);
   const [chats, setChats] = useState<readonly ChatEntry[]>([]);
+  const [games, setGames] = useState<readonly SavedGame[]>(loadGames);
 
   const say = useCallback((text: string, tone: Notice['tone'] = 'error') => {
     setNotice({ id: ++noticeId, text, tone });
@@ -90,10 +105,23 @@ export function useRoomClient(): RoomClient {
     }
   }, []);
 
+  const resumeGame = useCallback((game: SavedGame) => {
+    saveSession({ roomId: game.roomId, token: game.token });
+    socketRef.current?.emit(CLIENT_EVENT, {
+      type: 'resume',
+      roomId: game.roomId,
+      token: game.token,
+    });
+  }, []);
+
   useEffect(() => {
     const socket = io({ transports: ['websocket', 'polling'] });
     socketRef.current = socket;
-    const forget = () => {
+    /** Oublie la partie de l'onglet ; `drop` : aussi dans « Mes parties ». */
+    const forget = (drop: boolean) => {
+      const session = loadSession();
+      if (drop && session) forgetGame(session.roomId);
+      setGames(loadGames());
       saveSession(null);
       setRoomInUrl(null);
       setPlayerId(null);
@@ -124,8 +152,20 @@ export function useRoomClient(): RoomClient {
           setPlayerId(message.playerId);
           setReplaced(false);
           break;
-        case 'room':
+        case 'room': {
           setRoom(message.room);
+          const session = loadSession();
+          const me = message.room.players.find((p) => p.id === message.room.you);
+          if (session?.roomId === message.room.id && me) {
+            rememberGame({
+              ...session,
+              name: me.name,
+              mode: message.room.mode,
+              solo: message.room.players.some((p) => p.bot !== null),
+              savedAt: Date.now(),
+            });
+            setGames(loadGames());
+          }
           setYourHq(message.room.yourHq);
           setPhaseEndsAt(
             message.room.phaseEndsInMs === null ? null : now + message.room.phaseEndsInMs,
@@ -134,6 +174,7 @@ export function useRoomClient(): RoomClient {
             setGame(null);
           }
           break;
+        }
         case 'placement':
           setYourHq(message.hq);
           setPlacement({ result: message.result, at: now });
@@ -142,6 +183,7 @@ export function useRoomClient(): RoomClient {
           setGame({
             view: message.view,
             nextTurnAt: message.nextTurnInMs === null ? null : now + message.nextTurnInMs,
+            clock: { nextTurnAt: message.nextTurnAt, now: message.now },
             pending: message.pending,
             rejected: message.rejected,
           });
@@ -156,13 +198,13 @@ export function useRoomClient(): RoomClient {
           break;
         }
         case 'left':
-          forget();
+          forget(true);
           break;
         case 'error':
           if (message.code === 'replaced') {
             setReplaced(true);
           } else if (message.code === 'badSession' || message.code === 'roomNotFound') {
-            forget();
+            forget(true);
             say(serverErrorText[message.code]);
           } else {
             say(serverErrorText[message.code]);
@@ -193,6 +235,8 @@ export function useRoomClient(): RoomClient {
     replaced,
     send,
     resume,
+    games,
+    resumeGame,
   };
 }
 
@@ -201,6 +245,8 @@ export function useSecondsLeft(deadline: number | null): number | null {
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (deadline === null) return;
+    // Nouvelle échéance : repartir de l'heure présente, pas de celle du dernier rafraîchissement.
+    setNow(performance.now());
     const timer = setInterval(() => {
       setNow(performance.now());
     }, 250);

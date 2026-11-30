@@ -19,7 +19,9 @@ import {
   createGame,
   gameConfig,
   isGameOver,
+  setInactive,
   viewFor,
+  type BotProfile,
   type ChatView,
   type BattalionTrack,
   type CombatReport,
@@ -38,8 +40,9 @@ import {
   type ServerMessage,
   type SimMap,
 } from '@rip/shared';
+import { decide, type BotOrder, type BotRole } from './bots/brain.ts';
 import type { Clock, TimerHandle } from './clock.ts';
-import { nextResolution } from './schedule.ts';
+import { nextResolution, resolutionsBetween } from './schedule.ts';
 import { randomId, randomSeed, roomLabel, tokenDigest, tokenMatches } from './security.ts';
 import type { GameStore, StoredRoom } from './store.ts';
 
@@ -58,6 +61,8 @@ interface Player {
   lastMessageAt: number;
   /** Dernière déconnexion (ms depuis l'époque) ; `null` tant qu'il est resté connecté. */
   lastSeenAt: number | null;
+  /** Bot de jeu (sans connexion ni jeton), `null` pour un humain. */
+  readonly bot: BotProfile | null;
 }
 
 interface Room {
@@ -100,6 +105,7 @@ interface Binding {
 
 export type RoomEvent =
   | 'roomCreated'
+  | 'soloCreated'
   | 'placementStarted'
   | 'gameStarted'
   | 'gameEnded'
@@ -199,6 +205,13 @@ export class RoomManager {
         }
         this.createRoom(connection, message.name, message.mode);
         return;
+      case 'createSolo':
+        if (binding) {
+          this.error(connection, 'alreadyInRoom');
+          return;
+        }
+        this.createSolo(connection, message.name, message.mode, message.bots);
+        return;
       case 'joinRoom':
         if (binding) {
           this.error(connection, 'alreadyInRoom');
@@ -262,10 +275,10 @@ export class RoomManager {
   // Salon
   // -------------------------------------------------------------------------------------------
 
-  private createRoom(connection: string, name: string, mode: GameMode): void {
+  private createRoom(connection: string, name: string, mode: GameMode): Room | null {
     if (this.rooms.size >= gameConfig.server.maxRooms) {
       this.error(connection, 'serverFull');
-      return;
+      return null;
     }
     let id = randomId(gameConfig.server.roomIdBytes);
     while (this.rooms.has(id)) id = randomId(gameConfig.server.roomIdBytes);
@@ -292,6 +305,39 @@ export class RoomManager {
     this.rooms.set(id, room);
     this.addPlayer(connection, room, name);
     this.options.log?.('roomCreated', { room: roomLabel(id) });
+    return room;
+  }
+
+  /**
+   * Partie solo (jalon M9) : le joueur et ses bots, placement lancé tout de suite. Les bots sont
+   * prêts d'office ; leur QG est tiré au hasard à la fin du placement (`autoPlaceHqs`).
+   */
+  private createSolo(
+    connection: string,
+    name: string,
+    mode: GameMode,
+    bots: readonly BotProfile[],
+  ): void {
+    const room = this.createRoom(connection, name, mode);
+    if (!room) return;
+    const { names } = gameConfig.bots;
+    for (const [i, profile] of bots.entries()) {
+      room.players.push({
+        id: `p${String(room.nextPlayerNumber++)}` as PlayerId,
+        name: names[i] ?? `Bot ${String(i + 1)}`,
+        tokenDigest: null,
+        connection: null,
+        ready: true,
+        hq: null,
+        left: false,
+        lastPingAt: -Infinity,
+        lastMessageAt: -Infinity,
+        lastSeenAt: null,
+        bot: profile,
+      });
+    }
+    this.options.log?.('soloCreated', { room: roomLabel(room.id), bots: bots.length });
+    this.startPlacement(room);
   }
 
   private joinRoom(connection: string, roomId: string, name: string): void {
@@ -324,6 +370,7 @@ export class RoomManager {
       lastPingAt: -Infinity,
       lastMessageAt: -Infinity,
       lastSeenAt: null,
+      bot: null,
     };
     if (room.players.length === 0) room.creator = player.id;
     room.players.push(player);
@@ -347,10 +394,18 @@ export class RoomManager {
       this.error(player.connection, 'replaced');
     }
     player.connection = connection;
+    player.lastSeenAt = null;
     this.connections.set(connection, { room, player });
     this.send(connection, { type: 'session', roomId: room.id, playerId: player.id, token });
     this.broadcastRoom(room);
-    if (room.state) this.sendGame(room, player);
+    // Le joueur reprend la main : le gardien s'efface, ses partenaires le voient tout de suite.
+    const index = room.state?.players.findIndex((p) => p.id === player.id) ?? -1;
+    if (room.state && index >= 0 && (room.state.diplomacy.inactive[index] ?? false)) {
+      room.state = setInactive(room.state, index, false);
+      this.broadcastGame(room);
+    } else if (room.state) {
+      this.sendGame(room, player);
+    }
     this.refreshExpiry(room);
   }
 
@@ -393,6 +448,10 @@ export class RoomManager {
       this.error(connection, 'notEnoughPlayers');
       return;
     }
+    this.startPlacement(room);
+  }
+
+  private startPlacement(room: Room): void {
     room.phase = 'placement';
     this.schedule(room, this.placementMs(room), () => {
       this.endPlacement(room);
@@ -492,6 +551,7 @@ export class RoomManager {
     this.persist(room, { turn: 0, state: created.state, orders: [] }, created.state.log);
     this.broadcastRoom(room);
     this.broadcastGame(room);
+    this.runBots(room);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -523,15 +583,40 @@ export class RoomManager {
       }
     >,
   ): void {
+    const result = this.submit(room, player, message);
+    if (result === 'wrongPhase') {
+      this.error(connection, 'wrongPhase');
+      return;
+    }
+    if (result !== 'accepted') {
+      this.send(connection, { type: 'order', result: 'rejected', code: result });
+      return;
+    }
+    this.send(connection, { type: 'order', result: 'accepted' });
+    this.sendGame(room, player);
+    this.persist(room);
+  }
+
+  /**
+   * Valide un ordre et le met en attente du prochain tour : même chemin pour un humain et pour
+   * un bot. Renvoie `accepted`, `wrongPhase` ou le code du refus.
+   */
+  private submit(
+    room: Room,
+    player: Player,
+    message:
+      | BotOrder
+      | Extract<
+          ClientMessage,
+          {
+            type:
+              'split' | 'setWithdraw' | 'build' | 'buildLight' | 'demolish' | 'cancel' | 'trade';
+          }
+        >,
+  ): 'accepted' | 'wrongPhase' | OrderErrorCode {
     const { state } = room;
-    if (room.phase !== 'playing' || !state || player.left) {
-      this.error(connection, 'wrongPhase');
-      return;
-    }
-    if (!state.players.some((p) => p.id === player.id)) {
-      this.error(connection, 'wrongPhase');
-      return;
-    }
+    if (room.phase !== 'playing' || !state || player.left) return 'wrongPhase';
+    if (!state.players.some((p) => p.id === player.id)) return 'wrongPhase';
     const order: Order = { ...message, player: player.id };
     const pending = room.pending.get(player.id) ?? [];
     // L'ordre est validé contre l'état qu'il trouvera au prochain tour : celui-ci plus les ordres
@@ -542,14 +627,65 @@ export class RoomManager {
       if (result.ok) preview = result.state;
     }
     const result = applyOrder(this.options.map, preview, order);
-    if (!result.ok) {
-      this.send(connection, { type: 'order', result: 'rejected', code: result.error.code });
-      return;
-    }
+    if (!result.ok) return result.error.code;
     room.pending.set(player.id, [...pending, order]);
-    this.send(connection, { type: 'order', result: 'accepted' });
-    this.sendGame(room, player);
-    this.persist(room);
+    return 'accepted';
+  }
+
+  /**
+   * Bots du tour qui commence (GDD § Inactifs et bots). D'abord l'inactivité : un humain absent
+   * depuis 60 s (temps réel) ou 3 tours (asynchrone) est joué par le gardien, ce que la partie
+   * rend public. Puis chaque bot (de jeu ou gardien) lit la vue de son joueur et envoie ses
+   * ordres comme un humain.
+   */
+  private runBots(room: Room): void {
+    let { state } = room;
+    if (room.phase !== 'playing' || !state) return;
+    for (const player of room.players) {
+      const index = state.players.findIndex((p) => p.id === player.id);
+      if (index >= 0) state = setInactive(state, index, this.absent(room, player));
+    }
+    // Un joueur passe au gardien (ou en revient) : tous le voient tout de suite.
+    const changed = state !== room.state;
+    room.state = state;
+    if (changed) this.broadcastGame(room);
+    let played = 0;
+    for (const player of room.players) {
+      const index = state.players.findIndex((p) => p.id === player.id);
+      if (index < 0) continue;
+      const role: BotRole | null =
+        player.bot ?? ((state.diplomacy.inactive[index] ?? false) ? 'guardian' : null);
+      if (role === null) continue;
+      const view = viewFor(
+        this.options.map,
+        state,
+        player.id,
+        room.tracks,
+        room.combats,
+        room.structureEvents,
+      );
+      for (const message of decide(this.options.map, view, role)) {
+        if (this.submit(room, player, message) === 'accepted') played++;
+      }
+    }
+    if (played > 0) this.persist(room);
+  }
+
+  /** Humain absent assez longtemps pour que le gardien le remplace. */
+  private absent(room: Room, player: Player): boolean {
+    if (player.bot || player.left || player.connection !== null || player.lastSeenAt === null) {
+      return false;
+    }
+    const now = this.options.clock.now();
+    const { inactivity } = gameConfig;
+    if (room.mode === 'async') {
+      return (
+        resolutionsBetween(player.lastSeenAt, now).length >= inactivity.asyncGuardianAfterTurns
+      );
+    }
+    return (
+      now - player.lastSeenAt >= (inactivity.realtimeGuardianAfterSeconds * 1000) / this.timeScale
+    );
   }
 
   /**
@@ -769,6 +905,7 @@ export class RoomManager {
       result.state.log.slice(state.log.length),
     );
     this.broadcastGame(room);
+    this.runBots(room);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -802,6 +939,9 @@ export class RoomManager {
     if (room.phase === 'ended') {
       const endedAt = room.endedAt ?? this.options.clock.now();
       ms = endedAt + server.endedRoomRetentionHours * 3_600_000 - this.options.clock.now();
+    } else if (room.players.every((p) => p.bot !== null || p.left)) {
+      // Plus aucun humain dans la partie (solo abandonné) : rien ne sert de la jouer entre bots.
+      ms = server.emptyRoomRetentionSeconds * 1000;
     } else if (!room.players.some((p) => p.connection !== null)) {
       if (room.mode === 'realtime') ms = server.emptyRoomRetentionSeconds * 1000;
       else if (room.phase === 'lobby') ms = server.asyncLobbyRetentionHours * 3_600_000;
@@ -885,6 +1025,7 @@ export class RoomManager {
         ready: p.ready,
         left: p.left,
         lastSeenAt: p.lastSeenAt,
+        bot: p.bot,
       })),
       pending,
       lastTurn:
@@ -929,13 +1070,15 @@ export class RoomManager {
           left: p.left,
           lastPingAt: -Infinity,
           lastMessageAt: -Infinity,
-          lastSeenAt: p.lastSeenAt,
+          // Connecté à l'arrêt du serveur : absent depuis la reprise.
+          lastSeenAt: p.lastSeenAt ?? (p.bot ? null : this.options.clock.now()),
+          bot: p.bot,
         })),
         nextPlayerNumber: saved.nextPlayerNumber,
         timer: null,
         phaseEndsAt: null,
         expiry: null,
-        state: saved.state,
+        state: saved.state && withInactiveFlags(saved.state),
         tracks: saved.lastTurn?.tracks ?? null,
         combats: saved.lastTurn?.combats ?? null,
         structureEvents: saved.lastTurn?.structureEvents ?? null,
@@ -1002,6 +1145,7 @@ export class RoomManager {
         connected: p.connection !== null,
         ready: p.ready,
         left: p.left,
+        bot: p.bot,
       })),
       phaseEndsInMs:
         phaseEndsAt === null ? null : Math.max(0, phaseEndsAt - this.options.clock.now()),
@@ -1048,4 +1192,17 @@ export class RoomManager {
   private error(connection: string, code: ServerErrorCode): void {
     this.send(connection, { type: 'error', code });
   }
+}
+
+/**
+ * Un état enregistré avant M9 (bots) n'a pas `diplomacy.inactive` : tous présents.
+ * Le champ est déclaré obligatoire, mais le JSON relu peut venir d'une version antérieure.
+ */
+function withInactiveFlags(state: GameState): GameState {
+  const flags = (state.diplomacy as { inactive?: readonly boolean[] }).inactive;
+  if (flags?.length === state.players.length) return state;
+  return {
+    ...state,
+    diplomacy: { ...state.diplomacy, inactive: state.players.map((_, i) => flags?.[i] ?? false) },
+  };
 }

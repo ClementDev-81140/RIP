@@ -33,5 +33,5 @@ export const noDiplomacy: Pick<
 /** Champs M8 d'un joueur de la vue : en jeu, sans trahison ni pacte. */
 export const playerDefaults: Pick<
   GamePlayerView,
-  'eliminatedTurn' | 'lastStand' | 'betrayals' | 'relation'
-> = { eliminatedTurn: -1, lastStand: -1, betrayals: 0, relation: 'none' };
+  'eliminatedTurn' | 'lastStand' | 'betrayals' | 'relation' | 'inactive'
+> = { eliminatedTurn: -1, lastStand: -1, betrayals: 0, relation: 'none', inactive: false };

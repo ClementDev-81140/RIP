@@ -216,6 +216,11 @@ export interface DiplomacyState {
    * de la réserve du début du tour.
    */
   readonly allowances: readonly { readonly money: number; readonly troops: number }[];
+  /**
+   * Joueurs inactifs, joués par le bot gardien (GDD § Inactifs et bots) : fixé par le serveur, qui
+   * seul connaît les connexions, et public. Leur partenaire peut sortir du pacte sans malus.
+   */
+  readonly inactive: readonly boolean[];
 }
 
 /** Événement du journal public (GDD § Information publique). `turn` : tour de 1 à 36. */
@@ -242,6 +247,13 @@ export type PublicEvent =
       readonly lastTurn: number;
     }
   | { readonly kind: 'pactEnded'; readonly turn: number; readonly a: number; readonly b: number }
+  /** Sortie d'un pacte avec un joueur inactif, sans préavis ni malus (GDD § Inactifs et bots). */
+  | {
+      readonly kind: 'pactAbandoned';
+      readonly turn: number;
+      readonly by: number;
+      readonly other: number;
+    }
   | {
       readonly kind: 'betrayal';
       readonly turn: number;
@@ -488,7 +500,11 @@ export interface AnswerPactOrder {
  * Sort d'un pacte (GDD § Sortir d'un pacte) : `downgrade` (alliance vers PNA, immédiat),
  * `notice` (PNA vers sans pacte, préavis de 2 tours) ou `betray` (rupture brutale).
  */
-export type BreakMode = 'downgrade' | 'notice' | 'betray';
+/**
+ * `downgrade` : alliance → PNA ; `notice` : préavis d'un PNA ; `betray` : trahison ; `abandon` :
+ * sortie immédiate et sans malus d'un pacte avec un joueur inactif.
+ */
+export type BreakMode = 'downgrade' | 'notice' | 'betray' | 'abandon';
 
 export interface BreakPactOrder {
   readonly type: 'breakPact';

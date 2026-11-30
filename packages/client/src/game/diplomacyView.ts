@@ -276,6 +276,16 @@ export function diplomacyRows(
         },
       );
     }
+    // GDD § Inactifs et bots : on quitte un partenaire absent sans préavis ni malus.
+    if (relation !== 'none' && player.inactive) {
+      actions.unshift({
+        id: 'break-abandon',
+        label: 'Quitter (joueur absent)',
+        hint: 'Absent, joué par le bot gardien : le pacte prend fin tout de suite, sans malus.',
+        blocked: breakBlock('abandon'),
+        danger: false,
+      });
+    }
     return [
       {
         index,
@@ -313,6 +323,8 @@ export function actionMessage(
       return { type: 'breakPact', with: to, mode: 'notice' };
     case 'break-betray':
       return { type: 'breakPact', with: to, mode: 'betray' };
+    case 'break-abandon':
+      return { type: 'breakPact', with: to, mode: 'abandon' };
   }
 }
 
@@ -372,6 +384,8 @@ export function eventText(event: PublicEvent, names: DiplomacyNames): string {
       return `${p(event.by)} dénonce son PNA avec ${p(event.other)} : paix jusqu’au tour ${String(event.lastTurn)}.`;
     case 'pactEnded':
       return `Fin du PNA entre ${p(event.a)} et ${p(event.b)}.`;
+    case 'pactAbandoned':
+      return `${p(event.by)} quitte son pacte avec ${p(event.other)}, absent.`;
     case 'betrayal':
       return `${p(event.traitor)} trahit ${p(event.victim)} (${event.pact === 'alliance' ? 'alliance' : 'PNA'}) !`;
     case 'placeCaptured': {
@@ -402,6 +416,7 @@ const TONES: Record<PublicEvent['kind'], LogLine['tone']> = {
   allianceEnded: 'pact',
   noticeGiven: 'pact',
   pactEnded: 'pact',
+  pactAbandoned: 'pact',
   betrayal: 'betrayal',
   placeCaptured: 'capture',
   thresholdAlert: 'alert',
@@ -417,6 +432,7 @@ const involved = (event: PublicEvent): number[] => {
       return [event.a, event.b];
     case 'allianceEnded':
     case 'noticeGiven':
+    case 'pactAbandoned':
       return [event.by, event.other];
     case 'betrayal':
       return [event.traitor, event.victim];

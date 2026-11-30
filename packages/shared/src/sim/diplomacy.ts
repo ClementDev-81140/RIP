@@ -70,7 +70,18 @@ export function initialDiplomacy(
     graces: [],
     betrayals: players.map(() => 0),
     allowances: allowancesFor(players),
+    inactive: players.map(() => false),
   };
+}
+
+/** Marque un joueur inactif (bot gardien) ou de retour. Rien ne change s'il l'était déjà. */
+export function setInactive(state: GameState, player: number, inactive: boolean): GameState {
+  const { diplomacy } = state;
+  if ((diplomacy.inactive[player] ?? false) === inactive) return state;
+  const flags = state.players.map((_, i) =>
+    i === player ? inactive : (diplomacy.inactive[i] ?? false),
+  );
+  return { ...state, diplomacy: { ...diplomacy, inactive: flags } };
 }
 
 export function pactOf(
@@ -341,6 +352,26 @@ function breakPact(state: GameState, order: BreakPactOrder, by: number): OrderRe
             ...state.log,
             { kind: 'betrayal', turn, traitor: by, victim: other, pact: pact.kind },
           ],
+        },
+      };
+    }
+    case 'abandon': {
+      if (!(diplomacy.inactive[other] ?? false)) {
+        return reject('invalidBreak', 'On ne quitte ainsi qu’un partenaire inactif.');
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          diplomacy: {
+            ...diplomacy,
+            pacts: others,
+            proposals: diplomacy.proposals.filter(
+              (p) => !samePair({ a: p.from, b: p.to }, by, other),
+            ),
+            graces: withoutGraces(diplomacy.graces, pact.a, pact.b),
+          },
+          log: [...state.log, { kind: 'pactAbandoned', turn, by, other }],
         },
       };
     }

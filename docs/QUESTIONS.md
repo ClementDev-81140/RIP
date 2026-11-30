@@ -619,6 +619,27 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Question** : quelles données des joueurs garder, et sous quelle forme ?
 - **Défaut** : le nom choisi et l'empreinte SHA-256 du jeton de session, jamais le jeton lui-même ; aucun compte ni mot de passe avant M10. Pour chaque tour : l'état complet (JSON), les ordres résolus et les nouveaux évènements du journal public. Les messages de la roue et les pings ne sont pas gardés, seulement le nombre de pings du tour. L'historique part avec le salon (Q75). Les clients d'avant M9, qui n'envoient pas de mode, créent un salon en temps réel.
 
+### Q79. Bot gardien, sortie d'un pacte avec un inactif et personnalités (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** : § Inactifs et bots : le gardien « exécute les ordres en cours, défend, honore les pactes, n'attaque jamais et ne trahit jamais » ; le partenaire d'un inactif sort « sans préavis et sans malus » ; quatre personnalités nommées, sans règle chiffrée.
+- **Question** : quand un joueur devient-il inactif, que fait le gardien, comment se sort-on du pacte, et que veut dire chaque personnalité en ordres ?
+- **Défaut** : inactif = déconnecté depuis 60 s (temps réel) ou depuis 3 résolutions (asynchrone) ; c'est public (« absent » dans la vue) et cela cesse dès qu'il revient. Le gardien garde les ordres durables en cours, met ses bataillons libres en position tenue, les envoie (sauf ceux au contact) sur un lieu à lui menacé (ennemi à 10 cellules) et, menacé, recrute jusqu'à avoir 2 bataillons ; il ne pousse pas, ne propose, n'accepte ni ne rompt aucun pacte. Son partenaire dispose d'un ordre « Quitter (joueur absent) » : le pacte (PNA ou alliance) prend fin tout de suite, sans malus, sans marque de traître, sans délai avant un nouveau pacte, et le journal public l'annonce. Personnalités : **pacifiste** : propose un PNA à chaque voisin, puis une alliance après 3 tours de PNA, accepte tout, ne vise personne ; **belliqueux** : refuse tout pacte et attaque le voisin hostile le plus faible ; **opportuniste** : PNA avec les voisins plus forts, attaque un plus faible, et trahit le partenaire à la plus longue frontière dès qu'il atteint 80 % du seuil en cours ; **stratège** : si un joueur le dépasse de 10 %, propose une alliance à tous les autres, refuse le meneur, et sort de son pacte avec lui par la voie loyale (alliance vers PNA, puis préavis), sans jamais trahir ; sinon il joue comme l'opportuniste, sans trahison. Au plus 2 propositions par tour.
+
+### Q80. Difficulté des bots (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** : « la difficulté règle la qualité du jeu militaire, pas leur honnêteté ».
+- **Question** : quels paramètres changent avec la difficulté ?
+- **Défaut** : trois niveaux, pour le militaire seulement (la diplomatie est la même). **Facile** : 2 bataillons au plus, infanterie seule, attaque dès 15 hommes, arrivée en charge, jamais de repli. **Normal** : 4 bataillons, 20 % de cavalerie, attaque à 40 hommes si le rapport de force connu ne dépasse pas 1,3 contre lui, arrivée en marche, repli à 50 % de pertes, évite les cellules retranchées. **Difficile** : 6 bataillons, 20 % de cavalerie et 15 % d'artillerie (si l'atelier est construit), attaque à 60 hommes et seulement en supériorité, repli si le rapport de force passe 1,5 contre lui, regroupe ses bataillons d'une même cellule. Aucun bot ne triche : il ne lit que la vue de son joueur (`viewFor`, brouillard compris) et ses ordres passent par la même validation que ceux d'un humain.
+
+### Q81. Partie solo et valeurs des bots (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** : bots « solo, entraînement, remplissage », signalés comme tels.
+- **Question** : comment se crée une partie solo, et avec quelles valeurs de jeu ?
+- **Défaut** : le joueur choisit le mode (temps réel ou asynchrone) et 1 à 7 bots, chacun avec sa personnalité et sa difficulté ; le placement commence aussitôt (pas de salle d'attente), les bots sont prêts et leur QG est tiré au hasard. Ils portent des noms occitans et l'étiquette « bot » dans le salon et en partie. Un bot pousse dans ses deux créneaux, avec 25 % de sa réserve (50 % au-dessus de 60 % du plafond), jamais sous 40 hommes, en visant d'abord un lieu neutre à 14 cellules, sinon une cellule à 6 pas, deux cibles écartées de 5 cellules ; il recrute avec 35 % de sa réserve, au moins 20 hommes. Un salon où il ne reste que des bots est effacé comme un salon vide. Pas de bots de remplissage dans les salons multijoueurs (M10).
+
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).

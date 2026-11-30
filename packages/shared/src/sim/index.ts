@@ -41,7 +41,14 @@ export type { HqSiteError } from './createGame.ts';
 export { autoPlaceHqs, canPlaceHq } from './placement.ts';
 export { hashState, runGame } from './replay.ts';
 export type { GameSetup, OrderScript, ReplayResult } from './replay.ts';
-export { cellCoord, cellDistance, cellIndex, isInside, prepareMap } from './simMap.ts';
+export {
+  cellCoord,
+  cellDistance,
+  cellIndex,
+  forEachNeighbor,
+  isInside,
+  prepareMap,
+} from './simMap.ts';
 export type { SimMap, SimPlace } from './simMap.ts';
 export { GAME_STATE_VERSION } from './state.ts';
 export type {
@@ -121,5 +128,6 @@ export {
   modifiersOf,
   pactOf,
   relationOf,
+  setInactive,
 } from './diplomacy.ts';
 export { advanceTurn } from './turn.ts';

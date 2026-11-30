@@ -25,6 +25,24 @@ export interface HudData {
   readonly upkeep?: number;
   /** Limites données par ses bâtiments (jalon M7). */
   readonly limits?: OwnLimitsView;
+  /** Barre de progression vers le seuil (jalon M8). */
+  readonly progress?: HudProgress;
+}
+
+/**
+ * Progression vers le seuil (GDD § Information publique) : part de chaque joueur en jeu sur une
+ * barre graduée jusqu'au seuil, alertes à 85 et 95 %, prochain palier et tours restants.
+ */
+export interface HudProgress {
+  readonly threshold: number;
+  readonly marks: readonly number[];
+  readonly players: readonly {
+    readonly color: string;
+    readonly share: number;
+    readonly own: boolean;
+  }[];
+  readonly nextText: string;
+  readonly turnsLeftText: string;
 }
 
 /** Bouton BÂTIR (jalon M7) : ouvre le menu des bâtiments lourds. */
@@ -89,6 +107,7 @@ export function Hud({
         <p className={`${caps} text-[13px] text-[var(--hud-muted-text)]`}>
           Seuil {percent.format(victoryThreshold)} · Toi {percent.format(territoryShare)}
         </p>
+        {data.progress && <ProgressBar progress={data.progress} />}
       </section>
 
       <button
@@ -216,5 +235,53 @@ function BuildIcon() {
       <path d="M8 2 L22 2 L22 14 L8 14 Z" fill="#b4b0a7" transform="translate(-4 4)" />
       <rect x="2" y="19" width="22" height="2" fill="currentColor" />
     </svg>
+  );
+}
+
+/** Largeur de la barre de progression, en pixels. */
+const BAR_WIDTH = 200;
+
+function ProgressBar({ progress }: { progress: HudProgress }) {
+  const { threshold, marks, players } = progress;
+  const x = (share: number) => Math.min(1, share / threshold) * BAR_WIDTH;
+  const own = players.find((p) => p.own);
+  return (
+    <div className="mt-2" data-testid="victory-progress" data-threshold={threshold}>
+      <svg width={BAR_WIDTH + 8} height={18} aria-hidden className="block">
+        <rect x={4} y={7} width={BAR_WIDTH} height={4} rx={2} fill="var(--hud-gauge-track)" />
+        {own && <rect x={4} y={7} width={x(own.share)} height={4} rx={2} fill={own.color} />}
+        {marks.map((mark) => (
+          <line
+            key={mark}
+            x1={4 + x(mark)}
+            x2={4 + x(mark)}
+            y1={4}
+            y2={14}
+            stroke="var(--hud-alert)"
+            strokeWidth={1}
+          />
+        ))}
+        <line
+          x1={4 + BAR_WIDTH}
+          x2={4 + BAR_WIDTH}
+          y1={2}
+          y2={16}
+          stroke="var(--hud-text)"
+          strokeWidth={2}
+        />
+        {players.map((player, i) => (
+          <path
+            key={i}
+            d={`M ${String(4 + x(player.share))} 6 l -4 -5 h 8 z`}
+            fill={player.color}
+            stroke={player.own ? 'var(--hud-text)' : 'none'}
+            strokeWidth={1}
+          />
+        ))}
+      </svg>
+      <p className="mt-1 text-[11px] text-[var(--hud-muted-text)]">
+        {progress.nextText} · {progress.turnsLeftText}
+      </p>
+    </div>
   );
 }

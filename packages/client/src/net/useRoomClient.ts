@@ -6,6 +6,7 @@ import {
   CLIENT_EVENT,
   SERVER_EVENT,
   type CellCoord,
+  type ChatView,
   type ClientMessage,
   type GameView,
   type OrderErrorCode,
@@ -32,6 +33,16 @@ export interface Notice {
   readonly tone: 'info' | 'error';
 }
 
+/** Message reçu (phrase, emoji, ping), avec son heure d'arrivée (`performance.now()`). */
+export interface ChatEntry {
+  readonly id: number;
+  readonly chat: ChatView;
+  readonly at: number;
+}
+
+/** Messages gardés en mémoire (les plus récents). */
+const KEPT_CHATS = 30;
+
 export interface RoomClient {
   readonly status: 'connecting' | 'online' | 'offline';
   readonly playerId: string | null;
@@ -42,6 +53,8 @@ export interface RoomClient {
   readonly placement: { readonly result: 'accepted' | 'refused'; readonly at: number } | null;
   readonly yourHq: CellCoord | null;
   readonly notice: Notice | null;
+  /** Messages reçus pendant la partie, du plus ancien au plus récent (jalon M8). */
+  readonly chats: readonly ChatEntry[];
   /** Ce salon est ouvert dans un autre onglet. */
   readonly replaced: boolean;
   readonly send: (message: ClientMessage) => void;
@@ -50,6 +63,7 @@ export interface RoomClient {
 }
 
 let noticeId = 0;
+let chatId = 0;
 
 export function useRoomClient(): RoomClient {
   const socketRef = useRef<Socket | null>(null);
@@ -62,6 +76,7 @@ export function useRoomClient(): RoomClient {
   const [yourHq, setYourHq] = useState<CellCoord | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [replaced, setReplaced] = useState(false);
+  const [chats, setChats] = useState<readonly ChatEntry[]>([]);
 
   const say = useCallback((text: string, tone: Notice['tone'] = 'error') => {
     setNotice({ id: ++noticeId, text, tone });
@@ -86,6 +101,7 @@ export function useRoomClient(): RoomClient {
       setGame(null);
       setYourHq(null);
       setPlacement(null);
+      setChats([]);
     };
     socket.on('connect', () => {
       setStatus('online');
@@ -134,6 +150,11 @@ export function useRoomClient(): RoomClient {
         case 'order':
           if (message.result === 'rejected') say(orderErrorText[message.code]);
           break;
+        case 'chat': {
+          const entry: ChatEntry = { id: ++chatId, chat: message.chat, at: now };
+          setChats((list) => [...list.slice(-(KEPT_CHATS - 1)), entry]);
+          break;
+        }
         case 'left':
           forget();
           break;
@@ -168,6 +189,7 @@ export function useRoomClient(): RoomClient {
     placement,
     yourHq,
     notice,
+    chats,
     replaced,
     send,
     resume,

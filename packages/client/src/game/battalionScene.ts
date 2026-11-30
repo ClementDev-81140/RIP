@@ -189,6 +189,21 @@ export function battalionBlocks(
       fading: true,
     });
   }
+  // Alliés (jalon M8) : vus en entier à chaque micro-tick, dans leur couleur, non sélectionnables.
+  for (const ally of view.allies) {
+    const key = `a${String(ally.id)}`;
+    blocks.push({
+      key,
+      id: ally.id,
+      player: colors[ally.owner] ?? 1,
+      center: trackPosition(ally.track, tick, width) ?? cellCenter(ally.cell, width),
+      groups: withFalling(ownGroups(ally.men), losses.get(key), tick),
+      own: false,
+      selected: false,
+      ghost: false,
+      routed: ally.routed,
+    });
+  }
   const shown = new Set<number>();
   for (const seen of view.seen) {
     const player = colors[seen.owner] ?? 1;
@@ -304,7 +319,7 @@ export function battalionRoutes(
 
 /**
  * Guetteurs du joueur au micro-tick `tick`, pour dessiner le brouillard : ses bataillons à leur
- * position du moment et les garnisons de ses lieux (DÉFAUT Q54). `owners` : propriétaire brut de
+ * position du moment, ceux de ses alliés et les garnisons des lieux (DÉFAUT Q54). `owners` : propriétaire brut de
  * chaque cellule (indice de joueur + 1), décodé de la vue.
  */
 export function ownViewers(
@@ -315,15 +330,19 @@ export function ownViewers(
   if (!view.own) return [];
   const at = (track: readonly number[]): number | undefined =>
     track[Math.min(track.length - 1, Math.round(tick * ((track.length - 1) / TICKS || 0)))];
-  const viewers: Viewer[] = view.battalions.map((battalion) => ({
+  const viewers: Viewer[] = [...view.battalions, ...view.allies].map((battalion) => ({
     cell: at(battalion.track) ?? battalion.cell,
     range: visionRange(battalion.men),
   }));
   if (owners) {
     const range = gameConfig.battalions.types[gameConfig.vision.garrisonVisionType].vision;
-    const mine = view.own.index + 1;
+    // Ses garnisons et celles de ses alliés (vision partagée, jalon M8).
+    const friends = new Set([view.own.index + 1]);
+    view.players.forEach((player, i) => {
+      if (player.relation === 'alliance') friends.add(i + 1);
+    });
     for (const place of view.places) {
-      if (place.garrison > 0 && owners[place.cell] === mine)
+      if (place.garrison > 0 && friends.has(owners[place.cell] ?? 0))
         viewers.push({ cell: place.cell, range });
     }
   }

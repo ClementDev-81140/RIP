@@ -31,7 +31,12 @@ const battalionCaptureDir = fileURLToPath(
 );
 const combatCaptureDir = fileURLToPath(new URL('../../../docs/refs/combat/', import.meta.url));
 const buildingCaptureDir = fileURLToPath(new URL('../../../docs/refs/batiments/', import.meta.url));
+const diplomacyCaptureDir = fileURLToPath(
+  new URL('../../../docs/refs/diplomatie/', import.meta.url),
+);
 const captures = process.argv.includes('--captures');
+/** `--diplomatie` : seulement la seconde partie (diplomatie, jalon M8). */
+const diplomacyOnly = process.argv.includes('--diplomatie');
 /** Facteur d'accélération des tours : 30 s → 3 s. Le placement garde ses 60 s (il finit dès que
  * les deux joueurs ont validé). */
 const TIME_SCALE = Number(process.env.E2E_TIME_SCALE ?? 10);
@@ -83,8 +88,9 @@ const vite = await createServer({
   server: { port: vitePort, strictPort: true, host: '127.0.0.1' },
 });
 await vite.listen();
-const base = vite.resolvedUrls?.local[0];
-if (base === undefined) throw new Error('Adresse du serveur Vite introuvable.');
+const resolved = vite.resolvedUrls?.local[0];
+if (resolved === undefined) throw new Error('Adresse du serveur Vite introuvable.');
+const base: string = resolved;
 
 const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
@@ -225,6 +231,13 @@ interface E2eView {
 }
 const viewOf = (frames: readonly string[]) => lastGame(frames).view as unknown as E2eView;
 
+/**
+ * Le serveur a répondu « accepté » à un ordre depuis la trame `since` : plus sûr que la file
+ * d'attente, que la résolution du tour peut vider entre l'ordre et la vérification.
+ */
+const acceptedSince = (frames: readonly string[], since: number) =>
+  frames.slice(since).some((f) => f.includes('"type":"order"') && f.includes('"accepted"'));
+
 /** Attend qu'une condition sur la dernière vue reçue soit vraie (au plus `timeout` ms). */
 async function waitForView(
   frames: readonly string[],
@@ -237,7 +250,10 @@ async function waitForView(
     if (predicate(view)) return view;
     await new Promise((resolve) => setTimeout(resolve, 400));
   }
-  throw new Error('Délai dépassé en attendant la vue attendue.');
+  const last = viewOf(frames);
+  throw new Error(
+    `Délai dépassé en attendant la vue attendue (bâtiments : ${JSON.stringify(last.buildings)}).`,
+  );
 }
 
 const MAP_WIDTH = 140;
@@ -292,11 +308,11 @@ async function moveTo(
 ): Promise<number> {
   for (const cell of targets.slice(0, 8)) {
     const { x, y } = screenOf(cell, hq);
+    const before = frames.length;
     await page.mouse.click(x, y);
     await page.waitForTimeout(600);
     if (await page.getByTestId('charge-warning').isVisible()) return cell;
-    const pending = lastGame(frames).pending as { type: string; path?: number[] }[];
-    if (pending.some((order) => order.type === 'move' && order.path?.at(-1) === cell)) return cell;
+    if (acceptedSince(frames, before)) return cell;
   }
   throw new Error('Aucune destination acceptée.');
 }
@@ -322,11 +338,11 @@ async function buildAt(
     await page.getByTestId(`build-${type}`).click();
     if (i === 0 && captureName !== undefined) await capture(page, captureName, buildingCaptureDir);
     const { x, y } = screenOf(cell, hq);
+    const before = frames.length;
     await page.mouse.click(x, y);
     await page.waitForTimeout(500);
-    const pending = lastGame(frames).pending as { type: string; at?: { x: number; y: number } }[];
-    const { x: cx, y: cy } = cellXY(cell);
-    if (pending.some((o) => o.type === 'build' && o.at?.x === cx && o.at.y === cy)) return cell;
+    // Réponse immédiate du serveur à l'ordre : le tour a pu se résoudre et vider l'attente.
+    if (acceptedSince(frames, before)) return cell;
   }
   throw new Error('Aucune cellule acceptée pour bâtir.');
 }
@@ -335,6 +351,175 @@ const turnOf = async (page: Page) => {
   const text = await page.getByLabel('Tour').textContent();
   return Number(/Tour\s+(\d+)/i.exec(text ?? '')?.[1] ?? NaN);
 };
+
+/**
+ * Diplomatie (jalon M8), dans une seconde partie courte entre Clara (C) et Dimitri (D) : la
+ * première partie n'a plus assez de tours pour signer, rompre et trahir.
+ */
+async function diplomacyGame() {
+  console.log('Diplomatie (seconde partie)');
+  const c = await (await browser.newContext({ viewport: VIEWPORT })).newPage();
+  const d = await (await browser.newContext({ viewport: VIEWPORT })).newPage();
+  for (const page of [c, d]) {
+    page.on('pageerror', (error) => {
+      console.error(`Erreur de la page : ${error.message}`);
+    });
+  }
+  const framesC = recordFrames(c);
+  const framesD = recordFrames(d);
+  await open(c, base);
+  await c.getByTestId('name').fill('Clara');
+  await c.getByTestId('create').click();
+  await phase(c, 'lobby');
+  await open(d, await c.getByTestId('room-link').inputValue());
+  await d.getByTestId('name').fill('Dimitri');
+  await d.getByTestId('join').click();
+  await phase(d, 'lobby');
+  await c.getByTestId('launch').click();
+  await phase(d, 'placement');
+  await placeHq(c, { x: VIEWPORT.width * 0.375, y: VIEWPORT.height * 0.285 });
+  await c.getByTestId('ready').click();
+  await placeHq(d, { x: VIEWPORT.width * 0.57, y: VIEWPORT.height * 0.33 });
+  await d.getByTestId('ready').click();
+  await phase(c, 'playing');
+  await phase(d, 'playing');
+  check(true, 'Clara et Dimitri commencent une seconde partie');
+  try {
+    await diplomacySteps(c, d, framesC, framesD);
+  } catch (error) {
+    const orders = [...framesC, ...framesD].filter((f) => f.includes('"type":"order"'));
+    console.error('  derniers résultats d’ordres :', orders.slice(-4).join(' | '));
+    if (captures) {
+      await c.screenshot({ path: `${diplomacyCaptureDir}echec-c.png` }).catch(() => undefined);
+      await d.screenshot({ path: `${diplomacyCaptureDir}echec-d.png` }).catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
+/** Signer, rompre, trahir ; phrase et ping entre alliés. */
+async function diplomacySteps(
+  c: Page,
+  d: Page,
+  framesC: readonly string[],
+  framesD: readonly string[],
+) {
+  await c.waitForFunction(() => document.querySelector('[data-testid="diplomacy-open"]') !== null);
+  await c.waitForTimeout(500);
+  await waitForView(framesC, () => true);
+  await waitForView(framesD, () => true);
+  const panelRow = (page: Page) => page.locator('[data-testid="diplomacy-panel"] li').first();
+  const relation = (page: Page, kind: string) =>
+    page
+      .locator(`[data-testid="diplomacy-panel"] li[data-relation="${kind}"]`)
+      .waitFor({ timeout: TIMEOUT });
+  /**
+   * L'ordre est accepté : encore en attente, ou déjà résolu (le tour a pu tomber entre-temps) —
+   * dans ce cas l'effet attendu se lit dans la vue.
+   */
+  const sent = async (
+    page: Page,
+    frames: readonly string[],
+    match: (order: { type: string; pact?: string; mode?: string }) => boolean,
+    resolved: (view: Record<string, unknown>) => boolean,
+  ) => {
+    const end = performance.now() + 20_000;
+    while (performance.now() < end) {
+      const { view, pending } = lastGame(frames);
+      if ((pending as { type: string }[]).some(match) || resolved(view)) return true;
+      await page.waitForTimeout(250);
+    }
+    return false;
+  };
+  const diplomacyOf = (view: Record<string, unknown>) =>
+    view.diplomacy as {
+      proposals: { kind: string }[];
+      pacts: { kind: string }[];
+    };
+  for (const page of [c, d]) {
+    await page.keyboard.press('Escape');
+    await page.getByTestId('diplomacy-open').click();
+    await page.getByTestId('diplomacy-panel').waitFor();
+  }
+
+  // Signer : C propose un PNA, D l'accepte.
+  await panelRow(c).getByTestId('propose-nonAggression').click();
+  check(
+    await sent(
+      c,
+      framesC,
+      (o) => o.type === 'proposePact' && o.pact === 'nonAggression',
+      (v) => diplomacyOf(v).proposals.some((p) => p.kind === 'nonAggression'),
+    ),
+    'C propose un pacte de non-agression à D (ordre accepté)',
+  );
+  await capture(c, 'm8-proposition', diplomacyCaptureDir);
+  await panelRow(d).getByTestId('incoming').waitFor({ timeout: TIMEOUT });
+  await capture(d, 'm8-reception', diplomacyCaptureDir);
+  await panelRow(d).getByTestId('accept').click();
+  await relation(c, 'nonAggression');
+  await relation(d, 'nonAggression');
+  await c
+    .getByTestId('public-log')
+    .filter({ hasText: 'signent un pacte de non-agression' })
+    .waitFor();
+  check(true, 'D accepte : le PNA est signé et paraît au journal public');
+
+  // D propose l'alliance (C doit attendre son délai entre deux propositions), C accepte.
+  await panelRow(d).getByTestId('propose-alliance').click();
+  await panelRow(c).getByTestId('incoming').waitFor({ timeout: TIMEOUT });
+  await panelRow(c).getByTestId('accept').click();
+  await relation(c, 'alliance');
+  await relation(d, 'alliance');
+  await d.getByTestId('scoreboard-relation').filter({ hasText: 'Allié' }).waitFor();
+  check(true, 'le PNA devient une alliance, visible au tableau des scores');
+  await capture(c, 'm8-alliance', diplomacyCaptureDir);
+
+  // Messages : phrase prédéfinie à tous, puis ping « Attaque ici » sur la carte (alliés).
+  await c.getByTestId('diplomacy-open').click();
+  await c.getByTestId('wheel-open').click();
+  await c.getByTestId('sector-diplomacy').click();
+  await capture(c, 'm8-roue', diplomacyCaptureDir);
+  await c.getByTestId('phrase-thanks').click();
+  await d.getByTestId('chat-feed').filter({ hasText: 'Merci' }).waitFor({ timeout: 10_000 });
+  check(true, 'C envoie « Merci » par la roue : D le lit dans son fil');
+  await c.getByTestId('sector-orders').click();
+  await c.getByTestId('phrase-attackHere').click();
+  await c.getByTestId('ping-hint').waitFor();
+  await c.mouse.click(VIEWPORT.width / 2 - 200, VIEWPORT.height / 2);
+  await d.getByTestId('chat-feed').filter({ hasText: 'ping' }).waitFor({ timeout: 10_000 });
+  check(true, 'C pose un ping « Attaque ici » : son allié D le reçoit');
+  await capture(d, 'm8-ping', diplomacyCaptureDir);
+  await c.keyboard.press('Escape');
+
+  // Rompre : C ramène l'alliance au PNA (rupture loyale).
+  await c.getByTestId('diplomacy-open').click();
+  await panelRow(c).getByTestId('break-downgrade').click();
+  check(
+    await sent(
+      c,
+      framesC,
+      (o) => o.type === 'breakPact' && o.mode === 'downgrade',
+      (v) => diplomacyOf(v).pacts.some((p) => p.kind === 'nonAggression'),
+    ),
+    'C rompt l’alliance loyalement (retour au PNA)',
+  );
+  await relation(d, 'nonAggression');
+  check(true, 'au tour suivant, C et D ne sont plus que sous PNA');
+
+  // Trahir : D trahit le PNA, avec confirmation.
+  await panelRow(d).getByTestId('break-betray').click();
+  await panelRow(d).getByTestId('betray-confirm').waitFor();
+  await capture(d, 'm8-trahison-confirmation', diplomacyCaptureDir);
+  await panelRow(d).getByTestId('betray-confirm-yes').click();
+  await relation(c, 'none');
+  await c.getByTestId('public-log').filter({ hasText: 'trahit' }).waitFor();
+  await c.getByTestId('alerts').filter({ hasText: 'trahit' }).waitFor({ timeout: 5000 });
+  await c.getByTestId('traitor-badge').first().waitFor();
+  check(true, 'D trahit : C voit l’alerte, le journal et la marque du traître');
+  await capture(c, 'm8-trahison', diplomacyCaptureDir);
+  for (const page of [c, d]) await page.keyboard.press('Escape');
+}
 
 let failed = false;
 let marketCellB = -1;
@@ -349,6 +534,28 @@ try {
       console.error(`Erreur de la page : ${error.message}`);
     });
   }
+  if (!diplomacyOnly) await mainGame();
+  // Libère les contextes WebGL de la première partie (SwiftShader en supporte peu à la fois).
+  await a.context().close();
+  await b.context().close();
+  await diplomacyGame();
+} catch (error) {
+  failed = true;
+  console.error(`Après ${elapsed()} :`, error);
+  if (captures) {
+    await a.screenshot({ path: `${captureDir}echec-a.png` }).catch(() => undefined);
+    await b.screenshot({ path: `${captureDir}echec-b.png` }).catch(() => undefined);
+  }
+} finally {
+  await browser.close();
+  await vite.close();
+  server.kill();
+}
+if (failed) process.exit(1);
+console.log('Test de bout en bout réussi.');
+
+/** Première partie : salon, placement, expansion, bataillons, bâtiments, combat, fin. */
+async function mainGame() {
   const framesB = recordFrames(b);
 
   console.log('Salon');
@@ -429,7 +636,12 @@ try {
     { timeout: TIMEOUT },
   );
   await b.waitForTimeout(300);
-  const shareAfter = await shareOf(b, 'Ana');
+  let shareAfter = await shareOf(b, 'Ana');
+  // Poussée envoyée juste avant la fin du tour : elle part au tour d'après.
+  if (shareAfter <= shareBefore) {
+    await nextTurn(b);
+    shareAfter = await shareOf(b, 'Ana');
+  }
   check(
     shareAfter > shareBefore,
     `B voit le territoire de A grandir au tour suivant (${shareBefore.toFixed(2)} % → ${shareAfter.toFixed(2)} %)`,
@@ -526,7 +738,8 @@ try {
     await b.keyboard.press('Escape');
     const site = await waitForView(
       framesA,
-      (v) => v.buildings.some((bd) => bd.cell === farmA && bd.buildTurnsLeft > 0),
+      // Chantier, ou ferme déjà finie si le marché de B a demandé plusieurs essais.
+      (v) => v.buildings.some((bd) => bd.cell === farmA),
       30_000,
     );
     check(
@@ -575,8 +788,10 @@ try {
     hqB,
   );
   const pendingHold = lastGame(framesB).pending as { type: string; arrivalPosture?: unknown }[];
+  const heldView = viewOf(framesB).battalions[0] as { arrivalPosture?: unknown } | undefined;
   check(
-    pendingHold.some((order) => order.type === 'move' && order.arrivalPosture === 'hold'),
+    pendingHold.some((order) => order.type === 'move' && order.arrivalPosture === 'hold') ||
+      heldView?.arrivalPosture === 'hold',
     `B envoie son bataillon au milieu (${String(cellXY(holdCell).x)}, ${String(cellXY(holdCell).y)}) avec « Tenir » à l’arrivée`,
   );
   // A règle sa condition de repli (rapport de force) et s'approche à deux cases.
@@ -629,13 +844,10 @@ try {
   await a.getByTestId('charge-warning').waitFor({ timeout: 5000 });
   check(true, 'A charge une position retranchée : l’avertissement s’affiche avant l’envoi');
   await capture(a, 'm6-avertissement', combatCaptureDir);
+  const beforeCharge = framesA.length;
   await a.getByTestId('charge-confirm').click();
   await a.waitForTimeout(600);
-  const charge = lastGame(framesA).pending as { type: string; arrivalPosture?: unknown }[];
-  check(
-    charge.some((order) => order.type === 'move' && order.arrivalPosture === 'charge'),
-    'A confirme : la charge part',
-  );
+  check(acceptedSince(framesA, beforeCharge), 'A confirme : la charge part');
 
   const fought = (view: E2eView, owner: number) =>
     view.combats.some((c) => c.kind === 'battalion' && c.owner === owner && (c.lost ?? 0) > 0);
@@ -669,11 +881,11 @@ try {
     await b.mouse.click(x, y);
     await b.getByTestId('work-panel').waitFor({ timeout: 5000 });
     await capture(b, 'm7-fiche', buildingCaptureDir);
+    const beforeRaze = framesB.length;
     await b.getByTestId('work-raze').click();
     await b.waitForTimeout(600);
-    const razeOrder = lastGame(framesB).pending as { type: string }[];
     check(
-      razeOrder.some((o) => o.type === 'demolish'),
+      acceptedSince(framesB, beforeRaze),
       'B ouvre la fiche de son marché et le fait raser (ordre accepté)',
     );
     const razing = await waitForView(
@@ -702,17 +914,4 @@ try {
     '36 tours joués sans blocage : classement affiché',
   );
   await capture(a, 'm4-fin');
-} catch (error) {
-  failed = true;
-  console.error(`Après ${elapsed()} :`, error);
-  if (captures) {
-    await a.screenshot({ path: `${captureDir}echec-a.png` }).catch(() => undefined);
-    await b.screenshot({ path: `${captureDir}echec-b.png` }).catch(() => undefined);
-  }
-} finally {
-  await browser.close();
-  await vite.close();
-  server.kill();
 }
-if (failed) process.exit(1);
-console.log('Test de bout en bout réussi.');

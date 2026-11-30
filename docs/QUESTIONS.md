@@ -434,6 +434,19 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Question** : les phrases et les emojis ont-ils une limite ?
 - **Défaut** : 1 phrase ou emoji toutes les 2 secondes par joueur (`communication.realtimeMessageCooldownSeconds`), en plus de la limite générale du serveur (`server.rateLimit`). Le serveur applique aussi la limite des pings, par joueur. Les messages sont relayés tout de suite, hors des ordres du tour ; seuls des identifiants circulent, les textes français sont dans le client. Un spectateur (éliminé) ne parle plus.
 
+### Q73. Interface de la diplomatie et des messages (jalon M8)
+
+- **Statut** : ouverte
+- **GDD** (§ Communication, § Information publique, § Interface) : « Diplomatie à droite », roue de phrases et réactions, pings visibles des alliés, matrice publique, journal, alertes à 85 % et 95 % du seuil.
+- **Question** : quelle forme pour ces écrans, et faut-il confirmer une trahison ?
+- **Défaut** :
+  - deux boutons à droite, à côté du MENU : DIPLOMATIE (panneau : matrice, une ligne par joueur, échanges avec un allié, pastille des propositions reçues) et MESSAGES (roue à cinq secteurs, destinataire « Tous » ou un joueur) ;
+  - une trahison demande une confirmation qui rappelle le malus ; les ruptures loyales partent d'un clic ;
+  - ping : secteur « Ordres » de la roue puis clic sur la carte, ou Alt + clic (ping sans phrase) ; il reste 8 secondes à l'écran ;
+  - les réactions sont dessinées en SVG (les emojis du système manquent dans certains navigateurs) ;
+  - journal public à gauche sous le journal des combats ; bandeau d'alertes du dernier tour (trahisons, pactes qui te concernent, seuil) en haut, refermable ;
+  - un joueur éliminé garde la carte entière sans brouillard, le panneau en lecture seule, et plus de roue.
+
 ## Carte (M1)
 
 ### Q34. Seuil de « forte pente »

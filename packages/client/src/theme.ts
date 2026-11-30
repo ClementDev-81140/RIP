@@ -228,6 +228,18 @@ export const theme = {
    * Bâtiments et structures des joueurs (jalon M7) : blocs gris extrudés (mêmes teintes que les
    * bâtiments de la carte) avec liseré de la couleur du joueur ; structures en traits fins.
    */
+  /** Pings des alliés (jalon M8) : deux cercles et un losange dans la couleur de l'auteur. */
+  pings: {
+    innerRadiusCells: 0.6,
+    outerRadiusCells: 1.6,
+    widthCells: 0.12,
+    outline: 0x232120,
+    outlineCells: 0.24,
+    diamondCells: 0.35,
+    /** Durée d'affichage d'un ping, en secondes. */
+    lifetimeSeconds: 8,
+  },
+
   works: {
     roof: 0xb4b0a7,
     wall: 0x5e5b56,
@@ -287,6 +299,10 @@ export const theme = {
     unitIcon: '#82a0ff',
     gaugeTrack: '#464442',
     gaugeFill: '#eee9dc',
+    /** Diplomatie (jalon M8) : alliance, pacte de non-agression, alertes de seuil. */
+    alliance: '#8fd6a6',
+    pact: '#a9bad8',
+    alert: '#f0c060',
     /** Couleur de marque, réservée aux petits accents de menu (jamais sur la carte). */
     brand: '#ff00ff',
   },

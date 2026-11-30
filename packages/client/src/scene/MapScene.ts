@@ -47,6 +47,7 @@ import {
 } from './works.ts';
 import { buildHqMarkers, buildPushes, NO_MARKERS, type SceneMarkers } from './markers.ts';
 import type { Point } from './polylines.ts';
+import { buildPings, type PingMarker } from './pings.ts';
 
 /** Au-delà de ce déplacement (pixels d'écran), un appui est un glisser et non un clic. */
 const CLICK_TOLERANCE_PX = 6;
@@ -88,9 +89,12 @@ export class MapScene {
   private workNodes: Container[] = [];
   private brokenNode: Container | null = null;
   private targetNodes: Container[] = [];
+  private pingNode: Container | null = null;
   /** Appelé au clic (sans glisser) sur une cellule de la carte. */
   /** Clic sur une cellule ; `shift` : touche Maj enfoncée (point de passage). */
-  onCellClick: ((cell: Point, modifiers: { readonly shift: boolean }) => void) | null = null;
+  onCellClick:
+    ((cell: Point, modifiers: { readonly shift: boolean; readonly alt: boolean }) => void) | null =
+    null;
 
   /** Monte la scène dans `host`. Résout quand la première image est prête. */
   async mount(host: HTMLElement, options: MapSceneOptions): Promise<void> {
@@ -260,6 +264,17 @@ export class MapScene {
     for (const node of this.targetNodes) layers.orders.addChild(node);
   }
 
+  /** Remplace les pings affichés (jalon M8). */
+  setPings(pings: readonly PingMarker[]): void {
+    const { layers } = this;
+    if (!layers) return;
+    this.pingNode?.destroy();
+    this.pingNode = null;
+    if (pings.length === 0) return;
+    this.pingNode = buildPings(pings);
+    layers.orders.addChild(this.pingNode);
+  }
+
   /** Voile du brouillard : `visible[i]` = 1 si la cellule est vue, `null` pour l'ôter. */
   setFog(visible: ArrayLike<number> | null): void {
     const { layers, map } = this;
@@ -413,7 +428,7 @@ export class MapScene {
       if (press && !press.moved && event.type === 'pointerup' && this.pointers.size === 0) {
         const { x, y } = local(event);
         const cell = this.cellAt(x, y);
-        if (cell) this.onCellClick?.(cell, { shift: event.shiftKey });
+        if (cell) this.onCellClick?.(cell, { shift: event.shiftKey, alt: event.altKey });
       }
       press = null;
     };

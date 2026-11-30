@@ -15,6 +15,7 @@ import {
   type ClientMessage,
   type GameMap,
   type HeavyBuildingType,
+  type PhraseId,
   type Posture,
   type SimMap,
 } from '@rip/shared';
@@ -49,11 +50,22 @@ import {
   riverHorizontalAt,
   structureLines,
 } from './game/buildingView.ts';
+import {
+  logLines,
+  personalBanner,
+  turnAlerts,
+  victoryProgress,
+  type DiplomacyNames,
+} from './game/diplomacyView.ts';
 import { playerColors, sceneMarkers, sceneOwners } from './game/sceneData.ts';
 import { BattalionDetail, BattalionList, RecruitPanel } from './hud/BattalionPanels.tsx';
 import { BuildMenu, EngineerTools, WorkPanel, type BattalionTool } from './hud/BuildPanels.tsx';
 import { CombatLog } from './hud/CombatLog.tsx';
+import { DiplomacyPanel } from './hud/DiplomacyPanel.tsx';
+import { TraitorBadge } from './hud/Emoji.tsx';
 import { Hud } from './hud/Hud.tsx';
+import { ChatFeed, MessageWheel } from './hud/MessageWheel.tsx';
+import { AlertBanner, PublicLog } from './hud/PublicLog.tsx';
 import { roomFromUrl } from './net/session.ts';
 import { useRoomClient, useSecondsLeft, type RoomClient } from './net/useRoomClient.ts';
 import { NO_MARKERS } from './scene/markers.ts';
@@ -62,8 +74,8 @@ import { EndScreen } from './screens/EndScreen.tsx';
 import { Home } from './screens/Home.tsx';
 import { Lobby } from './screens/Lobby.tsx';
 import { Placement } from './screens/Placement.tsx';
-import { Button, Panel, Swatch, caps } from './screens/ui.tsx';
-import { hudCssVariables } from './theme.ts';
+import { Button, Panel, Swatch, caps, playerCss } from './screens/ui.tsx';
+import { hudCssVariables, theme } from './theme.ts';
 
 const map = vaourMap as GameMap;
 const buildings = vaourBuildings as unknown as BuildingLayer;
@@ -81,6 +93,8 @@ const PLAYBACK_FRAME_MS = 100;
 const SELECT_RADIUS_CELLS = 1.5;
 /** Les fantômes (dernières positions connues) s'effacent après ce nombre de tours. */
 const GHOST_TURNS = 3;
+/** Durée d'affichage d'un ping sur la carte (millisecondes). */
+const PING_MS = theme.pings.lifetimeSeconds * 1000;
 
 let simMapCache: SimMap | null = null;
 /** Carte de simulation (altitude pour la vision), préparée une fois à la demande. */
@@ -138,6 +152,11 @@ export function GameApp() {
   const [tool, setTool] = useState<BattalionTool>(null);
   /** Cellule d'un de ses bâtiments ou d'une de ses structures dont la fiche est ouverte. */
   const [workCell, setWorkCell] = useState<number | null>(null);
+  /** Panneau de diplomatie et roue de messages (jalon M8). */
+  const [diplomacyOpen, setDiplomacyOpen] = useState(false);
+  const [wheelOpen, setWheelOpen] = useState(false);
+  /** Ping en attente d'un clic sur la carte : sa phrase, `null` sans phrase, `undefined` sinon. */
+  const [pingMode, setPingMode] = useState<PhraseId | null | undefined>(undefined);
 
   const select = (id: number | null) => {
     setSelected(id);
@@ -149,6 +168,7 @@ export function GameApp() {
       setWorkCell(null);
       setBuildOpen(false);
       setBuildType(null);
+      setDiplomacyOpen(false);
     }
   };
 
@@ -166,12 +186,18 @@ export function GameApp() {
   };
 
   // Clic sur la carte : dernière version des données, sans remonter la scène.
-  const clickRef = useRef<(cell: CellCoord, modifiers: { readonly shift: boolean }) => void>(
-    () => undefined,
-  );
-  clickRef.current = (cell, { shift }) => {
+  const clickRef = useRef<
+    (cell: CellCoord, modifiers: { readonly shift: boolean; readonly alt: boolean }) => void
+  >(() => undefined);
+  clickRef.current = (cell, { shift, alt }) => {
     if (phase === 'placement') send({ type: 'placeHq', cell });
-    if (phase !== 'playing' || !game?.view.own) return;
+    if (phase !== 'playing' || !game?.view.own || game.view.spectator) return;
+    // Ping (jalon M8) : mode choisi dans la roue, ou Alt + clic.
+    if (pingMode !== undefined || alt) {
+      send({ type: 'ping', cell, phrase: pingMode ?? null });
+      setPingMode(undefined);
+      return;
+    }
     const index = cell.y * map.width + cell.x;
     if (buildOpen && buildType !== null) {
       send({ type: 'build', building: buildType, at: cell });
@@ -203,6 +229,7 @@ export function GameApp() {
     if (selected === null) {
       if (ownWorkAt(game.view, index)) {
         setWorkCell(index);
+        setDiplomacyOpen(false);
         return;
       }
       setWorkCell(null);
@@ -242,6 +269,9 @@ export function GameApp() {
         setBuildType(null);
         setTool(null);
         setWorkCell(null);
+        setDiplomacyOpen(false);
+        setWheelOpen(false);
+        setPingMode(undefined);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -395,7 +425,8 @@ export function GameApp() {
       return;
     }
     const { view: current, pending } = game;
-    const showFog = current.own !== null && phase === 'playing';
+    // Spectateur (éliminé) : tout est visible, pas de brouillard (GDD § Élimination).
+    const showFog = current.own !== null && phase === 'playing' && !current.spectator;
     const losses = lossReplays(current);
     let lastFogTick = -1;
     const draw = () => {
@@ -448,6 +479,39 @@ export function GameApp() {
     centeredFor.current = room.id;
   }, [sceneReady, room, game]);
 
+  // Noms des joueurs (indice) et des lieux, pour les textes de la diplomatie et du journal.
+  const names = useMemo<DiplomacyNames>(
+    () => ({
+      player: (index: number) => {
+        const id = game?.view.players[index]?.id;
+        return room?.players.find((p) => p.id === id)?.name ?? `Joueur ${String(index + 1)}`;
+      },
+      place: placeName,
+    }),
+    [game, room],
+  );
+  const nameById = (id: string) => room?.players.find((p) => p.id === id)?.name ?? id;
+  const swatches = useMemo(() => colors.map((c) => c - 1), [colors]);
+  const colorById = (id: string) => {
+    const i = game?.view.players.findIndex((p) => p.id === id) ?? -1;
+    return swatches[i] ?? 0;
+  };
+
+  // Pings reçus (jalon M8) : affichés quelques secondes sur la carte.
+  const now = useNow(1000);
+  const pings = useMemo(
+    () =>
+      client.chats.flatMap(({ chat, at }) => {
+        if (chat.kind !== 'ping' || now - at >= PING_MS) return [];
+        const index = game?.view.players.findIndex((p) => p.id === chat.from) ?? -1;
+        return [{ cell: chat.cell, player: swatches[index] ?? 0 }];
+      }),
+    [client.chats, now, game, swatches],
+  );
+  useEffect(() => {
+    if (sceneReady) sceneRef.current?.setPings(phase === 'playing' ? pings : []);
+  }, [sceneReady, pings, phase]);
+
   const phaseSeconds = useSecondsLeft(client.phaseEndsAt);
   const turnSeconds = useSecondsLeft(game?.nextTurnAt ?? null);
 
@@ -493,9 +557,20 @@ export function GameApp() {
                     limits: game.view.own.limits,
                   }
                 : {}),
+              progress: (() => {
+                const progress = victoryProgress(game.view);
+                return {
+                  ...progress,
+                  players: progress.players.map((p) => ({
+                    color: playerCss(swatches[p.index] ?? 0),
+                    share: p.share,
+                    own: p.index === game.view.own?.index,
+                  })),
+                };
+              })(),
             }}
             units={
-              game.view.own && phase === 'playing'
+              game.view.own && phase === 'playing' && !game.view.spectator
                 ? {
                     counts: menByType(game.view),
                     open: recruitOpen,
@@ -508,7 +583,7 @@ export function GameApp() {
                 : undefined
             }
             build={
-              game.view.own && phase === 'playing'
+              game.view.own && phase === 'playing' && !game.view.spectator
                 ? {
                     open: buildOpen,
                     onOpen: () => {
@@ -517,6 +592,7 @@ export function GameApp() {
                       setRecruitOpen(false);
                       select(null);
                       setWorkCell(null);
+                      setDiplomacyOpen(false);
                     },
                   }
                 : undefined
@@ -525,12 +601,12 @@ export function GameApp() {
               setMenuOpen((open) => !open);
             }}
             gaugeExtra={
-              game.view.own && phase === 'playing' ? (
+              game.view.own && phase === 'playing' && !game.view.spectator ? (
                 <ShareSelector share={share} onShare={setShare} />
               ) : null
             }
           />
-          <div className="pointer-events-none absolute top-[110px] left-[20px] flex w-[200px] flex-col gap-3">
+          <div className="pointer-events-none absolute top-[150px] left-[20px] flex w-[200px] flex-col gap-3">
             <Scoreboard client={client} colors={colors} />
             {phase === 'playing' && (
               <BattalionList
@@ -562,7 +638,93 @@ export function GameApp() {
                 }}
               />
             )}
+            {phase === 'playing' && (
+              <PublicLog
+                lines={logLines(game.view, names)}
+                onLocate={(cell) => {
+                  sceneRef.current?.centerOn({
+                    x: cell % map.width,
+                    y: Math.floor(cell / map.width),
+                  });
+                }}
+              />
+            )}
           </div>
+          {phase === 'playing' && (
+            <AlertBanner
+              turn={game.view.turn}
+              alerts={turnAlerts(game.view, names)}
+              personal={personalBanner(game.view)}
+            />
+          )}
+          {phase === 'playing' && (
+            <DiplomacyButtons
+              incoming={
+                game.view.diplomacy.proposals.filter((p) => p.to === game.view.own?.index).length
+              }
+              diplomacyOpen={diplomacyOpen}
+              wheelOpen={wheelOpen}
+              spectator={game.view.spectator}
+              onDiplomacy={() => {
+                setDiplomacyOpen((open) => !open);
+                select(null);
+                setBuildOpen(false);
+                setBuildType(null);
+                setWorkCell(null);
+              }}
+              onWheel={() => {
+                setWheelOpen((open) => !open);
+                setPingMode(undefined);
+              }}
+            />
+          )}
+          {phase === 'playing' && diplomacyOpen && (
+            <DiplomacyPanel
+              view={game.view}
+              pending={game.pending}
+              names={names}
+              colors={swatches}
+              send={send}
+              onClose={() => {
+                setDiplomacyOpen(false);
+              }}
+            />
+          )}
+          {phase === 'playing' && wheelOpen && !game.view.spectator && (
+            <MessageWheel
+              recipients={game.view.players.flatMap((player, i) =>
+                i === game.view.own?.index || player.eliminatedTurn >= 0
+                  ? []
+                  : [{ id: player.id, name: names.player(i), color: swatches[i] ?? 0 }],
+              )}
+              hasAllies={game.view.players.some((p) => p.relation === 'alliance')}
+              pingMode={pingMode}
+              onSay={(phrase, to) => {
+                send({ type: 'say', phrase, to });
+              }}
+              onEmoji={(emoji, to) => {
+                send({ type: 'emoji', emoji, to });
+              }}
+              onPingMode={setPingMode}
+              onClose={() => {
+                setWheelOpen(false);
+                setPingMode(undefined);
+              }}
+            />
+          )}
+          {phase === 'playing' && (
+            <ChatFeed
+              chats={client.chats}
+              now={now}
+              you={room.you}
+              name={nameById}
+              color={colorById}
+              bottom={wheelOpen ? 640 : 236}
+              onLocate={(cell) => {
+                sceneRef.current?.centerOn(cell);
+              }}
+            />
+          )}
           {phase === 'playing' && game.view.own && recruitOpen && (
             <RecruitPanel
               own={game.view.own}
@@ -678,7 +840,9 @@ export function GameApp() {
               }}
             />
           )}
-          {phase === 'ended' && <EndScreen view={game.view} room={room} send={send} />}
+          {phase === 'ended' && (
+            <EndScreen view={game.view} room={room} names={names} send={send} />
+          )}
         </>
       ) : null}
 
@@ -692,6 +856,76 @@ export function GameApp() {
       )}
       <Toast client={client} />
     </main>
+  );
+}
+
+/** Heure (`performance.now()`) rafraîchie toutes les `everyMs` millisecondes. */
+function useNow(everyMs: number): number {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(performance.now());
+    }, everyMs);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [everyMs]);
+  return now;
+}
+
+/** Boutons DIPLOMATIE et MESSAGES, à gauche du bouton MENU (GDD § Interface : à droite). */
+function DiplomacyButtons({
+  incoming,
+  diplomacyOpen,
+  wheelOpen,
+  spectator,
+  onDiplomacy,
+  onWheel,
+}: {
+  incoming: number;
+  diplomacyOpen: boolean;
+  wheelOpen: boolean;
+  spectator: boolean;
+  onDiplomacy: () => void;
+  onWheel: () => void;
+}) {
+  const look = (open: boolean) =>
+    `${caps} pointer-events-auto relative rounded-lg px-[16px] py-[9px] text-[15px] ${
+      open
+        ? 'bg-[var(--hud-validate)] text-[var(--hud-validate-text)]'
+        : 'bg-[var(--hud-button)] text-[var(--hud-button-text)]'
+    }`;
+  return (
+    <div className="pointer-events-none absolute top-[30px] right-[140px] flex gap-2">
+      <button
+        type="button"
+        className={look(diplomacyOpen)}
+        aria-expanded={diplomacyOpen}
+        data-testid="diplomacy-open"
+        onClick={onDiplomacy}
+      >
+        Diplomatie
+        {incoming > 0 && (
+          <span
+            className="absolute -top-2 -right-2 rounded-full bg-[var(--hud-alert)] px-[6px] text-[11px] tracking-normal text-[var(--hud-validate-text)]"
+            data-testid="incoming-count"
+          >
+            {incoming}
+          </span>
+        )}
+      </button>
+      {!spectator && (
+        <button
+          type="button"
+          className={look(wheelOpen)}
+          aria-expanded={wheelOpen}
+          data-testid="wheel-open"
+          onClick={onWheel}
+        >
+          Messages
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -771,10 +1005,26 @@ function Scoreboard({ client, colors }: { client: RoomClient; colors: readonly n
               data-share={player.territoryShare}
             >
               <Swatch color={(colors[i] ?? 1) - 1} dim={info ? !info.connected : false} />
-              <span className="flex-1 truncate">
+              <span
+                className={`flex-1 truncate ${player.eliminatedTurn >= 0 ? 'line-through opacity-60' : ''}`}
+              >
                 {info?.name ?? player.id}
                 {player.id === room.you ? ' (toi)' : ''}
               </span>
+              <TraitorBadge count={player.betrayals} />
+              {player.relation !== 'none' && (
+                <span
+                  title={player.relation === 'alliance' ? 'Allié' : 'Pacte de non-agression'}
+                  data-testid="scoreboard-relation"
+                  className={`${caps} text-[10px] ${
+                    player.relation === 'alliance'
+                      ? 'text-[var(--hud-alliance)]'
+                      : 'text-[var(--hud-pact)]'
+                  }`}
+                >
+                  {player.relation === 'alliance' ? 'Allié' : 'PNA'}
+                </span>
+              )}
               <span className="tabular-nums text-[var(--hud-muted-text)]">
                 {sharePercent.format(player.territoryShare)}
               </span>
@@ -782,7 +1032,7 @@ function Scoreboard({ client, colors }: { client: RoomClient; colors: readonly n
           );
         })}
       </ul>
-      {game.view.own && (
+      {game.view.own && !game.view.spectator && (
         <p className="mt-2 text-[11px] leading-4 text-[var(--hud-muted-text)]">
           Clique hors de ton territoire pour lancer une poussée, sur un bataillon pour le choisir.
         </p>

@@ -276,10 +276,10 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 ### Q59. Conditions de repli réglables
 
-- **Statut** : ouverte
+- **Statut** : tranchée (le propriétaire, 30 novembre 2026) : « 40 % par défaut » veut dire 40 % de pertes, soit un seuil de 0,6 de l'effectif restant
 - **GDD** : « Seuil de repli réglable (40 % par défaut) » ; condition « rapport de force ou pertes ».
 - **Défaut** :
-  - sur les pertes : le bataillon se replie quand il retombe à la part choisie de son effectif du début du combat, de 25 à 90 % (40 % par défaut) ;
+  - sur les pertes : le bataillon se replie quand il retombe à la part choisie de son effectif du début du combat, de 25 à 90 % (60 % par défaut : repli après 40 % de pertes) ;
   - sur le rapport de force : quand la puissance brute des ennemis au contact (hommes × attaque, expérience et désorganisation comprises) atteint 1 à 5 fois la sienne ;
   - la déroute (25 %) passe avant le repli ;
   - le lieu de repli est un de ses lieux, ou le lieu ami le plus proche s'il n'est pas choisi ou plus tenu.

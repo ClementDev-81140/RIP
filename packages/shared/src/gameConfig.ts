@@ -487,8 +487,12 @@ export const gameConfig = deepFreeze({
       /** Lieux essayés, du plus proche au plus loin, pour trouver un chemin de repli (DÉFAUT Q60). */
       maxPlacesTried: 6,
     },
-    /** Seuil de repli réglable par le joueur, en part de l'effectif du début du combat (DÉFAUT Q59). */
-    defaultWithdrawThreshold: 0.4,
+    /**
+     * Seuil de repli réglable par le joueur, en part de l'effectif du début du combat qui doit
+     * rester (DÉFAUT Q59). Le GDD dit « 40 % par défaut » : tranché par le propriétaire, c'est
+     * 40 % de pertes, donc le bataillon se replie quand il lui reste 60 % de ses hommes.
+     */
+    defaultWithdrawThreshold: 0.6,
     /** Bornes des conditions de repli qu'un joueur peut choisir (DÉFAUT Q59). */
     withdrawLimits: {
       minRemainingShare: 0.25,

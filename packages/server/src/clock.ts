@@ -7,7 +7,7 @@ export interface TimerHandle {
 }
 
 export interface Clock {
-  /** Millisecondes écoulées, d'origine quelconque. */
+  /** Instant présent, en millisecondes depuis l'époque Unix (calendrier du mode asynchrone). */
   now(): number;
   setTimeout(callback: () => void, ms: number): TimerHandle;
   clearTimeout(handle: TimerHandle): void;
@@ -18,7 +18,7 @@ export function systemClock(): Clock {
   const timers = new Map<number, NodeJS.Timeout>();
   let nextId = 1;
   return {
-    now: () => performance.now(),
+    now: () => Date.now(),
     setTimeout(callback, ms) {
       const id = nextId++;
       timers.set(
@@ -37,11 +37,31 @@ export function systemClock(): Clock {
   };
 }
 
-/** Horloge des tests : le temps n'avance que par `advance`. */
+/**
+ * Horloge accélérée (développement, tests de bout en bout du mode asynchrone) : le temps passe
+ * `scale` fois plus vite depuis l'instant réel `origin` (défaut : maintenant) ; les minuteries
+ * sont raccourcies d'autant. Garder la même origine d'un démarrage à l'autre garde un temps
+ * virtuel continu : l'arrêt compte aussi, accéléré, et les tours manqués sont rattrapés.
+ */
+export function scaledClock(base: Clock, scale: number, origin = base.now()): Clock {
+  return {
+    now: () => origin + (base.now() - origin) * scale,
+    setTimeout: (callback, ms) => base.setTimeout(callback, ms / scale),
+    clearTimeout: (handle) => {
+      base.clearTimeout(handle);
+    },
+  };
+}
+
+/** Horloge des tests : le temps n'avance que par `advance` (départ : `start`, ms depuis l'époque). */
 export class ManualClock implements Clock {
-  private time = 0;
+  private time: number;
   private nextId = 1;
   private readonly timers = new Map<number, { at: number; callback: () => void }>();
+
+  constructor(start = 0) {
+    this.time = start;
+  }
 
   now(): number {
     return this.time;

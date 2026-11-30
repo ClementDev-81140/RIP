@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.ts';
 
+const { app } = await buildApp();
+
 describe('GET /health', () => {
-  const { app } = buildApp();
   afterAll(() => app.close());
 
   it('répond 200 avec un statut ok', async () => {

@@ -29,7 +29,11 @@ import type {
 import type { EmojiId, PhraseId } from './phrases.ts';
 import type { RankingEntry } from '../sim/state.ts';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
+
+/** Horloge d'une partie (GDD § Horloge et modes de jeu) : 30 s par tour, ou une heure de 8 h à 22 h. */
+export type GameMode = 'realtime' | 'async';
+export const GAME_MODES: readonly GameMode[] = ['realtime', 'async'];
 
 /** Évènement Socket.io des messages du client vers le serveur. */
 export const CLIENT_EVENT = 'c';
@@ -42,7 +46,7 @@ export const SERVER_EVENT = 's';
 
 export type ClientMessage =
   /** Crée un salon et y entre comme créateur. */
-  | { readonly type: 'createRoom'; readonly name: string }
+  | { readonly type: 'createRoom'; readonly name: string; readonly mode: GameMode }
   /** Rejoint un salon par son lien. */
   | { readonly type: 'joinRoom'; readonly roomId: string; readonly name: string }
   /** Reprend sa place après un rechargement ou une coupure, avec le jeton de session. */
@@ -173,6 +177,7 @@ export interface RoomPlayerView {
 
 export interface RoomView {
   readonly id: string;
+  readonly mode: GameMode;
   readonly phase: RoomPhase;
   readonly creator: PlayerId;
   readonly you: PlayerId;

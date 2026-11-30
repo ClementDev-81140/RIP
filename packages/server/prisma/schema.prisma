@@ -1,0 +1,93 @@
+// Base de données du serveur (jalon M9) : salons, joueurs, ordres en attente, état de partie à
+// chaque tour et journal public. La chaîne de connexion vient de `DATABASE_URL`.
+// Jamais de jeton de session : seulement son empreinte (`tokenDigest`, SHA-256 en hexadécimal).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Room {
+  id               String    @id
+  seed             Int
+  /// `realtime` ou `async`.
+  mode             String
+  /// `lobby`, `placement`, `playing` ou `ended`.
+  phase            String
+  creator          String
+  nextPlayerNumber Int
+  /// Fin de la phase en cours (placement ou prochain tour) ; nulle si aucune.
+  phaseEndsAt      DateTime?
+  /// Tour courant de la partie (0 avant le premier tour résolu).
+  turn             Int       @default(0)
+  /// Données du dernier tour résolu pour le rejeu : trajets, combats, structures, refus.
+  lastTurn         Json?
+  /// Réglages du salon (bots, compteurs par tour…), libres pour le serveur.
+  extra            Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  endedAt          DateTime?
+  players          Player[]
+  orders           PendingOrder[]
+  turns            Turn[]
+  events           Event[]
+
+  @@index([phase])
+  @@index([endedAt])
+}
+
+model Player {
+  roomId      String
+  id          String
+  position    Int
+  name        String
+  tokenDigest String?
+  hq          Int?
+  ready       Boolean @default(false)
+  left        Boolean @default(false)
+  /// Joueur tenu par le serveur (bot de jeu) et sa configuration.
+  bot         Json?
+  /// Dernière connexion (pour le bot gardien du mode asynchrone).
+  lastSeenAt  DateTime?
+  room        Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, id])
+}
+
+model PendingOrder {
+  roomId   String
+  playerId String
+  seq      Int
+  order    Json
+  room     Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, seq])
+}
+
+model Turn {
+  roomId    String
+  turn      Int
+  /// État de partie sérialisé après la résolution de ce tour (0 : état initial).
+  state     Json
+  /// Ordres résolus pendant ce tour, dans l'ordre de la résolution.
+  orders    Json
+  createdAt DateTime @default(now())
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, turn])
+}
+
+model Event {
+  roomId String
+  seq    Int
+  turn   Int
+  event  Json
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, seq])
+}

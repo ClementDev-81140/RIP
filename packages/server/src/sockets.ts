@@ -25,6 +25,7 @@ export interface SocketOptions {
   readonly placementTimeScale?: number | undefined;
   readonly seed?: (() => number) | undefined;
   readonly log?: RoomManagerOptions['log'] | undefined;
+  readonly store?: RoomManagerOptions['store'];
 }
 
 /** Taille d'un message en octets de JSON ; `Infinity` s'il ne se sérialise pas. */
@@ -62,6 +63,7 @@ export function attachSockets(
     placementTimeScale: options.placementTimeScale,
     seed: options.seed,
     log: options.log,
+    store: options.store,
     send: (connection: string, message: ServerMessage) => {
       io.sockets.sockets.get(connection)?.emit(SERVER_EVENT, message);
     },

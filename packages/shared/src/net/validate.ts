@@ -16,7 +16,7 @@ import {
   type Posture,
 } from '../types.ts';
 import { EMOJIS, PHRASE_IDS, PING_PHRASES, type EmojiId, type PhraseId } from './phrases.ts';
-import type { ClientMessage } from './protocol.ts';
+import { GAME_MODES, type ClientMessage, type GameMode } from './protocol.ts';
 
 /** Identifiant de joueur du salon (`p1`, `p2`…) ; la simulation vérifie qu'il existe. */
 const isPlayerId = (value: unknown): value is PlayerId =>
@@ -147,7 +147,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   switch (raw.type) {
     case 'createRoom': {
       const name = cleanPlayerName(raw.name);
-      return name === null ? null : { type: 'createRoom', name };
+      // Sans mode (clients antérieurs au jalon M9) : temps réel.
+      const mode = raw.mode ?? 'realtime';
+      return name === null || !GAME_MODES.includes(mode as GameMode)
+        ? null
+        : { type: 'createRoom', name, mode: mode as GameMode };
     }
     case 'joinRoom': {
       const name = cleanPlayerName(raw.name);

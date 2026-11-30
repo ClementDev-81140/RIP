@@ -12,10 +12,18 @@ const TOKEN = 'b'.repeat(43);
 
 describe('validation des messages du client', () => {
   it('accepte chaque type de message bien formé et retire les champs inconnus', () => {
+    // Sans mode, un salon se joue en temps réel (clients d'avant le jalon M9).
     expect(parseClientMessage({ type: 'createRoom', name: ' Ana ', extra: 1 })).toEqual({
       type: 'createRoom',
       name: 'Ana',
+      mode: 'realtime',
     });
+    expect(parseClientMessage({ type: 'createRoom', name: 'Ana', mode: 'async' })).toEqual({
+      type: 'createRoom',
+      name: 'Ana',
+      mode: 'async',
+    });
+    expect(parseClientMessage({ type: 'createRoom', name: 'Ana', mode: 'nuit' })).toBeNull();
     expect(parseClientMessage({ type: 'joinRoom', roomId: ROOM, name: 'Bo' })).toEqual({
       type: 'joinRoom',
       roomId: ROOM,

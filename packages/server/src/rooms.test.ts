@@ -519,3 +519,96 @@ describe('partie en temps réel', () => {
     expect(first.h.game(first.b).turn).toBe(gameConfig.clock.turnsPerGame);
   });
 });
+
+describe('diplomatie et communication (jalon M8)', () => {
+  const chats = (h: Harness, connection: string) =>
+    h.messages(connection).flatMap((m) => (m.type === 'chat' ? [m.chat] : []));
+
+  it('signe une alliance par le réseau : proposition, réponse, pacte public', () => {
+    const h = new Harness();
+    const { a, b } = h.started();
+    const idA = h.game(a).players[0]?.id;
+    const idB = h.game(a).players[1]?.id;
+    if (!idA || !idB) throw new Error('Joueurs absents.');
+    h.send(a, { type: 'proposePact', to: idB, pact: 'alliance' });
+    expect(h.last(a, 'order')).toEqual({ type: 'order', result: 'accepted' });
+    expect(h.last(a, 'game')?.pending).toEqual([
+      { type: 'proposePact', to: idB, pact: 'alliance' },
+    ]);
+    h.clock.advance(TURN_MS);
+    expect(h.game(b).diplomacy.proposals).toEqual([
+      { from: 0, to: 1, kind: 'alliance', lastTurn: 4 },
+    ]);
+    h.send(b, { type: 'answerPact', from: idA, accept: true });
+    h.clock.advance(TURN_MS);
+    expect(h.game(a).diplomacy.pacts).toEqual([
+      { a: 0, b: 1, kind: 'alliance', sinceTurn: 2, lastTurn: -1 },
+    ]);
+    expect(h.game(a).players[1]?.relation).toBe('alliance');
+    expect(h.game(b).log).toContainEqual({
+      kind: 'pactSigned',
+      turn: 2,
+      a: 0,
+      b: 1,
+      pact: 'alliance',
+    });
+    // Trahison : immédiate, publique, comptée au badge du traître.
+    h.send(a, { type: 'breakPact', with: idB, mode: 'betray' });
+    h.clock.advance(TURN_MS);
+    expect(h.game(b).players[0]?.betrayals).toBe(1);
+    expect(h.game(b).diplomacy.pacts).toEqual([]);
+  });
+
+  it('relaie phrases et emojis à tous ou à un seul, avec un délai par joueur', () => {
+    const h = new Harness();
+    const { a, b } = h.started();
+    const idA = h.game(a).players[0]?.id;
+    const idB = h.game(a).players[1]?.id;
+    h.send(a, { type: 'say', phrase: 'alliance', to: null });
+    const said = { kind: 'say', from: idA, phrase: 'alliance', to: null };
+    expect(chats(h, a)).toEqual([said]);
+    expect(chats(h, b)).toEqual([said]);
+    // Trop tôt : 1 message toutes les 2 secondes (DÉFAUT Q72).
+    h.send(a, { type: 'emoji', emoji: 'handshake', to: null });
+    expect(h.errors(a)).toEqual(['messageCooldown']);
+    h.clock.advance(gameConfig.communication.realtimeMessageCooldownSeconds * 1000);
+    h.send(b, { type: 'emoji', emoji: 'dagger', to: idA ?? null });
+    expect(chats(h, a).at(-1)).toEqual({ kind: 'emoji', from: idB, emoji: 'dagger', to: idA });
+    // On ne s'écrit pas à soi-même ; un inconnu n'est pas un destinataire.
+    h.clock.advance(gameConfig.communication.realtimeMessageCooldownSeconds * 1000);
+    h.send(b, { type: 'say', phrase: 'thanks', to: idB ?? null });
+    h.send(b, { type: 'say', phrase: 'thanks', to: 'p999' as never });
+    expect(h.errors(b)).toEqual(['invalidRecipient', 'invalidRecipient']);
+  });
+
+  it('les pings ne vont qu’aux alliés, un toutes les 5 secondes, sur la carte', () => {
+    const h = new Harness();
+    const { a, b } = h.started();
+    const idA = h.game(a).players[0]?.id;
+    const idB = h.game(a).players[1]?.id;
+    if (!idA || !idB) throw new Error('Joueurs absents.');
+    const cell = { x: HQ_A.x + 3, y: HQ_A.y };
+    h.send(a, { type: 'ping', cell, phrase: 'attackHere' });
+    // Sans alliance, seul l'auteur reçoit son ping.
+    expect(chats(h, a)).toEqual([{ kind: 'ping', from: idA, cell, phrase: 'attackHere' }]);
+    expect(chats(h, b)).toEqual([]);
+    h.send(a, { type: 'ping', cell, phrase: null });
+    expect(h.errors(a)).toEqual(['pingCooldown']);
+    h.send(a, { type: 'ping', cell: { x: map.width, y: 0 }, phrase: null });
+    expect(h.errors(a)).toEqual(['pingCooldown', 'malformed']);
+    // Alliance signée : le ping arrive aussi chez l'allié.
+    h.send(a, { type: 'proposePact', to: idB, pact: 'alliance' });
+    h.clock.advance(TURN_MS);
+    h.send(b, { type: 'answerPact', from: idA, accept: true });
+    h.clock.advance(TURN_MS);
+    h.send(a, { type: 'ping', cell, phrase: 'defendHere' });
+    expect(chats(h, b)).toEqual([{ kind: 'ping', from: idA, cell, phrase: 'defendHere' }]);
+  });
+
+  it('refuse la communication hors partie', () => {
+    const h = new Harness();
+    const { a } = h.lobby();
+    h.send(a, { type: 'say', phrase: 'alliance', to: null });
+    expect(h.errors(a)).toEqual(['wrongPhase']);
+  });
+});

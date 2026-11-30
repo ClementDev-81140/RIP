@@ -14,7 +14,9 @@ import {
   cellIndex,
   createGame,
   gameConfig,
+  isGameOver,
   viewFor,
+  type ChatView,
   type BattalionTrack,
   type CombatReport,
   type StructureEvent,
@@ -44,6 +46,9 @@ interface Player {
   /** QG proposé pendant le placement (index de cellule). */
   hq: number | null;
   left: boolean;
+  /** Heure (ms) du dernier ping et de la dernière phrase ou emoji (limites de fréquence). */
+  lastPingAt: number;
+  lastMessageAt: number;
 }
 
 interface Room {
@@ -194,7 +199,16 @@ export class RoomManager {
       case 'buildLight':
       case 'demolish':
       case 'cancel':
+      case 'proposePact':
+      case 'answerPact':
+      case 'breakPact':
+      case 'trade':
         this.order(connection, binding, message);
+        return;
+      case 'say':
+      case 'emoji':
+      case 'ping':
+        this.chat(connection, binding, message);
         return;
     }
   }
@@ -259,6 +273,8 @@ export class RoomManager {
       ready: false,
       hq: null,
       left: false,
+      lastPingAt: -Infinity,
+      lastMessageAt: -Infinity,
     };
     if (room.players.length === 0) room.creator = player.id;
     room.players.push(player);
@@ -442,7 +458,11 @@ export class RoomManager {
           | 'build'
           | 'buildLight'
           | 'demolish'
-          | 'cancel';
+          | 'cancel'
+          | 'proposePact'
+          | 'answerPact'
+          | 'breakPact'
+          | 'trade';
       }
     >,
   ): void {
@@ -472,6 +492,86 @@ export class RoomManager {
     room.pending.set(player.id, [...pending, order]);
     this.send(connection, { type: 'order', result: 'accepted' });
     this.sendGame(room, player);
+  }
+
+  /**
+   * Communication sans texte (GDD § Communication) : phrase ou emoji à un joueur ou à tous, ping
+   * vu de ses alliés seulement. Relayé tout de suite ; limites de fréquence en temps réel
+   * (1 ping toutes les 5 s, une phrase ou un emoji toutes les 2 s, DÉFAUT Q72). Un spectateur
+   * (joueur éliminé) ne parle plus.
+   */
+  private chat(
+    connection: string,
+    { room, player }: Binding,
+    message: Extract<ClientMessage, { type: 'say' | 'emoji' | 'ping' }>,
+  ): void {
+    const { state } = room;
+    if (room.phase !== 'playing' || !state || player.left) {
+      this.error(connection, 'wrongPhase');
+      return;
+    }
+    const index = state.players.findIndex((p) => p.id === player.id);
+    const self = state.players[index];
+    if (!self || self.eliminatedTurn >= 0) {
+      this.error(connection, 'spectator');
+      return;
+    }
+    const now = this.options.clock.now();
+    const { realtimePingCooldownSeconds, realtimeMessageCooldownSeconds } =
+      gameConfig.communication;
+    if (message.type === 'ping') {
+      const { width, height } = this.options.map;
+      const { x, y } = message.cell;
+      if (x < 0 || y < 0 || x >= width || y >= height) {
+        this.error(connection, 'malformed');
+        return;
+      }
+      if (now - player.lastPingAt < realtimePingCooldownSeconds * 1000) {
+        this.error(connection, 'pingCooldown');
+        return;
+      }
+      player.lastPingAt = now;
+      const chat: ChatView = {
+        kind: 'ping',
+        from: player.id,
+        cell: message.cell,
+        phrase: message.phrase,
+      };
+      const allies = new Set(
+        state.diplomacy.pacts
+          .filter((pact) => pact.kind === 'alliance' && (pact.a === index || pact.b === index))
+          .map((pact) => state.players[pact.a === index ? pact.b : pact.a]?.id),
+      );
+      for (const other of room.players) {
+        if (other.id === player.id || allies.has(other.id)) this.deliver(other, chat);
+      }
+      return;
+    }
+    if (message.to !== null) {
+      const target = state.players.find((p) => p.id === message.to);
+      if (!target || target.id === player.id) {
+        this.error(connection, 'invalidRecipient');
+        return;
+      }
+    }
+    if (now - player.lastMessageAt < realtimeMessageCooldownSeconds * 1000) {
+      this.error(connection, 'messageCooldown');
+      return;
+    }
+    player.lastMessageAt = now;
+    const chat: ChatView =
+      message.type === 'say'
+        ? { kind: 'say', from: player.id, phrase: message.phrase, to: message.to }
+        : { kind: 'emoji', from: player.id, emoji: message.emoji, to: message.to };
+    for (const other of room.players) {
+      if (message.to === null || other.id === player.id || other.id === message.to) {
+        this.deliver(other, chat);
+      }
+    }
+  }
+
+  private deliver(player: Player, chat: ChatView): void {
+    if (player.connection !== null) this.send(player.connection, { type: 'chat', chat });
   }
 
   /** Ordres en attente du joueur, avec l'itinéraire calculé de chaque déplacement. */
@@ -525,6 +625,18 @@ export class RoomManager {
         case 'merge':
           views.push({ type: 'merge', battalion: order.battalion, into: order.into });
           break;
+        case 'proposePact':
+          views.push({ type: 'proposePact', to: order.to, pact: order.pact });
+          break;
+        case 'answerPact':
+          views.push({ type: 'answerPact', from: order.from, accept: order.accept });
+          break;
+        case 'breakPact':
+          views.push({ type: 'breakPact', with: order.with, mode: order.mode });
+          break;
+        case 'trade':
+          views.push({ type: 'trade', to: order.to, money: order.money, troops: order.troops });
+          break;
         case 'setPosture':
           views.push({ type: 'setPosture', battalion: order.battalion, posture: order.posture });
           break;
@@ -567,7 +679,7 @@ export class RoomManager {
       const codes = room.rejected.get(rejected.order.player) ?? [];
       room.rejected.set(rejected.order.player, [...codes, rejected.error.code]);
     }
-    if (result.state.turn >= gameConfig.clock.turnsPerGame) {
+    if (isGameOver(result.state)) {
       room.phase = 'ended';
       this.options.log?.('gameEnded', { room: roomLabel(room.id), turn: result.state.turn });
       this.broadcastRoom(room);

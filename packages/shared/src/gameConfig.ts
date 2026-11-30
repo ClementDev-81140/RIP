@@ -582,9 +582,14 @@ export const gameConfig = deepFreeze({
   communication: {
     realtimePingCooldownSeconds: 5,
     asyncPingsPerTurn: 3,
-    /** DÉFAUT Q29 : appliqué aux deux modes. */
+    /** DÉFAUT Q29 : appliqué aux deux modes (en temps réel, 3 tours de 30 s). */
     pactProposalValidityTurns: 3,
     pactProposalCooldownTurns: 2,
+    /**
+     * Phrases enregistrées et emojis (DÉFAUT Q72) : un message toutes les 2 s par joueur en temps
+     * réel, en plus du débit général des messages (`server.rateLimit`).
+     */
+    realtimeMessageCooldownSeconds: 2,
   },
 
   // § Seuil dégressif, § Information publique
@@ -600,11 +605,26 @@ export const gameConfig = deepFreeze({
     ],
     /** Alertes publiques à 85 % puis 95 % du seuil en cours. */
     alertShares: [0.85, 0.95],
+    /**
+     * Lieux comptés comme « villages » au classement de fin de partie (DÉFAUT Q71) : villages et
+     * bourgs ; les hameaux ne comptent pas, Vaour a son propre critère.
+     */
+    rankingVillageTypes: ['village', 'town'] as const satisfies readonly PlaceType[],
   },
 
   // § Élimination
   elimination: {
     lastStandMaxTurns: 3,
+    /**
+     * QG trophée (DÉFAUT Q31) : pour chaque QG d'un autre joueur qu'il tient, son propriétaire
+     * produit 10 % de troupes et d'Argent en plus et paie ses recrues et renforts 10 % moins cher
+     * en Argent (bonus cumulés, réduction plafonnée à 30 %).
+     */
+    hqTrophy: {
+      productionBonusPerHq: 0.1,
+      recruitCostReductionPerHq: 0.1,
+      maxRecruitCostReduction: 0.3,
+    },
   },
 
   // § Horloge et modes de jeu, § Inactifs et bots

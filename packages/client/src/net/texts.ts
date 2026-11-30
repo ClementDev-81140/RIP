@@ -17,6 +17,10 @@ export const serverErrorText: Record<ServerErrorCode, string> = {
   badSession: 'Impossible de reprendre ta place dans ce salon.',
   noHq: 'Pose d’abord ton QG sur la carte.',
   replaced: 'La partie est ouverte dans un autre onglet.',
+  spectator: 'Tu es spectateur : tu ne peux plus rien envoyer.',
+  pingCooldown: 'Un ping toutes les 5 secondes au plus.',
+  messageCooldown: 'Un message toutes les 2 secondes au plus.',
+  invalidRecipient: 'Destinataire inconnu.',
 };
 
 export const orderErrorText: Record<OrderErrorCode, string> = {
@@ -51,4 +55,16 @@ export const orderErrorText: Record<OrderErrorCode, string> = {
   nothingToDemolish: 'Rien à démolir ici (le QG est indestructible).',
   nothingToCancel: 'Aucun chantier ni démolition à annuler ici.',
   tooManyRazes: 'Trop de démolitions en même temps.',
+  eliminated: 'Éliminé : tu regardes la partie en spectateur.',
+  selfTarget: 'Choisis un autre joueur.',
+  pactExists: 'Ce pacte existe déjà.',
+  pactCooldown: 'Trahison récente : pas de nouveau pacte avec ce joueur pendant 6 tours.',
+  proposalCooldown: 'Une seule proposition à ce joueur tous les 2 tours.',
+  noProposal: 'Cette proposition n’est plus valable.',
+  noPact: 'Aucun pacte avec ce joueur.',
+  invalidBreak: 'Sortie de pacte impossible.',
+  notAllied: 'Les échanges se font entre alliés.',
+  invalidTrade: 'Montant invalide.',
+  tradeLimit: 'Plafond du tour : 50 % de l’Argent et 30 % de la réserve du début du tour.',
+  noPassage: 'Pas de passage sur le territoire d’un partenaire de PNA.',
 };

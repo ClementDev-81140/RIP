@@ -10,12 +10,13 @@ import type {
   CellCoord,
   HeavyBuildingType,
   LightStructureType,
+  PactState,
   PlaceType,
   PlayerId,
   Posture,
 } from '../types.ts';
 
-export const GAME_STATE_VERSION = 4;
+export const GAME_STATE_VERSION = 5;
 
 /** Hommes d'un bataillon par type (GDD « Types et coûts »). */
 export type Composition = Readonly<Record<BattalionType, number>>;
@@ -133,6 +134,174 @@ export interface PlayerState {
   /** Cellule du QG (index). */
   readonly hqCell: number;
   readonly pushes: readonly PushState[];
+  /**
+   * Dernier souffle (GDD § Élimination) : tours qui restent au joueur sans territoire pour en
+   * reprendre, -1 s'il a du territoire.
+   */
+  readonly lastStand: number;
+  /** Tour (1 à 36) où le joueur a été éliminé, -1 s'il est encore en jeu. */
+  readonly eliminatedTurn: number;
+}
+
+/** Pacte entre deux joueurs (GDD § Diplomatie) ; « sans pacte » n'est pas stocké. */
+export type PactKind = 'nonAggression' | 'alliance';
+
+/** Relation entre deux joueurs (`PactState` de `types.ts`). */
+export type Relation = PactState;
+
+export interface Pact {
+  /** Indices des deux joueurs, `a` < `b`. */
+  readonly a: number;
+  readonly b: number;
+  readonly kind: PactKind;
+  /** Tours résolus à la signature. */
+  readonly since: number;
+  /**
+   * Préavis d'un PNA (GDD § Sortir d'un pacte) : le pacte tombe au début de la résolution qui
+   * part de ce nombre de tours résolus ; -1 sans préavis.
+   */
+  readonly endsAt: number;
+}
+
+export interface PactProposal {
+  readonly from: number;
+  readonly to: number;
+  readonly kind: PactKind;
+  /** Tours résolus quand la proposition a été faite. */
+  readonly turn: number;
+}
+
+/** Délai entre deux joueurs : pas de nouveau pacte (après trahison) avant `until` tours résolus. */
+export interface PairTimer {
+  readonly a: number;
+  readonly b: number;
+  readonly until: number;
+}
+
+/** Malus ou bonus temporaire d'un joueur (GDD § Malus de trahison). */
+export interface ModifierState {
+  readonly player: number;
+  readonly reason: 'traitor' | 'victim';
+  /** Multiplicateurs d'attaque et de défense (0,75 = −25 %). */
+  readonly attack: number;
+  readonly defense: number;
+  /** Actif tant que le nombre de tours résolus est inférieur. */
+  readonly until: number;
+}
+
+/**
+ * Délai de départ (GDD § Sortir d'un pacte) : les bataillons de `guest` sur le territoire de
+ * `host` ont jusqu'à `until` tours résolus pour partir ; ensuite ils sont reconduits hors du
+ * territoire (DÉFAUT Q70).
+ */
+export interface GraceState {
+  readonly guest: number;
+  readonly host: number;
+  readonly until: number;
+}
+
+export interface DiplomacyState {
+  /** Pactes en cours, triés par `a` puis `b`. */
+  readonly pacts: readonly Pact[];
+  readonly proposals: readonly PactProposal[];
+  /** Dernière proposition de chaque joueur à chaque cible (une par cible tous les 2 tours). */
+  readonly lastProposals: readonly PactProposal[];
+  readonly cooldowns: readonly PairTimer[];
+  readonly modifiers: readonly ModifierState[];
+  readonly graces: readonly GraceState[];
+  /** Compteur de trahisons de chaque joueur (badge « traître »). */
+  readonly betrayals: readonly number[];
+  /**
+   * Ce que chaque joueur peut encore envoyer ce tour (GDD § Échanges) : 50 % de l'Argent et 30 %
+   * de la réserve du début du tour.
+   */
+  readonly allowances: readonly { readonly money: number; readonly troops: number }[];
+}
+
+/** Événement du journal public (GDD § Information publique). `turn` : tour de 1 à 36. */
+export type PublicEvent =
+  | {
+      readonly kind: 'pactSigned';
+      readonly turn: number;
+      readonly a: number;
+      readonly b: number;
+      readonly pact: PactKind;
+    }
+  | {
+      readonly kind: 'allianceEnded';
+      readonly turn: number;
+      readonly by: number;
+      readonly other: number;
+    }
+  | {
+      readonly kind: 'noticeGiven';
+      readonly turn: number;
+      readonly by: number;
+      readonly other: number;
+      /** Dernier tour de paix. */
+      readonly lastTurn: number;
+    }
+  | { readonly kind: 'pactEnded'; readonly turn: number; readonly a: number; readonly b: number }
+  | {
+      readonly kind: 'betrayal';
+      readonly turn: number;
+      readonly traitor: number;
+      readonly victim: number;
+      readonly pact: PactKind;
+    }
+  | {
+      readonly kind: 'placeCaptured';
+      readonly turn: number;
+      readonly cell: number;
+      readonly placeType: PlaceType;
+      readonly by: number;
+      /** Ancien propriétaire, -1 s'il était neutre. */
+      readonly from: number;
+      /** Pour un QG : le joueur dont c'était le QG de départ, -1 sinon. */
+      readonly hqOf: number;
+    }
+  | {
+      readonly kind: 'thresholdAlert';
+      readonly turn: number;
+      readonly player: number;
+      /** Part du seuil atteinte : 0,85 ou 0,95. */
+      readonly level: number;
+      readonly threshold: number;
+    }
+  | { readonly kind: 'lastStand'; readonly turn: number; readonly player: number }
+  | { readonly kind: 'eliminated'; readonly turn: number; readonly player: number }
+  | {
+      readonly kind: 'victory';
+      readonly turn: number;
+      readonly player: number;
+      readonly reason: VictoryReason;
+    };
+
+/**
+ * Raison de la fin : seuil de territoire, tous les QG, dernier joueur en jeu, classement au
+ * dernier tour, ou égalité parfaite au classement (DÉFAUT Q71).
+ */
+export type VictoryReason = 'threshold' | 'allHqs' | 'lastStanding' | 'ranking' | 'draw';
+
+/** Ligne du classement (GDD § Seuil dégressif, ligne « Fin »). */
+export interface RankingEntry {
+  readonly playerId: PlayerId;
+  /** Rang, à partir de 1 ; deux joueurs à égalité sur tous les critères ont le même rang. */
+  readonly rank: number;
+  readonly territoryShare: number;
+  readonly hqs: number;
+  readonly villages: number;
+  readonly vaour: number;
+  readonly eliminatedTurn: number;
+}
+
+export interface GameOutcome {
+  /** Indice du gagnant, -1 en cas d'égalité parfaite. */
+  readonly winner: number;
+  readonly reason: VictoryReason;
+  /** Tour (1 à 36) de la fin. */
+  readonly turn: number;
+  readonly ranking: readonly RankingEntry[];
 }
 
 /** Lieu à garnison : les lieux de la carte, dans l'ordre de `SimMap.places`, puis les QG. */
@@ -171,6 +340,12 @@ export interface GameState {
   readonly nextStructureId: number;
   /** Cellules de ponts réels détruits : redevenues rivière. */
   readonly brokenBridges: readonly number[];
+  /** Pactes, propositions, malus et échanges (jalon M8). */
+  readonly diplomacy: DiplomacyState;
+  /** Journal d'événements public. */
+  readonly log: readonly PublicEvent[];
+  /** Fin de la partie, `null` tant qu'elle continue. */
+  readonly outcome: GameOutcome | null;
 }
 
 /** Joueur et emplacement de son QG, fournis à la création de la partie. */
@@ -293,7 +468,47 @@ export interface PostureOrder {
 export type BattalionOrder =
   RecruitOrder | MoveOrder | SplitOrder | MergeOrder | PostureOrder | WithdrawOrder;
 
-export type Order = ExpandOrder | BattalionOrder | BuildingOrder;
+/** Propose un PNA ou une alliance (GDD § Trois états entre deux joueurs). */
+export interface ProposePactOrder {
+  readonly type: 'proposePact';
+  readonly player: PlayerId;
+  readonly to: PlayerId;
+  readonly pact: PactKind;
+}
+
+/** Accepte ou refuse une proposition reçue. */
+export interface AnswerPactOrder {
+  readonly type: 'answerPact';
+  readonly player: PlayerId;
+  readonly from: PlayerId;
+  readonly accept: boolean;
+}
+
+/**
+ * Sort d'un pacte (GDD § Sortir d'un pacte) : `downgrade` (alliance vers PNA, immédiat),
+ * `notice` (PNA vers sans pacte, préavis de 2 tours) ou `betray` (rupture brutale).
+ */
+export type BreakMode = 'downgrade' | 'notice' | 'betray';
+
+export interface BreakPactOrder {
+  readonly type: 'breakPact';
+  readonly player: PlayerId;
+  readonly with: PlayerId;
+  readonly mode: BreakMode;
+}
+
+/** Envoie de l'Argent ou des troupes de réserve à un allié (GDD § Échanges). */
+export interface TradeOrder {
+  readonly type: 'trade';
+  readonly player: PlayerId;
+  readonly to: PlayerId;
+  readonly money: number;
+  readonly troops: number;
+}
+
+export type DiplomacyOrder = ProposePactOrder | AnswerPactOrder | BreakPactOrder | TradeOrder;
+
+export type Order = ExpandOrder | BattalionOrder | BuildingOrder | DiplomacyOrder;
 
 export type OrderErrorCode =
   | 'wrongMap'
@@ -326,7 +541,19 @@ export type OrderErrorCode =
   | 'notEngineer'
   | 'nothingToDemolish'
   | 'nothingToCancel'
-  | 'tooManyRazes';
+  | 'tooManyRazes'
+  | 'eliminated'
+  | 'selfTarget'
+  | 'pactExists'
+  | 'pactCooldown'
+  | 'proposalCooldown'
+  | 'noProposal'
+  | 'noPact'
+  | 'invalidBreak'
+  | 'notAllied'
+  | 'invalidTrade'
+  | 'tradeLimit'
+  | 'noPassage';
 
 export interface OrderError {
   readonly code: OrderErrorCode;

@@ -2,6 +2,7 @@
  * Création d'une partie (GDD « Départ, économie et expansion par clic », « Départ d'un joueur »).
  */
 import { gameConfig } from '../gameConfig.ts';
+import { initialDiplomacy } from './diplomacy.ts';
 import { createRng } from '../rng.ts';
 import type { CellCoord, PlayerId } from '../types.ts';
 import { cellDistance, cellIndex, forEachNeighbor, isInside, type SimMap } from './simMap.ts';
@@ -165,6 +166,8 @@ export function createGame(
     money: gameConfig.start.money,
     hqCell: hqCells[i] ?? 0,
     pushes: [],
+    lastStand: -1,
+    eliminatedTurn: -1,
   }));
 
   return {
@@ -188,6 +191,9 @@ export function createGame(
       nextStructureId: 1,
       brokenBridges: [],
       options: { combatRandomness: options.combatRandomness },
+      diplomacy: initialDiplomacy(playerStates),
+      log: [],
+      outcome: null,
     },
   };
 }

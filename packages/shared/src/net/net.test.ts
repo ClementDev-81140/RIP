@@ -195,3 +195,73 @@ describe('vue d’un joueur (viewFor)', () => {
     expect(view.ranking?.map((entry) => entry.playerId)).toHaveLength(2);
   });
 });
+
+describe('validation des messages de diplomatie et de communication (jalon M8)', () => {
+  it('accepte les ordres de diplomatie bien formés', () => {
+    expect(parseClientMessage({ type: 'proposePact', to: 'p2', pact: 'alliance' })).toEqual({
+      type: 'proposePact',
+      to: 'p2',
+      pact: 'alliance',
+    });
+    expect(parseClientMessage({ type: 'answerPact', from: 'p3', accept: false })).toEqual({
+      type: 'answerPact',
+      from: 'p3',
+      accept: false,
+    });
+    expect(parseClientMessage({ type: 'breakPact', with: 'p1', mode: 'betray' })).toEqual({
+      type: 'breakPact',
+      with: 'p1',
+      mode: 'betray',
+    });
+    expect(parseClientMessage({ type: 'trade', to: 'p2', money: 12.5 })).toEqual({
+      type: 'trade',
+      to: 'p2',
+      money: 12.5,
+      troops: 0,
+    });
+  });
+
+  it('accepte phrases, emojis et pings bien formés', () => {
+    expect(parseClientMessage({ type: 'say', phrase: 'alliance', to: null })).toEqual({
+      type: 'say',
+      phrase: 'alliance',
+      to: null,
+    });
+    expect(parseClientMessage({ type: 'say', phrase: 'thanks', to: 'p4' })).toEqual({
+      type: 'say',
+      phrase: 'thanks',
+      to: 'p4',
+    });
+    expect(parseClientMessage({ type: 'emoji', emoji: 'dagger', to: null })).toEqual({
+      type: 'emoji',
+      emoji: 'dagger',
+      to: null,
+    });
+    expect(parseClientMessage({ type: 'ping', cell: { x: 4, y: 5 } })).toEqual({
+      type: 'ping',
+      cell: { x: 4, y: 5 },
+      phrase: null,
+    });
+    expect(
+      parseClientMessage({ type: 'ping', cell: { x: 4, y: 5 }, phrase: 'attackHere' }),
+    ).toEqual({ type: 'ping', cell: { x: 4, y: 5 }, phrase: 'attackHere' });
+  });
+
+  it.each([
+    { type: 'proposePact', to: 'p2', pact: 'mariage' },
+    { type: 'proposePact', to: 'admin', pact: 'alliance' },
+    { type: 'answerPact', from: 'p2', accept: 'oui' },
+    { type: 'breakPact', with: 'p2', mode: 'oublier' },
+    { type: 'trade', to: 'p2', money: -1 },
+    { type: 'trade', to: 'p2', money: Number.NaN },
+    { type: 'trade', to: 'p2', troops: Number.POSITIVE_INFINITY },
+    { type: 'say', phrase: 'Bonjour à tous !', to: null },
+    { type: 'say', phrase: 'alliance', to: 'tout le monde' },
+    { type: 'emoji', emoji: '💩', to: null },
+    { type: 'ping', cell: { x: 1.5, y: 2 } },
+    // Un ping n'accompagne que les phrases « Ordres ».
+    { type: 'ping', cell: { x: 1, y: 2 }, phrase: 'thanks' },
+  ])('refuse un message mal formé : %j', (raw) => {
+    expect(parseClientMessage(raw)).toBeNull();
+  });
+});

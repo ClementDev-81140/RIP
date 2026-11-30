@@ -399,8 +399,40 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 ### Q31. Bonus du QG
 
+- **Statut** : ouverte (chiffrée au jalon M8)
 - **GDD** : « QG +10 » troupes par tour, mais le bonus permanent du QG trophée (production et recrutement) n'est pas chiffré (§ Questions ouvertes du GDD).
-- **Défaut** : aucun en dehors des +10 troupes et +5 Argent. Rien n'est dans la configuration.
+- **Défaut** :
+  - son propre QG rapporte +10 troupes et +5 Argent par tour, comme un lieu ;
+  - chaque QG d'un autre joueur tenu (QG trophée) donne +10 % de troupes et d'Argent produits par tour, et rend les recrues et les renforts 10 % moins chers en Argent, réduction plafonnée à 30 % (`elimination.hqTrophy`) ;
+  - le trophée est permanent tant que le QG est tenu, même si son ancien propriétaire est éliminé, et passe à qui le reprend.
+
+### Q70. Sortie de territoire et cessez-le-feu (jalon M8)
+
+- **Statut** : ouverte
+- **GDD** (§ Sortir d'un pacte, § Cas limites) : « Alliance → PNA : immédiat (vision coupée, troupes ont 2 tours pour sortir) » ; « PNA signé en plein combat : cessez-le-feu immédiat, séparation des bataillons d'une cellule. »
+- **Question** : que deviennent les troupes restées après 2 tours ? Un PNA ferme-t-il le territoire ? Qui recule au cessez-le-feu ?
+- **Défaut** :
+  - à la signature d'un PNA ou à la fin d'une alliance, les bataillons de chacun chez l'autre ont 2 tours ; ensuite, ils sont reconduits à la cellule franchissable la plus proche hors du territoire de l'autre, sans combat ;
+  - le territoire d'un partenaire de PNA est fermé : on ne peut pas y entrer (`noPassage`), un bataillon déjà dedans peut en sortir ;
+  - cessez-le-feu : chaque bataillon au contact d'un nouveau partenaire s'écarte d'une cellule (`combat.ceasefireSeparationCells`), de préférence vers son propre territoire, sans tir de poursuite. Leur compteur de contact repart à zéro.
+
+### Q71. Égalités du classement et joueurs éliminés (jalon M8)
+
+- **Statut** : ouverte
+- **GDD** (§ Seuil dégressif, ligne « Fin ») : « Classement : territoire, QG tenus, villages, Vaour ».
+- **Question** : qui gagne en cas d'égalité parfaite ? Les hameaux sont-ils des villages ? Où classer un joueur éliminé ?
+- **Défaut** :
+  - égalité parfaite sur les quatre critères : match nul (`winner` à -1, raison `draw`), même rang pour les ex æquo ;
+  - « villages » compte les villages et les bourgs (`victory.rankingVillageTypes`) ; les hameaux ne comptent pas, Vaour a son propre critère ;
+  - les éliminés passent après les joueurs en jeu, le dernier éliminé devant ;
+  - un joueur au seuil gagne seul : si deux joueurs franchissent le seuil au même tour, le mieux classé l'emporte ; s'ils sont ex æquo, la partie continue.
+
+### Q72. Débit des messages en temps réel (jalon M8)
+
+- **Statut** : ouverte
+- **GDD** (§ Communication) : « Pings limités à 1 toutes les 5 secondes, visibles par les alliés uniquement. »
+- **Question** : les phrases et les emojis ont-ils une limite ?
+- **Défaut** : 1 phrase ou emoji toutes les 2 secondes par joueur (`communication.realtimeMessageCooldownSeconds`), en plus de la limite générale du serveur (`server.rateLimit`). Le serveur applique aussi la limite des pings, par joueur. Les messages sont relayés tout de suite, hors des ordres du tour ; seuls des identifiants circulent, les textes français sont dans le client. Un spectateur (éliminé) ne parle plus.
 
 ## Carte (M1)
 
@@ -535,7 +567,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Statut** : ouverte
 - **GDD** (§ Seuil dégressif, ligne « Fin ») : « Classement : territoire, QG tenus, villages, Vaour ».
 - **Question** : ces critères départagent-ils dans cet ordre, l'un après l'autre ?
-- **Défaut** : au jalon M4, le classement ne tient compte que de la part du territoire contrôlable (`ranking`). Deux joueurs à égalité ont le même rang. Les autres critères viendront avec la victoire, au jalon M8.
+- **Défaut** : oui, l'un après l'autre (jalon M8) : part du territoire contrôlable, puis QG tenus (le sien compris), puis villages et bourgs, puis Vaour. Égalités et éliminés : voir Q71.
 
 ## Écarts entre le brief initial et le GDD
 

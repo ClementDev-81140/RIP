@@ -6,6 +6,8 @@ import { gameConfig } from '../gameConfig.ts';
 import { applyBattalionOrder } from './battalionOrders.ts';
 import { applyBuildingOrder } from './buildingOrders.ts';
 import { liveMap, maxPushesFor } from './buildings.ts';
+import { applyDiplomacyOrder } from './diplomacy.ts';
+import { isGameOver } from './victory.ts';
 import { cellIndex, isInside, type SimMap } from './simMap.ts';
 import type { ExpandOrder, GameState, Order, OrderError, OrderResult } from './state.ts';
 import { captureCost, frontierCells, toState, toWorld } from './world.ts';
@@ -23,15 +25,23 @@ export function applyOrder(map: SimMap, state: GameState, order: Order): OrderRe
   if (state.mapId !== map.id) {
     return reject('wrongMap', 'Cette partie se joue sur une autre carte.');
   }
-  if (state.turn >= gameConfig.clock.turnsPerGame) {
+  if (isGameOver(state)) {
     return reject('gameOver', 'La partie est terminée.');
   }
   const playerIndex = state.players.findIndex((player) => player.id === order.player);
   if (playerIndex < 0) {
     return reject('unknownPlayer', `Joueur inconnu : ${order.player}.`);
   }
+  if ((state.players[playerIndex]?.eliminatedTurn ?? -1) >= 0) {
+    return reject('eliminated', 'Tu es éliminé : tu regardes la partie en spectateur.');
+  }
   const live = liveMap(map, state);
   switch (order.type) {
+    case 'proposePact':
+    case 'answerPact':
+    case 'breakPact':
+    case 'trade':
+      return applyDiplomacyOrder(state, order, playerIndex);
     case 'expand':
       return applyExpand(live, state, order, playerIndex);
     case 'build':

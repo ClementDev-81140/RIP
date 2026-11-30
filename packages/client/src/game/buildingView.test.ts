@@ -26,6 +26,7 @@ import {
   spanHorizontal,
   structureLines,
 } from './buildingView.ts';
+import { noDiplomacy, playerDefaults } from './testing/viewDefaults.ts';
 
 const B = gameConfig.buildings;
 
@@ -130,12 +131,13 @@ const view = (overrides: Partial<GameView> = {}): GameView => ({
   over: false,
   own: OWN,
   players: [
-    { id: 'a' as PlayerId, hqCell: at(2, 2), territoryShare: 0.1, pushes: [] },
-    { id: 'b' as PlayerId, hqCell: at(17, 7), territoryShare: 0.1, pushes: [] },
+    { id: 'a' as PlayerId, hqCell: at(2, 2), territoryShare: 0.1, pushes: [], ...playerDefaults },
+    { id: 'b' as PlayerId, hqCell: at(17, 7), territoryShare: 0.1, pushes: [], ...playerDefaults },
   ],
   ownerRuns: [],
   places: [{ cell: at(2, 2), type: 'hq', garrison: 200 }],
   ranking: null,
+  ...noDiplomacy,
   buildings: [],
   structures: [],
   brokenBridges: [],

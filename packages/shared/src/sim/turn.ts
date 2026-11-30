@@ -23,11 +23,13 @@ import {
   marketIncome,
   transferBuildings,
 } from './buildings.ts';
-import { areHostile, captureSieges, finishCombat, startCombat } from './combat.ts';
+import { captureSieges, finishCombat, startCombat } from './combat.ts';
+import { ceasefirePairs, expelGuests, expireNotices, separateCeasefire } from './diplomacy.ts';
 import { applyOrder } from './orders.ts';
 import { cellDistance, forEachNeighbor, type SimMap } from './simMap.ts';
 import type { GameState, Order, RejectedOrder, TurnResult } from './state.ts';
-import { reserveCapFor } from './territory.ts';
+import { reserveCapFor, trophyHqs } from './territory.ts';
+import { concludeTurn, isGameOver } from './victory.ts';
 import {
   captureCost,
   frontierCells,
@@ -48,8 +50,12 @@ interface ActivePush {
   done: boolean;
 }
 
-/** Capture une cellule pour la poussée ; renvoie `false` si aucune cellule abordable ne reste. */
-function captureOne(world: World, active: ActivePush): boolean {
+/**
+ * Capture une cellule pour la poussée ; renvoie `false` si aucune cellule abordable ne reste.
+ * `claimed` : cellules neutres déjà prises ce tour par une poussée ; une autre poussée ne peut plus
+ * les reprendre ce tour-ci (GDD § Cas limites : le premier arrivé au micro-tick l'emporte).
+ */
+function captureOne(world: World, active: ActivePush, claimed: Set<number>): boolean {
   const { playerIndex, push, candidates } = active;
   const weight = gameConfig.expansion.pushNeighbourWeight;
   let best = -1;
@@ -61,7 +67,7 @@ function captureOne(world: World, active: ActivePush): boolean {
       continue;
     }
     const cost = captureCost(world, cell, playerIndex);
-    if (cost === null) {
+    if (cost === null || claimed.has(cell)) {
       candidates.delete(cell);
       continue;
     }
@@ -81,6 +87,7 @@ function captureOne(world: World, active: ActivePush): boolean {
     return false;
   }
   push.troops = Math.max(0, push.troops - bestCost);
+  if ((world.owner[best] ?? 0) === 0) claimed.add(best);
   transferCell(world, best, playerIndex);
   candidates.delete(best);
   forEachNeighbor(world.map, best, (n) => {
@@ -107,11 +114,12 @@ function advancePushes(world: World, turn: number): void {
       actives.push({ playerIndex, push, candidates: new Set(frontier), done: false });
     }
   }
+  const claimed = new Set<number>();
   for (let step = 0; step < gameConfig.expansion.maxCellsPerPushPerTurn; step++) {
     for (const active of actives) {
       if (active.done) continue;
       const reachedTarget = world.owner[active.push.targetCell] === active.playerIndex + 1;
-      if (reachedTarget || !captureOne(world, active)) {
+      if (reachedTarget || !captureOne(world, active, claimed)) {
         active.done = true;
       }
     }
@@ -295,14 +303,19 @@ function produce(world: World): void {
     const { farm } = gameConfig.buildings;
     const cap = reserveCapFor(cells, placeCount) + farms * farm.reserveCapBonus;
     const slowdown = Math.max(0, 1 - player.reserve / cap);
+    // QG trophées : +10 % de production chacun (DÉFAUT Q31).
+    const trophy =
+      1 + trophyHqs(world, playerIndex) * gameConfig.elimination.hqTrophy.productionBonusPerHq;
     player.reserve +=
       (troops.productionPerCell * weightedCells + placeTroops + farms * farm.troopsPerTurn) *
-      slowdown;
+      slowdown *
+      trophy;
     player.money +=
-      placeMoney +
-      localityIncome +
-      connectingRoadIncome(world, playerIndex) +
-      marketIncome(world, playerIndex);
+      (placeMoney +
+        localityIncome +
+        connectingRoadIncome(world, playerIndex) +
+        marketIncome(world, playerIndex)) *
+      trophy;
   }
 }
 
@@ -312,7 +325,9 @@ function regenerateGarrisons(world: World): void {
     const owner = placeOwner(world, place.cell);
     if (owner < 0 || (world.cutTurns[place.cell] ?? 0) > 0) continue;
     // Assiégé : un bataillon ennemi sur le lieu empêche la garnison de se reconstituer (DÉFAUT Q62).
-    if (world.battalions.some((b) => b.cell === place.cell && areHostile(b.owner, owner))) continue;
+    if (world.battalions.some((b) => b.cell === place.cell && world.hostile(b.owner, owner))) {
+      continue;
+    }
     const max = gameConfig.troops.garrison[place.type];
     place.garrison = Math.min(max, place.garrison + gameConfig.troops.garrisonRegenPerTurn * max);
   }
@@ -334,12 +349,17 @@ export function advanceTurn(map: SimMap, state: GameState, orders: readonly Orde
       rejected.push({ order, error: result.error });
     }
   }
-  if (current.turn >= gameConfig.clock.turnsPerGame) {
+  if (isGameOver(current)) {
     return { state: current, rejected, tracks: [], combats: [], structures: [] };
   }
+  // Diplomatie avant les combats (GDD § Trois états) : préavis échus, cessez-le-feu des PNA
+  // signés ce tour, délais de départ échus.
+  current = expireNotices(current);
   // Carte vivante : ponts bâtis franchissables, ponts réels détruits, barrages (DÉFAUT Q67).
   const live = liveMap(map, current);
   const world = toWorld(live, current);
+  separateCeasefire(world, ceasefirePairs(state.diplomacy, current.diplomacy));
+  const graces = expelGuests(world, current.diplomacy.graces, current.turn);
   const combat = startCombat(world);
   const { tracks, moved } = moveBattalions(world, combat);
   const { reports, rngState } = finishCombat(world, combat, moved, {
@@ -353,6 +373,7 @@ export function advanceTurn(map: SimMap, state: GameState, orders: readonly Orde
       transferCell(world, cell, playerIndex);
     },
     reports,
+    combat.damageById,
   );
   advancePushes(world, current.turn);
   captureByBattalions(world, moved);
@@ -363,14 +384,19 @@ export function advanceTurn(map: SimMap, state: GameState, orders: readonly Orde
   }
   const structures = [
     ...transferBuildings(world),
-    ...advanceStructures(world, live, engaged, areHostile),
+    ...advanceStructures(world, live, engaged, world.hostile),
   ];
   produce(world);
   const supplied = upkeepAndSupply(world);
   reinforce(world, supplied, engaged);
   regenerateGarrisons(world);
+  const advanced = toState(world, current, {
+    turn: current.turn + 1,
+    rngState,
+    diplomacy: { ...current.diplomacy, graces },
+  });
   return {
-    state: toState(world, current, { turn: current.turn + 1, rngState }),
+    state: concludeTurn(current, advanced),
     rejected,
     tracks,
     combats: reports,

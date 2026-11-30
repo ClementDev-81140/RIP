@@ -7,6 +7,10 @@
  * - Brouillard (GDD § Vision, jalon M5) : un bataillon ennemi n'apparaît que s'il est vu par une
  *   troupe du joueur (bataillon ou garnison) à au moins un micro-tick du dernier tour, et seulement
  *   aux micro-ticks où il l'est. On n'en montre que la taille approximative et le type dominant.
+ * - Diplomatie (jalon M8) : les alliés partagent leur vision (troupes et garnisons, non
+ *   transitive) et se voient en entier (`allies`). Les pactes, les trahisons, les malus et le
+ *   journal sont publics ; les propositions ne sont vues que des deux joueurs concernés.
+ * - Un joueur éliminé, ou qui ne joue pas, regarde en spectateur : il voit tout.
  */
 import { gameConfig } from '../gameConfig.ts';
 import { dominantType, strength, upkeep, visionRange } from '../sim/battalions.ts';
@@ -19,6 +23,7 @@ import {
   razesOf,
 } from '../sim/buildings.ts';
 import { simplePower } from '../sim/combat.ts';
+import { alliesOf, relationOf } from '../sim/diplomacy.ts';
 import type { SimMap } from '../sim/simMap.ts';
 import { cellDistance } from '../sim/simMap.ts';
 import type {
@@ -28,11 +33,15 @@ import type {
   GameState,
   StructureEvent,
 } from '../sim/state.ts';
-import { ranking, reserveCap, territoryShare } from '../sim/territory.ts';
+import { reserveCap, territoryShare } from '../sim/territory.ts';
+import { nextThreshold, ranking } from '../sim/victory.ts';
+import { victoryThreshold } from '../sim/territory.ts';
 import { garrisonViewers, seenBy, type Viewer } from '../sim/vision.ts';
 import type { PlayerId } from '../types.ts';
 import type {
+  AllyBattalionView,
   BuildingView,
+  DiplomacyView,
   CombatEventView,
   ForceRange,
   GameView,
@@ -130,10 +139,16 @@ export function viewFor(
 ): GameView {
   const index = state.players.findIndex((player) => player.id === playerId);
   const self = state.players[index];
-  const over = state.turn >= gameConfig.clock.turnsPerGame;
+  const over = state.outcome !== null || state.turn >= gameConfig.clock.turnsPerGame;
+  // Spectateur : joueur éliminé ou hors de la partie (GDD § Élimination) ; il voit tout.
+  const spectator = self === undefined || self.eliminatedTurn >= 0;
   const { count, cellsOf } = frames(state, tracks);
   const own = state.battalions.filter((battalion) => battalion.owner === index);
   const ownTracks = own.map(cellsOf);
+  const allies = self === undefined ? [] : alliesOf(state.diplomacy, index);
+  const allied = state.battalions.filter((battalion) => allies.includes(battalion.owner));
+  const alliedTracks = allied.map(cellsOf);
+  const friendlyOwner = (owner: number) => owner === index || allies.includes(owner);
 
   const battalions: OwnBattalionView[] = own.map((battalion, i) => ({
     id: battalion.id,
@@ -155,9 +170,19 @@ export function viewFor(
     estimate: null,
   }));
 
+  const alliedViews: AllyBattalionView[] = allied.map((battalion, i) => ({
+    id: battalion.id,
+    owner: battalion.owner,
+    men: { ...battalion.men },
+    cell: battalion.cell,
+    posture: battalion.posture,
+    routed: battalion.routed,
+    track: [...(alliedTracks[i] ?? [battalion.cell])],
+  }));
+
   const seen: SeenBattalionView[] = [];
-  if (self !== undefined) {
-    const garrisons = garrisonViewers(state, index);
+  if (self !== undefined || spectator) {
+    const garrisons = [index, ...allies].flatMap((player) => garrisonViewers(state, player));
     const viewersAt: Viewer[][] = [];
     for (let tick = 0; tick < count; tick++) {
       viewersAt.push([
@@ -166,17 +191,23 @@ export function viewFor(
           cell: ownTracks[i]?.[tick] ?? battalion.cell,
           range: visionRange(battalion.men),
         })),
+        ...allied.map((battalion, i) => ({
+          cell: alliedTracks[i]?.[tick] ?? battalion.cell,
+          range: visionRange(battalion.men),
+        })),
       ]);
     }
     for (const battalion of state.battalions) {
-      if (battalion.owner === index) continue;
+      if (friendlyOwner(battalion.owner)) continue;
       const cells = cellsOf(battalion);
-      const track = cells.map((cell, tick) =>
-        seenBy(map, viewersAt[tick] ?? [], cell) ? cell : -1,
-      );
+      const track = spectator
+        ? [...cells]
+        : cells.map((cell, tick) => (seenBy(map, viewersAt[tick] ?? [], cell) ? cell : -1));
       if (track.every((cell) => cell < 0)) continue;
       const seenAtEnd = (track.at(-1) ?? -1) >= 0;
-      const approxStrength = approximateStrength(strength(battalion.men));
+      const approxStrength = spectator
+        ? strength(battalion.men)
+        : approximateStrength(strength(battalion.men));
       const type = dominantType(battalion.men);
       seen.push({
         id: battalion.id,
@@ -218,11 +249,15 @@ export function viewFor(
     self === undefined
       ? []
       : [
-          ...garrisonViewers(state, index),
-          ...own.map((battalion) => ({ cell: battalion.cell, range: visionRange(battalion.men) })),
+          ...[index, ...allies].flatMap((player) => garrisonViewers(state, player)),
+          ...[...own, ...allied].map((battalion) => ({
+            cell: battalion.cell,
+            range: visionRange(battalion.men),
+          })),
         ];
+  const sight = (cell: number) => spectator || seenBy(map, endViewers, cell);
   const known = (owner: number, cells: readonly number[]) =>
-    (index >= 0 && owner === index) || cells.some((cell) => seenBy(map, endViewers, cell));
+    (index >= 0 && friendlyOwner(owner)) || cells.some(sight);
   const buildings: BuildingView[] = state.buildings
     .filter((b) => known(b.owner, [b.cell]))
     .map((b) => ({
@@ -251,18 +286,16 @@ export function viewFor(
       razing: s.razing,
     }));
   const structureEventViews = (structureEvents ?? []).filter(
-    (event) =>
-      (index >= 0 && (event.owner === index || event.by === index)) ||
-      seenBy(map, endViewers, event.cell),
+    (event) => (index >= 0 && (event.owner === index || event.by === index)) || sight(event.cell),
   );
   const combatViews: CombatEventView[] = [];
   for (const report of combats ?? []) {
     if (report.kind === 'siege') {
-      const involved = report.defender === index || report.attackers.includes(index);
+      const involved = spectator || report.defender === index || report.attackers.includes(index);
       if (involved || report.capturedBy >= 0) combatViews.push(report);
       continue;
     }
-    if (report.owner === index) {
+    if (report.owner === index || allies.includes(report.owner) || spectator) {
       combatViews.push(report);
     } else if (index >= 0 && (report.enemies.includes(index) || seenIds.has(report.battalion))) {
       combatViews.push({
@@ -306,10 +339,14 @@ export function viewFor(
               maxRazes: gameConfig.buildings.maxConcurrentRazes,
             },
           },
-    players: state.players.map((player) => ({
+    players: state.players.map((player, i) => ({
       id: player.id,
       hqCell: player.hqCell,
       territoryShare: territoryShare(state, player.id),
+      eliminatedTurn: player.eliminatedTurn,
+      lastStand: player.lastStand,
+      betrayals: state.diplomacy.betrayals[i] ?? 0,
+      relation: index >= 0 && i !== index ? relationOf(state.diplomacy, index, i) : 'none',
       pushes: player.pushes.map((push) => ({
         id: push.id,
         targetCell: push.targetCell,
@@ -318,7 +355,13 @@ export function viewFor(
     })),
     ownerRuns: encodeRuns(state.owner),
     places: state.places.map((place) => ({ ...place })),
-    ranking: over ? ranking(state) : null,
+    ranking: over ? (state.outcome?.ranking ?? ranking(state)) : null,
+    spectator,
+    allies: alliedViews,
+    diplomacy: diplomacyView(state, index),
+    log: [...state.log],
+    outcome: state.outcome,
+    victory: victoryView(state),
     battalions,
     seen,
     combats: combatViews,
@@ -326,5 +369,61 @@ export function viewFor(
     structures,
     brokenBridges: [...state.brokenBridges],
     structureEvents: structureEventViews,
+  };
+}
+
+/**
+ * Diplomatie vue par un joueur : pactes, trahisons, malus et bonus publics ; propositions,
+ * délais et plafonds d'échange du joueur seulement. Les tours sont des numéros de tour (1 à 36).
+ */
+function diplomacyView(state: GameState, index: number): DiplomacyView {
+  const { diplomacy } = state;
+  const { pactProposalValidityTurns, pactProposalCooldownTurns } = gameConfig.communication;
+  const mine = (a: number, b: number) => index >= 0 && (a === index || b === index);
+  return {
+    pacts: diplomacy.pacts.map((pact) => ({
+      a: pact.a,
+      b: pact.b,
+      kind: pact.kind,
+      sinceTurn: pact.since + 1,
+      lastTurn: pact.endsAt,
+    })),
+    betrayals: [...diplomacy.betrayals],
+    proposals: diplomacy.proposals
+      .filter((p) => mine(p.from, p.to))
+      .map((p) => ({
+        from: p.from,
+        to: p.to,
+        kind: p.kind,
+        lastTurn: p.turn + pactProposalValidityTurns + 1,
+      })),
+    nextProposalTurns: diplomacy.lastProposals
+      .filter((p) => p.from === index)
+      .map((p) => ({ player: p.to, turn: p.turn + pactProposalCooldownTurns + 1 })),
+    cooldowns: diplomacy.cooldowns
+      .filter((c) => mine(c.a, c.b))
+      .map((c) => ({ player: c.a === index ? c.b : c.a, turn: c.until + 1 })),
+    modifiers: diplomacy.modifiers.map((m) => ({
+      player: m.player,
+      reason: m.reason,
+      attack: m.attack,
+      defense: m.defense,
+      lastTurn: m.until,
+    })),
+    graces: diplomacy.graces
+      .filter((g) => mine(g.guest, g.host))
+      .map((g) => ({ guest: g.guest, host: g.host, lastTurn: g.until })),
+    allowance: index >= 0 ? { ...(diplomacy.allowances[index] ?? { money: 0, troops: 0 }) } : null,
+  };
+}
+
+/** Seuil du tour qui se joue, prochain palier et tours restants (GDD § Information publique). */
+function victoryView(state: GameState): GameView['victory'] {
+  const turn = Math.min(state.turn + 1, gameConfig.clock.turnsPerGame);
+  return {
+    threshold: victoryThreshold(turn),
+    next: nextThreshold(turn),
+    turnsLeft: Math.max(0, gameConfig.clock.turnsPerGame - state.turn),
+    alertShares: [...gameConfig.victory.alertShares],
   };
 }

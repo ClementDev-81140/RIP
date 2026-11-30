@@ -13,16 +13,23 @@ import type {
   Posture,
 } from '../types.ts';
 import type {
+  BreakMode,
   CombatOutcome,
   Composition,
+  GameOutcome,
+  ModifierState,
   OrderErrorCode,
+  PactKind,
+  PublicEvent,
+  Relation,
   SiegeReport,
   StructureEvent,
   WithdrawCondition,
 } from '../sim/state.ts';
-import type { RankingEntry } from '../sim/territory.ts';
+import type { EmojiId, PhraseId } from './phrases.ts';
+import type { RankingEntry } from '../sim/state.ts';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** Évènement Socket.io des messages du client vers le serveur. */
 export const CLIENT_EVENT = 'c';
@@ -99,7 +106,25 @@ export type ClientMessage =
   /** Fond un bataillon dans un autre, sur la même cellule. */
   | { readonly type: 'merge'; readonly battalion: number; readonly into: number }
   /** Change la posture d'un bataillon. */
-  | { readonly type: 'setPosture'; readonly battalion: number; readonly posture: Posture };
+  | { readonly type: 'setPosture'; readonly battalion: number; readonly posture: Posture }
+  /** Diplomatie (GDD § Diplomatie) : ordres appliqués au tour suivant, avant les combats. */
+  | { readonly type: 'proposePact'; readonly to: PlayerId; readonly pact: PactKind }
+  | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
+  | { readonly type: 'breakPact'; readonly with: PlayerId; readonly mode: BreakMode }
+  | {
+      readonly type: 'trade';
+      readonly to: PlayerId;
+      readonly money: number;
+      readonly troops: number;
+    }
+  /**
+   * Phrase enregistrée ou emoji (GDD § Communication) : à un joueur (`to`), ou à tous (`null`).
+   * Relayé tout de suite, hors des ordres du tour.
+   */
+  | { readonly type: 'say'; readonly phrase: PhraseId; readonly to: PlayerId | null }
+  | { readonly type: 'emoji'; readonly emoji: EmojiId; readonly to: PlayerId | null }
+  /** Ping sur la carte, vu de ses alliés seulement, avec une phrase d'ordre facultative. */
+  | { readonly type: 'ping'; readonly cell: CellCoord; readonly phrase: PhraseId | null };
 
 export type ClientMessageType = ClientMessage['type'];
 
@@ -126,7 +151,11 @@ export type ServerErrorCode =
   | 'wrongPhase'
   | 'badSession'
   | 'noHq'
-  | 'replaced';
+  | 'replaced'
+  | 'spectator'
+  | 'pingCooldown'
+  | 'messageCooldown'
+  | 'invalidRecipient';
 
 export type RoomPhase = 'lobby' | 'placement' | 'playing' | 'ended';
 
@@ -166,6 +195,70 @@ export interface GamePlayerView {
   readonly hqCell: number;
   readonly territoryShare: number;
   readonly pushes: readonly PushView[];
+  /** Tour de l'élimination, -1 en jeu. */
+  readonly eliminatedTurn: number;
+  /** Tours de dernier souffle restants, -1 avec du territoire. */
+  readonly lastStand: number;
+  /** Compteur de trahisons (badge « traître »). */
+  readonly betrayals: number;
+  /** Relation avec le joueur qui reçoit la vue (`none` pour lui-même). */
+  readonly relation: Relation;
+}
+
+/** Bataillon allié : vu en entier, à chaque micro-tick (vision partagée). */
+export interface AllyBattalionView {
+  readonly id: number;
+  readonly owner: number;
+  readonly men: Composition;
+  readonly cell: number;
+  readonly posture: Posture;
+  readonly routed: boolean;
+  readonly track: readonly number[];
+}
+
+/** Diplomatie vue par un joueur. Les tours sont des numéros de tour (1 à 36). */
+export interface DiplomacyView {
+  /** Pactes en cours (publics). `lastTurn` : dernier tour de paix d'un PNA dénoncé, -1 sinon. */
+  readonly pacts: readonly {
+    readonly a: number;
+    readonly b: number;
+    readonly kind: PactKind;
+    readonly sinceTurn: number;
+    readonly lastTurn: number;
+  }[];
+  readonly betrayals: readonly number[];
+  /** Propositions reçues et faites par le joueur ; `lastTurn` : dernier tour pour répondre. */
+  readonly proposals: readonly {
+    readonly from: number;
+    readonly to: number;
+    readonly kind: PactKind;
+    readonly lastTurn: number;
+  }[];
+  /** Prochain tour où le joueur peut refaire une proposition à ce joueur. */
+  readonly nextProposalTurns: readonly { readonly player: number; readonly turn: number }[];
+  /** Après une trahison : premier tour où un pacte redevient possible avec ce joueur. */
+  readonly cooldowns: readonly { readonly player: number; readonly turn: number }[];
+  /** Malus de trahison et bonus de victime (publics) ; `lastTurn` : dernier tour d'effet. */
+  readonly modifiers: readonly (Pick<ModifierState, 'player' | 'reason' | 'attack' | 'defense'> & {
+    readonly lastTurn: number;
+  })[];
+  /** Délais de départ qui concernent le joueur ; `lastTurn` : dernier tour pour partir. */
+  readonly graces: readonly {
+    readonly guest: number;
+    readonly host: number;
+    readonly lastTurn: number;
+  }[];
+  /** Ce que le joueur peut encore envoyer ce tour. */
+  readonly allowance: { readonly money: number; readonly troops: number } | null;
+}
+
+/** Seuil de victoire (GDD § Information publique : prochain palier et temps restant). */
+export interface VictoryView {
+  /** Seuil du tour qui se joue. */
+  readonly threshold: number;
+  readonly next: { readonly share: number; readonly fromTurn: number } | null;
+  readonly turnsLeft: number;
+  readonly alertShares: readonly number[];
 }
 
 /** Ressources du joueur qui reçoit la vue. */
@@ -341,6 +434,14 @@ export interface GameView {
   readonly brokenBridges: readonly number[];
   /** Chantiers finis, structures prises ou détruites du dernier tour qui le concernent ou vues. */
   readonly structureEvents: readonly StructureEvent[];
+  /** Joueur éliminé ou hors de la partie : il voit tout. */
+  readonly spectator: boolean;
+  readonly allies: readonly AllyBattalionView[];
+  readonly diplomacy: DiplomacyView;
+  /** Journal d'événements public, du plus ancien au plus récent. */
+  readonly log: readonly PublicEvent[];
+  readonly outcome: GameOutcome | null;
+  readonly victory: VictoryView;
 }
 
 /**
@@ -378,7 +479,38 @@ export type PendingOrderView =
       readonly types: readonly BattalionType[];
     }
   | { readonly type: 'merge'; readonly battalion: number; readonly into: number }
-  | { readonly type: 'setPosture'; readonly battalion: number; readonly posture: Posture };
+  | { readonly type: 'setPosture'; readonly battalion: number; readonly posture: Posture }
+  | { readonly type: 'proposePact'; readonly to: PlayerId; readonly pact: PactKind }
+  | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
+  | { readonly type: 'breakPact'; readonly with: PlayerId; readonly mode: BreakMode }
+  | {
+      readonly type: 'trade';
+      readonly to: PlayerId;
+      readonly money: number;
+      readonly troops: number;
+    };
+
+/** Message reçu d'un joueur (phrase, emoji ou ping), relayé par le serveur. */
+export type ChatView =
+  | {
+      readonly kind: 'say';
+      readonly from: PlayerId;
+      readonly phrase: PhraseId;
+      /** Destinataire, `null` pour tous. */
+      readonly to: PlayerId | null;
+    }
+  | {
+      readonly kind: 'emoji';
+      readonly from: PlayerId;
+      readonly emoji: EmojiId;
+      readonly to: PlayerId | null;
+    }
+  | {
+      readonly kind: 'ping';
+      readonly from: PlayerId;
+      readonly cell: CellCoord;
+      readonly phrase: PhraseId | null;
+    };
 
 export type ServerMessage =
   /** Identité du joueur dans le salon : envoyée à lui seul. */
@@ -405,5 +537,6 @@ export type ServerMessage =
     }
   | { readonly type: 'order'; readonly result: 'accepted' }
   | { readonly type: 'order'; readonly result: 'rejected'; readonly code: OrderErrorCode }
+  | { readonly type: 'chat'; readonly chat: ChatView }
   | { readonly type: 'left' }
   | { readonly type: 'error'; readonly code: ServerErrorCode };

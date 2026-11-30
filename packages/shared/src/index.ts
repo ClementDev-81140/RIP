@@ -30,5 +30,6 @@ export type { BuildingLayer, BuildingRect } from './map/buildingLayer.ts';
 export { validateGameMap } from './map/validateGameMap.ts';
 export * from './sim/index.ts';
 export * from './net/protocol.ts';
+export * from './net/phrases.ts';
 export { cleanPlayerName, isRoomId, parseClientMessage } from './net/validate.ts';
 export { decodeRuns, encodeRuns, viewFor } from './net/view.ts';

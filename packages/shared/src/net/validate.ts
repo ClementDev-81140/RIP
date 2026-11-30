@@ -12,9 +12,29 @@ import {
   POSTURES,
   type BattalionType,
   type CellCoord,
+  type PlayerId,
   type Posture,
 } from '../types.ts';
+import { EMOJIS, PHRASE_IDS, PING_PHRASES, type EmojiId, type PhraseId } from './phrases.ts';
 import type { ClientMessage } from './protocol.ts';
+
+/** Identifiant de joueur du salon (`p1`, `p2`…) ; la simulation vérifie qu'il existe. */
+const isPlayerId = (value: unknown): value is PlayerId =>
+  typeof value === 'string' && /^p[0-9]{1,4}$/.test(value);
+
+/** Destinataire d'une phrase : un joueur, ou `null` pour tous. */
+const parseRecipient = (value: unknown): PlayerId | null | undefined =>
+  value === null || value === undefined ? null : isPlayerId(value) ? value : undefined;
+
+/** Montant d'un échange : nombre fini, positif ou nul, borné. */
+const isAmount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9;
+
+const isPhrase = (value: unknown): value is PhraseId =>
+  typeof value === 'string' && (PHRASE_IDS as readonly string[]).includes(value);
+
+const isEmoji = (value: unknown): value is EmojiId =>
+  typeof value === 'string' && (EMOJIS as readonly string[]).includes(value);
 
 /** Borne large des coordonnées : la simulation vérifie ensuite qu'elles sont dans la carte. */
 const MAX_COORDINATE = 1 << 16;
@@ -242,6 +262,45 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return !isBattalionId(raw.battalion) || posture === null
         ? null
         : { type: 'setPosture', battalion: raw.battalion, posture };
+    }
+    case 'proposePact':
+      return isPlayerId(raw.to) && (raw.pact === 'nonAggression' || raw.pact === 'alliance')
+        ? { type: 'proposePact', to: raw.to, pact: raw.pact }
+        : null;
+    case 'answerPact':
+      return isPlayerId(raw.from) && typeof raw.accept === 'boolean'
+        ? { type: 'answerPact', from: raw.from, accept: raw.accept }
+        : null;
+    case 'breakPact':
+      return isPlayerId(raw.with) &&
+        (raw.mode === 'downgrade' || raw.mode === 'notice' || raw.mode === 'betray')
+        ? { type: 'breakPact', with: raw.with, mode: raw.mode }
+        : null;
+    case 'trade': {
+      const money = raw.money ?? 0;
+      const troops = raw.troops ?? 0;
+      return isPlayerId(raw.to) && isAmount(money) && isAmount(troops)
+        ? { type: 'trade', to: raw.to, money, troops }
+        : null;
+    }
+    case 'say': {
+      const to = parseRecipient(raw.to);
+      return isPhrase(raw.phrase) && to !== undefined
+        ? { type: 'say', phrase: raw.phrase, to }
+        : null;
+    }
+    case 'emoji': {
+      const to = parseRecipient(raw.to);
+      return isEmoji(raw.emoji) && to !== undefined
+        ? { type: 'emoji', emoji: raw.emoji, to }
+        : null;
+    }
+    case 'ping': {
+      const cell = parseCell(raw.cell);
+      const phrase = raw.phrase ?? null;
+      if (cell === null) return null;
+      if (phrase !== null && !(isPhrase(phrase) && PING_PHRASES.includes(phrase))) return null;
+      return { type: 'ping', cell, phrase };
     }
     default:
       return null;

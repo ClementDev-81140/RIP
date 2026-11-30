@@ -57,6 +57,14 @@ import {
   victoryProgress,
   type DiplomacyNames,
 } from './game/diplomacyView.ts';
+import {
+  botLabel,
+  pendingLines,
+  replayLengthMs,
+  turnClock,
+  turnNotice,
+  whenText,
+} from './game/asyncView.ts';
 import { playerColors, sceneMarkers, sceneOwners } from './game/sceneData.ts';
 import { BattalionDetail, BattalionList, RecruitPanel } from './hud/BattalionPanels.tsx';
 import { BuildMenu, EngineerTools, WorkPanel, type BattalionTool } from './hud/BuildPanels.tsx';
@@ -67,6 +75,11 @@ import { Hud } from './hud/Hud.tsx';
 import { ChatFeed, MessageWheel } from './hud/MessageWheel.tsx';
 import { AlertBanner, PublicLog } from './hud/PublicLog.tsx';
 import { roomFromUrl } from './net/session.ts';
+import {
+  notificationsSupported,
+  notificationsWanted,
+  setNotificationsWanted,
+} from './net/notify.ts';
 import { useRoomClient, useSecondsLeft, type RoomClient } from './net/useRoomClient.ts';
 import { NO_MARKERS } from './scene/markers.ts';
 import { MapScene } from './scene/MapScene.ts';
@@ -398,9 +411,13 @@ export function GameApp() {
   }, [sceneReady, phase, buildCells, tool, bridgeRings, selectedBattalion, workCell]);
 
   // Lecture du tour : le trajet du dernier tour résolu est rejoué pendant le tour en cours.
+  // Temps réel : sur toute la durée du tour ; asynchrone : 20 s, rejouables (jalon M9).
   const playback = useRef<{ turn: number; start: number; length: number } | null>(null);
   const ghosts = useRef<Map<number, Ghost>>(new Map());
   const view = game?.view ?? null;
+  const mode = room?.mode ?? 'realtime';
+  /** Incrémenté par « Revoir le tour » : relance la lecture. */
+  const [replayKey, setReplayKey] = useState(0);
   useEffect(() => {
     if (!view) {
       playback.current = null;
@@ -409,10 +426,19 @@ export function GameApp() {
     }
     if (playback.current?.turn === view.turn) return;
     const now = performance.now();
-    const length = game?.nextTurnAt != null ? game.nextTurnAt - now : 0;
-    playback.current = { turn: view.turn, start: now, length };
+    const until = game?.nextTurnAt != null ? game.nextTurnAt - now : null;
+    playback.current = { turn: view.turn, start: now, length: replayLengthMs(mode, until) };
     ghosts.current = updateGhosts(ghosts.current, view, GHOST_TURNS);
-  }, [view, game?.nextTurnAt]);
+  }, [view, game?.nextTurnAt, mode]);
+  const replay = () => {
+    if (!view) return;
+    playback.current = {
+      turn: view.turn,
+      start: performance.now(),
+      length: replayLengthMs('async', null),
+    };
+    setReplayKey((key) => key + 1);
+  };
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -467,7 +493,7 @@ export function GameApp() {
     return () => {
       clearInterval(timer);
     };
-  }, [sceneReady, game, phase, colors, selected, waypoints, rawOwners]);
+  }, [sceneReady, game, phase, colors, selected, waypoints, rawOwners, replayKey]);
 
   // Au début de la partie (ou au retour dans une partie), la vue se centre sur son QG.
   const centeredFor = useRef<string | null>(null);
@@ -514,6 +540,37 @@ export function GameApp() {
 
   const phaseSeconds = useSecondsLeft(client.phaseEndsAt);
   const turnSeconds = useSecondsLeft(game?.nextTurnAt ?? null);
+  const nextTurnWhen =
+    game?.clock.nextTurnAt != null ? whenText(game.clock.nextTurnAt, game.clock.now) : null;
+
+  // Nouveau tour pendant qu'on regarde ailleurs : titre de l'onglet et notification (jalon M9).
+  const notifiedTurn = useRef<number | null>(null);
+  const resolvedTurn = phase === 'playing' || phase === 'ended' ? (game?.view.turn ?? null) : null;
+  useEffect(() => {
+    if (resolvedTurn === null || !game) return;
+    const first = notifiedTurn.current === null;
+    if (notifiedTurn.current === resolvedTurn) return;
+    notifiedTurn.current = resolvedTurn;
+    if (first || resolvedTurn === 0 || !document.hidden) return;
+    document.title = `(${String(resolvedTurn)}) RIP`;
+    if (notificationsWanted()) {
+      const notice = turnNotice(
+        resolvedTurn,
+        nextTurnWhen,
+        turnAlerts(game.view, names).map((line) => line.text),
+      );
+      new Notification(notice.title, { body: notice.body, tag: 'rip-turn' });
+    }
+  }, [resolvedTurn, game, nextTurnWhen, names]);
+  useEffect(() => {
+    const restore = () => {
+      if (!document.hidden) document.title = 'RIP';
+    };
+    document.addEventListener('visibilitychange', restore);
+    return () => {
+      document.removeEventListener('visibilitychange', restore);
+    };
+  }, []);
 
   return (
     <main
@@ -526,7 +583,13 @@ export function GameApp() {
       {client.replaced ? (
         <Replaced client={client} />
       ) : !room ? (
-        <Home invitedRoom={invitedRoom} online={client.status === 'online'} send={send} />
+        <Home
+          invitedRoom={invitedRoom}
+          online={client.status === 'online'}
+          send={send}
+          games={client.games}
+          onResume={client.resumeGame}
+        />
       ) : phase === 'lobby' ? (
         <Lobby room={room} send={send} />
       ) : phase === 'placement' ? (
@@ -550,6 +613,10 @@ export function GameApp() {
               troopCapacity: game.view.own?.reserveCap ?? 1,
               money: game.view.own?.money ?? 0,
               secondsLeft: phase === 'playing' ? turnSeconds : null,
+              clock:
+                phase === 'playing'
+                  ? turnClock(mode, turnSeconds, game.clock.nextTurnAt, game.clock.now)
+                  : null,
               ...(game.view.own
                 ? {
                     engaged: game.view.own.engaged,
@@ -608,6 +675,14 @@ export function GameApp() {
           />
           <div className="pointer-events-none absolute top-[150px] left-[20px] flex w-[200px] flex-col gap-3">
             <Scoreboard client={client} colors={colors} />
+            {(phase === 'playing' || phase === 'ended') && (
+              <TurnPanel
+                turn={game.view.turn}
+                lines={phase === 'playing' ? pendingLines(game.pending, placeName) : []}
+                when={mode === 'async' ? nextTurnWhen : null}
+                onReplay={replay}
+              />
+            )}
             {phase === 'playing' && (
               <BattalionList
                 battalions={game.view.battalions}
@@ -1012,6 +1087,24 @@ function Scoreboard({ client, colors }: { client: RoomClient; colors: readonly n
                 {player.id === room.you ? ' (toi)' : ''}
               </span>
               <TraitorBadge count={player.betrayals} />
+              {info?.bot && (
+                <span
+                  title={botLabel(info.bot)}
+                  data-testid="scoreboard-bot"
+                  className={`${caps} text-[10px] text-[var(--hud-muted-text)]`}
+                >
+                  Bot
+                </span>
+              )}
+              {player.inactive && (
+                <span
+                  title="Absent : son bot gardien défend sans attaquer. Son partenaire peut quitter le pacte sans malus."
+                  data-testid="scoreboard-absent"
+                  className={`${caps} text-[10px] text-[var(--menu-danger)]`}
+                >
+                  Absent
+                </span>
+              )}
               {player.relation !== 'none' && (
                 <span
                   title={player.relation === 'alliance' ? 'Allié' : 'Pacte de non-agression'}
@@ -1051,6 +1144,7 @@ function GameMenu({
   return (
     <div className="absolute top-[80px] right-[28px]">
       <Panel label="Menu" className="w-[240px] !p-4">
+        <NotifyToggle />
         <Button
           className="w-full"
           onClick={() => {
@@ -1064,6 +1158,82 @@ function GameMenu({
         </Button>
       </Panel>
     </div>
+  );
+}
+
+/** « Me prévenir à chaque tour » : notification quand un tour se résout, onglet caché. */
+function NotifyToggle() {
+  const [on, setOn] = useState(notificationsWanted);
+  if (!notificationsSupported()) return null;
+  return (
+    <Button
+      className="mb-2 w-full"
+      aria-pressed={on}
+      data-testid="notify"
+      onClick={() => {
+        void setNotificationsWanted(!on).then(setOn);
+      }}
+    >
+      {on ? 'Notifications : oui' : 'Me prévenir à chaque tour'}
+    </Button>
+  );
+}
+
+/**
+ * Tour résolu et ordres durables (jalon M9) : rejouer les 60 micro-ticks du dernier tour, et les
+ * ordres qui attendent le prochain (ils partent même si on se déconnecte).
+ */
+function TurnPanel({
+  turn,
+  lines,
+  when,
+  onReplay,
+}: {
+  turn: number;
+  lines: readonly string[];
+  /** Asynchrone : quand partent les ordres (« à 15 h 00 »). */
+  when: string | null;
+  onReplay: () => void;
+}) {
+  const shown = lines.slice(0, 4);
+  return (
+    <section
+      aria-label="Rejeu et ordres"
+      className="pointer-events-auto rounded-[10px] bg-[var(--hud-panel)] px-4 py-3 text-[var(--hud-text)]"
+      data-testid="turn-panel"
+    >
+      <button
+        type="button"
+        disabled={turn === 0}
+        data-testid="replay"
+        onClick={onReplay}
+        className={`${caps} w-full rounded-[8px] bg-[var(--hud-button)] px-2 py-1.5 text-[11px] text-[var(--hud-button-text)] disabled:opacity-40`}
+      >
+        Revoir le tour {turn}
+      </button>
+      {lines.length > 0 && (
+        <div className="mt-2" data-testid="pending-orders">
+          <p className={`${caps} text-[10px] text-[var(--hud-muted-text)]`}>
+            Ordres du prochain tour
+          </p>
+          {when && (
+            <p className="text-[11px] text-[var(--hud-muted-text)]">
+              Ils partent {when}, même si tu te déconnectes.
+            </p>
+          )}
+          <ul className="mt-1 space-y-0.5 text-[11px] leading-4">
+            {shown.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+            {lines.length > shown.length && (
+              <li className="text-[var(--hud-muted-text)]">
+                et {lines.length - shown.length} autre{lines.length - shown.length > 1 ? 's' : ''}
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 

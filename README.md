@@ -22,6 +22,7 @@ pnpm install
 | `pnpm --filter @rip/server dev`         | Serveur de jeu sur les sources (port 3000) : salons, placement, parties           |
 | `pnpm --filter @rip/client dev`         | Client en développement (port 5173), qui relaie `/socket.io` vers le serveur      |
 | `pnpm --filter @rip/client e2e`         | Test de bout en bout : deux navigateurs jouent une partie accélérée (Chromium)    |
+| `pnpm --filter @rip/client e2e:solo`    | Test de bout en bout du jalon M9 : solo contre des bots, mode asynchrone accéléré |
 | `pnpm --filter @rip/client capture`     | Captures `docs/refs/rendu/client-*.png` de la démonstration (Playwright)          |
 | `pnpm --filter @rip/server start`       | Serveur compilé (après `pnpm build`)                                              |
 | `pnpm --filter @rip/server db:migrate`  | Crée ou met à jour les tables PostgreSQL (`DATABASE_URL`)                         |
@@ -47,7 +48,17 @@ pnpm --filter @rip/server dev
 pnpm --filter @rip/client dev
 ```
 
-Ouvre http://localhost:5173, crée un salon et envoie le lien aux autres joueurs (ou ouvre-le dans un autre onglet). Le navigateur ne parle qu'au serveur Vite, qui relaie `/socket.io` vers le serveur de jeu (`RIP_SERVER_URL`, par défaut `http://localhost:3000`).
+Ouvre http://localhost:5173, crée un salon (temps réel ou asynchrone) et envoie le lien aux autres joueurs (ou ouvre-le dans un autre onglet).
+
+### Partie solo contre des bots
+
+Toujours avec les deux mêmes commandes, sans rien d'autre à installer. Sur l'accueil : ton nom, « Jouer contre des bots », puis le mode et 1 à 7 bots (personnalité, difficulté), et « Lancer la partie ». Le placement commence tout de suite : pose ton QG, valide, la partie démarre. En temps réel, une partie dure 18 minutes ; pour la voir plus vite :
+
+```
+RIP_TIME_SCALE=10 pnpm --filter @rip/server dev     # tours de 3 s
+```
+
+En asynchrone, un tour tombe à chaque heure pile de 9 h à 22 h (heure de Paris). Ferme l'onglet quand tu veux : tes ordres partent quand même, et « Mes parties », sur l'accueil, te ramène dans la partie (le jeton est gardé dans ce navigateur). Pour une partie asynchrone en quelques minutes : `RIP_CLOCK_SCALE=180 pnpm --filter @rip/server dev` (une heure de jeu en 20 s). Avec une base de données (ci-dessous), la partie survit aussi à un redémarrage du serveur. Le navigateur ne parle qu'au serveur Vite, qui relaie `/socket.io` vers le serveur de jeu (`RIP_SERVER_URL`, par défaut `http://localhost:3000`).
 
 Variables du serveur :
 
@@ -87,6 +98,8 @@ Pour voir une partie asynchrone se jouer en quelques secondes : `RIP_CLOCK_SCALE
 ### Test de bout en bout
 
 Le test de bout en bout (`pnpm --filter @rip/client e2e`, environ 3 à 5 minutes) demande Chromium : `npx playwright install chromium` dans `packages/client`, avec ses bibliothèques système. Il ne tourne pas en CI. `--captures` écrit les captures `docs/refs/salons/m4-*.png` `docs/refs/bataillons/m5-*.png` et `docs/refs/combat/m6-*.png`. Sur une machine lente, `E2E_TIME_SCALE=5` allonge les tours (6 s au lieu de 3 s).
+
+`pnpm --filter @rip/client e2e:solo` (environ 4 minutes) joue une partie solo contre 4 bots jusqu'au classement, puis une partie solo asynchrone avec une horloge accélérée : minuteur à l'heure de Paris, ordre durable, onglet fermé pendant la résolution, reprise par « Mes parties », rejeu du tour. `--captures` écrit `docs/refs/m9/*.png`.
 
 ## Données cartographiques
 

@@ -18,7 +18,7 @@ export const serverErrorText: Record<ServerErrorCode, string> = {
   noHq: 'Pose d’abord ton QG sur la carte.',
   replaced: 'La partie est ouverte dans un autre onglet.',
   spectator: 'Tu es spectateur : tu ne peux plus rien envoyer.',
-  pingCooldown: 'Un ping toutes les 5 secondes au plus.',
+  pingCooldown: 'Trop de pings : un toutes les 5 secondes, 3 par tour en asynchrone.',
   messageCooldown: 'Un message toutes les 2 secondes au plus.',
   invalidRecipient: 'Destinataire inconnu.',
 };

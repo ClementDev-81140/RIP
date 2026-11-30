@@ -14,7 +14,7 @@ import {
   type RoomView,
   type ServerMessage,
 } from '@rip/shared';
-import { ManualClock } from '../clock.ts';
+import { ManualClock, scaledClock } from '../clock.ts';
 import { loadMap } from '../map.ts';
 import { RoomManager } from '../rooms.ts';
 import type { GameStore } from '../store.ts';
@@ -48,13 +48,20 @@ export class Harness {
 
   constructor(
     seed = 1234,
-    options: { mode?: GameMode; store?: GameStore; start?: number; clock?: ManualClock } = {},
+    options: {
+      mode?: GameMode;
+      store?: GameStore;
+      start?: number;
+      clock?: ManualClock;
+      /** Horloge accélérée (`scaledClock`) au-dessus de l'horloge manuelle. */
+      scale?: number;
+    } = {},
   ) {
     this.mode = options.mode ?? 'realtime';
     this.clock = options.clock ?? new ManualClock(options.start ?? 0);
     this.rooms = new RoomManager({
       map,
-      clock: this.clock,
+      clock: options.scale ? scaledClock(this.clock, options.scale) : this.clock,
       store: options.store,
       seed: () => seed,
       send: (connection, message) => {

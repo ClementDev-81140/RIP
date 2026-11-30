@@ -16,6 +16,7 @@ const room = {
     { id: 'p5', name: 'Bo', color: 1, connected: true, ready: true, left: false },
   ],
   phaseEndsInMs: null,
+  phaseEndsAt: null,
   yourHq: null,
 } as unknown as RoomView;
 

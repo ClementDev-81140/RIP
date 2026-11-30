@@ -1,5 +1,6 @@
 /** Placement secret du QG : clic sur la carte pour poser ou déplacer, puis validation. */
 import { gameConfig, type CellCoord, type ClientMessage, type RoomView } from '@rip/shared';
+import { botLabel, clockText, durationText } from '../game/asyncView.ts';
 import { Button, Panel, Swatch, caps } from './ui.tsx';
 
 export function Placement({
@@ -25,7 +26,11 @@ export function Placement({
         <div className="flex items-baseline justify-between">
           <h2 className={`${caps} text-[16px]`}>Place ton QG en secret</h2>
           <span className={`${caps} text-[15px]`} data-testid="countdown">
-            {secondsLeft ?? '–'} s
+            {secondsLeft === null
+              ? '–'
+              : room.mode === 'async'
+                ? durationText(secondsLeft)
+                : `${String(secondsLeft)} s`}
           </span>
         </div>
         <div className="mt-1 mb-3 h-[2px] w-[90px] bg-[var(--hud-brand)]" />
@@ -33,6 +38,9 @@ export function Placement({
           Clique sur une cellule libre, hors des lieux et à au moins {distance} m des autres QG, que
           tu ne vois pas. Tu peux le déplacer jusqu’à la fin du compte à rebours ; sans QG, le
           serveur en placera un au hasard.
+          {room.mode === 'async' && room.phaseEndsAt !== null && (
+            <> Placement ouvert jusqu’à {clockText(room.phaseEndsAt)} (heure de Paris).</>
+          )}
         </p>
         <p
           className={`mt-3 text-[14px] ${refused ? 'text-[var(--menu-danger)]' : 'text-[var(--hud-text)]'}`}
@@ -50,10 +58,15 @@ export function Placement({
             {room.players
               .filter((p) => !p.left)
               .map((p) => (
-                <li key={p.id} className="flex items-center gap-1 text-[13px]">
+                <li
+                  key={p.id}
+                  className="flex items-center gap-1 text-[13px]"
+                  title={p.bot ? botLabel(p.bot) : undefined}
+                >
                   <Swatch color={p.color} dim={!p.ready} />
                   <span className={p.ready ? '' : 'text-[var(--hud-muted-text)]'}>
                     {p.name}
+                    {p.bot ? ' (bot)' : ''}
                     {p.ready ? ' ✓' : ''}
                   </span>
                 </li>

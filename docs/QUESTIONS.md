@@ -640,6 +640,13 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Question** : comment se crée une partie solo, et avec quelles valeurs de jeu ?
 - **Défaut** : le joueur choisit le mode (temps réel ou asynchrone) et 1 à 7 bots, chacun avec sa personnalité et sa difficulté ; le placement commence aussitôt (pas de salle d'attente), les bots sont prêts et leur QG est tiré au hasard. Ils portent des noms occitans et l'étiquette « bot » dans le salon et en partie. Un bot pousse dans ses deux créneaux, avec 25 % de sa réserve (50 % au-dessus de 60 % du plafond), jamais sous 40 hommes, en visant d'abord un lieu neutre à 14 cellules, sinon une cellule à 6 pas, deux cibles écartées de 5 cellules ; il recrute avec 35 % de sa réserve, au moins 20 hommes. Un salon où il ne reste que des bots est effacé comme un salon vide. Pas de bots de remplissage dans les salons multijoueurs (M10).
 
+### Q82. Rejeu du tour, reprise et notifications en asynchrone (jalon M9)
+
+- **Statut** : ouverte
+- **GDD** : « rejeu du tour » en asynchrone ; rien sur sa durée, sur la façon de revenir dans une partie de deux jours et demi, ni sur les notifications.
+- **Question** : combien dure le rejeu, comment retrouve-t-on sa partie, et comment sait-on qu'un tour est tombé ?
+- **Défaut** : les 60 micro-ticks du dernier tour se rejouent, filtrés par `viewFor` comme en temps réel, mais en 20 s au lieu de la durée du tour, dès qu'on arrive ; « Revoir le tour » les relance à la demande (dans les deux modes). Le minuteur dit l'heure de Paris du prochain tour et le temps restant (« Prochain tour demain à 9 h 00 · dans 10 h 05 »), et les ordres en attente sont listés avec leur heure de départ. Chaque partie est gardée dans le navigateur (`localStorage` : salon, jeton, nom, mode ; 8 au plus) et l'accueil propose de la reprendre (« Mes parties ») ; elle en sort quand on la quitte ou que le serveur ne la connaît plus. Pas de compte avant M10 : changer de navigateur fait perdre l'accès. Quand un tour tombe, onglet caché, le titre de l'onglet porte le numéro du tour ; une notification du navigateur s'y ajoute si le joueur l'a demandée dans le menu (« Me prévenir à chaque tour »). Pas de courriel ni de notification poussée onglet fermé (M10). Le protocole passe en v8 : temps restants en millisecondes réelles et heures du jeu (`nextTurnAt`, `phaseEndsAt`, `now`), justes aussi avec l'horloge accélérée.
+
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).

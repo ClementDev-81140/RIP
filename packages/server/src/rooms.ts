@@ -1147,8 +1147,8 @@ export class RoomManager {
         left: p.left,
         bot: p.bot,
       })),
-      phaseEndsInMs:
-        phaseEndsAt === null ? null : Math.max(0, phaseEndsAt - this.options.clock.now()),
+      phaseEndsInMs: this.realMsUntil(phaseEndsAt),
+      phaseEndsAt,
       yourHq: this.hqCoord(player),
     };
   }
@@ -1174,11 +1174,19 @@ export class RoomManager {
         room.combats,
         room.structureEvents,
       ),
-      nextTurnInMs:
-        phaseEndsAt === null ? null : Math.max(0, phaseEndsAt - this.options.clock.now()),
+      nextTurnInMs: this.realMsUntil(phaseEndsAt),
+      nextTurnAt: phaseEndsAt,
+      now: this.options.clock.now(),
       pending: this.pendingViews(room, state, player),
       rejected: room.rejected.get(player.id) ?? [],
     });
+  }
+
+  /** Temps réel avant `at` (heure du jeu) : l'horloge accélérée le raccourcit d'autant. */
+  private realMsUntil(at: number | null): number | null {
+    if (at === null) return null;
+    const { clock } = this.options;
+    return Math.max(0, at - clock.now()) / (clock.scale ?? 1);
   }
 
   private broadcastGame(room: Room): void {

@@ -20,6 +20,8 @@ export interface HudData {
   readonly money?: number;
   /** Secondes avant la fin du tour, en temps réel. */
   readonly secondsLeft?: number | null;
+  /** Texte du minuteur, s'il remplace les secondes (asynchrone : « Prochain tour à 15 h 00 »). */
+  readonly clock?: string | null;
   /** Troupes engagées (poussées et bataillons) et entretien par tour (jalon M5). */
   readonly engaged?: number;
   readonly upkeep?: number;
@@ -88,6 +90,7 @@ export function Hud({
   const { turn, victoryThreshold, territoryShare, troops, troopCapacity } = data;
   const locked: readonly BattalionType[] = data.limits?.lockedTypes ?? LOCKED;
   const secondsLeft = data.secondsLeft ?? null;
+  const clock = data.clock ?? (secondsLeft === null ? null : `${String(secondsLeft)} s`);
   return (
     <div className="pointer-events-none absolute inset-0 select-none font-[family-name:var(--hud-font)] text-[var(--hud-text)]">
       <section
@@ -96,12 +99,20 @@ export function Hud({
       >
         <p className={`${caps} text-[15px] leading-5`}>
           Tour {turn} / {gameConfig.clock.turnsPerGame}
-          {secondsLeft !== null && (
+          {clock !== null && clock.length < 8 && (
             <span className="ml-3 text-[var(--hud-muted-text)]" data-testid="countdown">
-              {secondsLeft} s
+              {clock}
             </span>
           )}
         </p>
+        {clock !== null && clock.length >= 8 && (
+          <p
+            className="mt-1 text-[12px] text-[var(--hud-muted-text)] normal-case"
+            data-testid="countdown"
+          >
+            {clock}
+          </p>
+        )}
         {/* Seul usage de la couleur de marque : un petit accent de menu. */}
         <div className="mt-1 mb-2 h-[2px] w-[90px] bg-[var(--hud-brand)]" />
         <p className={`${caps} text-[13px] text-[var(--hud-muted-text)]`}>

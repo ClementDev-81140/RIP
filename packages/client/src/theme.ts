@@ -224,6 +224,48 @@ export const theme = {
     fadingAlpha: 0.5,
   },
 
+  /**
+   * Bâtiments et structures des joueurs (jalon M7) : blocs gris extrudés (mêmes teintes que les
+   * bâtiments de la carte) avec liseré de la couleur du joueur ; structures en traits fins.
+   */
+  works: {
+    roof: 0xb4b0a7,
+    wall: 0x5e5b56,
+    shadow: 0x0c0b0b,
+    shadowAlpha: 0.5,
+    shadowSteps: 3,
+    shadowOffset: { x: 0.9, y: 1.1 },
+    /** Chaque niveau au-delà du premier rehausse les blocs de cette part. */
+    heightPerLevel: 0.35,
+    /** Liseré au pied : marge autour de l'emprise, épaisseur, aplat très léger. */
+    rimPaddingCells: 0.16,
+    rimWidthCells: 0.07,
+    rimFillAlpha: 0.18,
+    levelPipCells: 0.1,
+    pip: 0xeee9dc,
+    ruin: 0x6b6862,
+    /** Chantier : pointillé de la couleur du joueur, structures pâlies. */
+    dashCells: 0.16,
+    siteWidthCells: 0.07,
+    siteAlpha: 0.55,
+    /** Ordre en attente du prochain tour. */
+    pending: 0xf2eee4,
+    gaugeWidthCells: 1.1,
+    gaugeHeightCells: 0.13,
+    gaugeTrack: 0x232120,
+    gaugeFill: 0xeee9dc,
+    /** Solidité entamée ou démolition en cours. */
+    damage: 0xf08a7e,
+    /** Structures : trait fin, mur épais. */
+    lineCells: 0.07,
+    wallWidthCells: 0.16,
+    light: 0xeee9dc,
+    dark: 0x232120,
+    neutral: 0xaaa69b,
+    /** Cellules où bâtir et cibles ponctuelles. */
+    highlight: { color: 0xf2eee4, alpha: 0.13, ring: 0xf2eee4 },
+  },
+
   /** GDD § Couches, Brouillard : voile sombre sur ce que le joueur ne voit pas. */
   fog: {
     color: 0x141312,

@@ -36,7 +36,15 @@ import {
 import type { BattalionBlock, RouteLine } from '../game/battalionScene.ts';
 import type { CombatMarker } from '../game/combatView.ts';
 import { buildBattalionBlocks, buildCombatMarkers, buildRoutes, FogVeil } from './battalions.ts';
+import type { HeavySprite, LightSprite } from '../game/buildingView.ts';
 import { createLayers, type LayerId } from './layers.ts';
+import {
+  buildBrokenBridges,
+  buildCellHighlight,
+  buildHeavyWorks,
+  buildLightWorks,
+  buildTargetRings,
+} from './works.ts';
 import { buildHqMarkers, buildPushes, NO_MARKERS, type SceneMarkers } from './markers.ts';
 import type { Point } from './polylines.ts';
 
@@ -77,6 +85,9 @@ export class MapScene {
   private routeNode: Container | null = null;
   private combatNode: Container | null = null;
   private fog: FogVeil | null = null;
+  private workNodes: Container[] = [];
+  private brokenNode: Container | null = null;
+  private targetNodes: Container[] = [];
   /** Appelé au clic (sans glisser) sur une cellule de la carte. */
   /** Clic sur une cellule ; `shift` : touche Maj enfoncée (point de passage). */
   onCellClick: ((cell: Point, modifiers: { readonly shift: boolean }) => void) | null = null;
@@ -208,6 +219,45 @@ export class MapScene {
     this.combatNode?.destroy();
     this.combatNode = buildCombatMarkers(markers);
     layers.orders.addChild(this.combatNode);
+  }
+
+  /** Remplace les bâtiments lourds et les structures légères (chantiers et ordres en attente). */
+  setWorks(works: {
+    readonly heavy: readonly HeavySprite[];
+    readonly light: readonly LightSprite[];
+    readonly pendingHeavy: readonly number[];
+    readonly pendingLight: readonly number[];
+  }): void {
+    const { layers, map } = this;
+    if (!layers || !map) return;
+    for (const node of this.workNodes) node.destroy();
+    const heavy = buildHeavyWorks(works.heavy, works.pendingHeavy, map.width);
+    const light = buildLightWorks(works.light, works.pendingLight, map.width);
+    layers.places.addChild(heavy);
+    layers.structures.addChild(light);
+    this.workNodes = [heavy, light];
+  }
+
+  /** Ponts réels détruits, redessinés en rivière par-dessus la route. */
+  setBrokenBridges(cells: readonly number[], horizontalRiver: (cell: number) => boolean): void {
+    const { layers, map } = this;
+    if (!layers || !map) return;
+    this.brokenNode?.destroy();
+    this.brokenNode = null;
+    if (cells.length === 0) return;
+    this.brokenNode = buildBrokenBridges(cells, map.width, horizontalRiver);
+    layers.roads.addChild(this.brokenNode);
+  }
+
+  /** Cellules où l'on peut bâtir (surbrillance) et cibles ponctuelles ; `null` pour les ôter. */
+  setBuildTargets(cells: ArrayLike<number> | null, rings: readonly number[] = []): void {
+    const { layers, map } = this;
+    if (!layers || !map) return;
+    for (const node of this.targetNodes) node.destroy();
+    this.targetNodes = [];
+    if (cells) this.targetNodes.push(buildCellHighlight(cells, map.width));
+    if (rings.length > 0) this.targetNodes.push(buildTargetRings(rings, map.width));
+    for (const node of this.targetNodes) layers.orders.addChild(node);
   }
 
   /** Voile du brouillard : `visible[i]` = 1 si la cellule est vue, `null` pour l'ôter. */

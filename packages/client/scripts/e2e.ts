@@ -20,6 +20,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { gameConfig } from '@rip/shared';
 import { chromium, type Page } from 'playwright';
 import { createServer } from 'vite';
 
@@ -906,7 +907,11 @@ async function mainGame() {
   }
 
   console.log('Fin de partie');
-  await phase(a, 'ended');
+  // La partie dure 36 tours quoi qu'il arrive : attendre au plus sa durée entière, car le reste du
+  // test peut aller plus vite que les tours.
+  const gameLength =
+    (gameConfig.clock.turnsPerGame * gameConfig.clock.realtime.turnSeconds * 1000) / TIME_SCALE;
+  await a.waitForSelector('main[data-phase="ended"]', { timeout: TIMEOUT + gameLength });
   await phase(b, 'ended');
   const ranking = await b.getByTestId('ranking').textContent();
   check(

@@ -630,6 +630,89 @@ export const gameConfig = deepFreeze({
   },
 
   // § Horloge et modes de jeu, § Inactifs et bots
+  // § Inactifs et bots (jalon M9). Le GDD ne chiffre aucun comportement : tout est DÉFAUT Q79-Q81.
+  bots: {
+    /** Noms donnés aux bots de jeu, dans l'ordre (signalés comme bots dans l'interface). */
+    names: ['Bertrand', 'Jeanne', 'Guilhem', 'Esclarmonde', 'Raymond', 'Mathilde', 'Arnaud'],
+    expansion: {
+      /** Pas de nouvelle poussée sous ce nombre de troupes en réserve. */
+      minReserve: 40,
+      /** Part de la réserve engagée ; `richShare` au-dessus de `richReserveShare` du plafond. */
+      share: 0.25,
+      richShare: 0.5,
+      richReserveShare: 0.6,
+      /** Portée (cellules) de la recherche d'un lieu neutre à prendre. */
+      placeRadius: 14,
+      /** Distance visée pour une poussée sans lieu à portée. */
+      openGround: 6,
+      /** Écart minimal (cellules) entre les cibles de deux poussées simultanées. */
+      pushSpacing: 5,
+    },
+    recruitment: {
+      /** Part de la réserve qu'un recrutement peut prendre. */
+      reserveShare: 0.35,
+      /** Effectif minimal d'un bataillon recruté. */
+      minMen: 20,
+    },
+    /**
+     * Difficulté (DÉFAUT Q80) : qualité du jeu militaire seulement. `maxBattalions` : bataillons
+     * entretenus ; `minAttackMen` : effectif pour partir à l'attaque ; `maxAttackRatio` : rapport de
+     * force estimé (ennemi ÷ soi) au-delà duquel le bataillon renonce (`null` : jamais) ;
+     * `composition` : parts des types au recrutement (l'artillerie demande un atelier, sinon de
+     * l'infanterie) ; `merge` : regroupe les bataillons d'une même cellule ; `avoidEntrenched` :
+     * ne charge pas une position retranchée.
+     */
+    difficulty: {
+      easy: {
+        maxBattalions: 2,
+        minAttackMen: 15,
+        maxAttackRatio: null,
+        arrivalPosture: 'charge',
+        withdraw: null,
+        composition: { infantry: 1, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 },
+        merge: false,
+        avoidEntrenched: false,
+      },
+      normal: {
+        maxBattalions: 4,
+        minAttackMen: 40,
+        maxAttackRatio: 1.3,
+        arrivalPosture: 'march',
+        withdraw: { kind: 'losses', remainingShare: 0.5 },
+        composition: { infantry: 0.8, cavalry: 0.2, scouts: 0, engineers: 0, artillery: 0 },
+        merge: false,
+        avoidEntrenched: true,
+      },
+      hard: {
+        maxBattalions: 6,
+        minAttackMen: 60,
+        maxAttackRatio: 0.9,
+        arrivalPosture: 'march',
+        withdraw: { kind: 'ratio', ratio: 1.5 },
+        composition: { infantry: 0.65, cavalry: 0.2, scouts: 0, engineers: 0, artillery: 0.15 },
+        merge: true,
+        avoidEntrenched: true,
+      },
+    },
+    /** Personnalités (DÉFAUT Q79). */
+    personalities: {
+      /** Le pacifiste propose une alliance à un partenaire de PNA après ce nombre de tours. */
+      pacifistAllianceAfterTurns: 3,
+      /** L'opportuniste trahit quand sa part atteint cette fraction du seuil de victoire. */
+      opportunistBetrayAt: 0.8,
+      /** Le stratège se ligue contre le meneur dès que celui-ci le devance de ce facteur. */
+      strategistLeaderLead: 1.1,
+      /** Propositions de pacte envoyées au plus par tour. */
+      maxProposalsPerTurn: 2,
+    },
+    guardian: {
+      /** Un ennemi vu à moins de ce nombre de cellules d'un lieu le menace. */
+      threatRadius: 10,
+      /** Bataillons que le gardien recrute au plus pour défendre. */
+      maxBattalions: 2,
+    },
+  },
+
   inactivity: {
     realtimeGuardianAfterSeconds: 60,
     asyncGuardianAfterTurns: 3,

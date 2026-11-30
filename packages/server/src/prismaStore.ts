@@ -4,7 +4,7 @@
  * d'intégration à part : `pnpm --filter @rip/server test:pg` (voir le README).
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import type { GameState, Order, PublicEvent } from '@rip/shared';
+import type { BotProfile, GameState, Order, PublicEvent } from '@rip/shared';
 import { Prisma, PrismaClient } from './generated/prisma/client.ts';
 import type { GameStore, StoredLastTurn, StoredPlayer, StoredRoom, StoredTurn } from './store.ts';
 
@@ -50,6 +50,7 @@ export class PrismaGameStore implements GameStore {
           ready: player.ready,
           left: player.left,
           lastSeenAt: date(player.lastSeenAt),
+          bot: player.bot === null ? Prisma.DbNull : { ...player.bot },
         })),
       }),
       this.prisma.pendingOrder.deleteMany({ where: { roomId: room.id } }),
@@ -115,6 +116,7 @@ export class PrismaGameStore implements GameStore {
           ready: player.ready,
           left: player.left,
           lastSeenAt: ms(player.lastSeenAt),
+          bot: (player.bot ?? null) as BotProfile | null,
         })),
         pending: room.orders.map((row) => row.order as unknown as Order),
         lastTurn: (room.lastTurn ?? null) as StoredLastTurn | null,

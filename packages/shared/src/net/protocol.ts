@@ -29,11 +29,26 @@ import type {
 import type { EmojiId, PhraseId } from './phrases.ts';
 import type { RankingEntry } from '../sim/state.ts';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Horloge d'une partie (GDD § Horloge et modes de jeu) : 30 s par tour, ou une heure de 8 h à 22 h. */
 export type GameMode = 'realtime' | 'async';
 export const GAME_MODES: readonly GameMode[] = ['realtime', 'async'];
+
+/**
+ * Personnalités des bots de jeu (GDD § Inactifs et bots). Le bot gardien n'en est pas une : il
+ * remplace un joueur absent, il ne se choisit pas.
+ */
+export const BOT_PERSONALITIES = ['pacifist', 'opportunist', 'warmonger', 'strategist'] as const;
+export type BotPersonality = (typeof BOT_PERSONALITIES)[number];
+/** Difficulté : qualité du jeu militaire seulement, jamais l'honnêteté du bot. */
+export const BOT_DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+export type BotDifficulty = (typeof BOT_DIFFICULTIES)[number];
+
+export interface BotProfile {
+  readonly personality: BotPersonality;
+  readonly difficulty: BotDifficulty;
+}
 
 /** Évènement Socket.io des messages du client vers le serveur. */
 export const CLIENT_EVENT = 'c';
@@ -47,6 +62,16 @@ export const SERVER_EVENT = 's';
 export type ClientMessage =
   /** Crée un salon et y entre comme créateur. */
   | { readonly type: 'createRoom'; readonly name: string; readonly mode: GameMode }
+  /**
+   * Partie solo (jalon M9) : un salon avec 1 à 7 bots de jeu, dont le placement des QG commence
+   * tout de suite. Les bots posent leur QG au hasard à la fin du placement.
+   */
+  | {
+      readonly type: 'createSolo';
+      readonly name: string;
+      readonly mode: GameMode;
+      readonly bots: readonly BotProfile[];
+    }
   /** Rejoint un salon par son lien. */
   | { readonly type: 'joinRoom'; readonly roomId: string; readonly name: string }
   /** Reprend sa place après un rechargement ou une coupure, avec le jeton de session. */
@@ -173,6 +198,8 @@ export interface RoomPlayerView {
   readonly ready: boolean;
   /** A quitté la partie. */
   readonly left: boolean;
+  /** Bot de jeu (signalé comme tel dans l'interface), `null` pour un humain. */
+  readonly bot: BotProfile | null;
 }
 
 export interface RoomView {
@@ -208,6 +235,8 @@ export interface GamePlayerView {
   readonly betrayals: number;
   /** Relation avec le joueur qui reçoit la vue (`none` pour lui-même). */
   readonly relation: Relation;
+  /** Absent, joué par le bot gardien : son partenaire peut quitter le pacte sans malus. */
+  readonly inactive: boolean;
 }
 
 /** Bataillon allié : vu en entier, à chaque micro-tick (vision partagée). */

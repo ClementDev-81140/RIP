@@ -347,6 +347,7 @@ export function viewFor(
       lastStand: player.lastStand,
       betrayals: state.diplomacy.betrayals[i] ?? 0,
       relation: index >= 0 && i !== index ? relationOf(state.diplomacy, index, i) : 'none',
+      inactive: state.diplomacy.inactive[i] ?? false,
       pushes: player.pushes.map((push) => ({
         id: push.id,
         targetCell: push.targetCell,

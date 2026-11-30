@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { gameConfig } from '../gameConfig.ts';
 import { viewFor } from '../net/view.ts';
 import { strength } from './battalions.ts';
-import { modifiersOf, relationOf } from './diplomacy.ts';
+import { modifiersOf, relationOf, setInactive } from './diplomacy.ts';
 import { applyOrder } from './orders.ts';
 import { cellIndex, type SimMap } from './simMap.ts';
 import type {
@@ -620,5 +620,58 @@ describe('D14 — ordres de diplomatie avant les combats, joueurs éliminés', (
     );
     const next = advanceTurn(map, withPact(out, 0, 1, 'alliance'), []).state;
     expect(next.diplomacy.pacts).toEqual([]);
+  });
+});
+
+describe('D15 — quitter un partenaire inactif, sans malus (DÉFAUT Q79, jalon M9)', () => {
+  it('refusé tant que le partenaire est présent', () => {
+    const { map, state } = arena();
+    const allied = withPact(state, 0, 2, 'alliance');
+    expect(errorOf(map, allied, { type: 'breakPact', player: A, with: C, mode: 'abandon' })).toBe(
+      'invalidBreak',
+    );
+  });
+
+  it('pacte rompu tout de suite, sans malus, sans délai, sans marque, et public', () => {
+    const { map, state } = arena();
+    let start = withPact(withPact(state, 0, 2, 'alliance'), 0, 1, 'nonAggression');
+    start = setInactive(start, 2, true);
+    expect(viewFor(map, start, B).players[2]?.inactive).toBe(true);
+    const { state: after } = run(map, start, 1, () => [
+      { type: 'breakPact', player: A, with: C, mode: 'abandon' },
+    ]);
+    expect(relationOf(after.diplomacy, 0, 2)).toBe('none');
+    // Les autres pactes ne bougent pas.
+    expect(relationOf(after.diplomacy, 0, 1)).toBe('nonAggression');
+    expect(after.diplomacy.modifiers).toEqual([]);
+    expect(after.diplomacy.cooldowns).toEqual([]);
+    expect(after.diplomacy.betrayals).toEqual([0, 0, 0]);
+    expect(after.log).toContainEqual({ kind: 'pactAbandoned', turn: 1, by: 0, other: 2 });
+    // Le joueur revenu peut reproposer un pacte aussitôt.
+    const back = setInactive(after, 2, false);
+    expect(
+      errorOf(map, back, { type: 'proposePact', player: C, to: A, pact: 'nonAggression' }),
+    ).toBeNull();
+  });
+
+  it('un PNA aussi, sans les 2 tours de préavis ; sans pacte, rien à quitter', () => {
+    const { map, state } = arena();
+    const pna = setInactive(withPact(state, 0, 2, 'nonAggression'), 2, true);
+    const after = ok(map, pna, { type: 'breakPact', player: A, with: C, mode: 'abandon' });
+    expect(after.diplomacy.pacts).toEqual([]);
+    expect(
+      errorOf(map, setInactive(state, 2, true), {
+        type: 'breakPact',
+        player: A,
+        with: C,
+        mode: 'abandon',
+      }),
+    ).not.toBeNull();
+  });
+
+  it('setInactive ne recrée pas l’état sans changement', () => {
+    const { state } = arena();
+    expect(setInactive(state, 1, false)).toBe(state);
+    expect(setInactive(state, 1, true).diplomacy.inactive).toEqual([false, true, false]);
   });
 });

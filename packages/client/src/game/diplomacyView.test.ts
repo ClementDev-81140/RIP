@@ -126,6 +126,36 @@ describe('panneau de diplomatie', () => {
     expect(row(v, 2)?.canTrade).toBe(true);
   });
 
+  it('partenaire absent (bot gardien) : le quitter sans malus, en tête de liste', () => {
+    const v = view({
+      players: [
+        player(0),
+        player(1, { relation: 'alliance', inactive: true }),
+        player(2, { inactive: true }),
+        player(3),
+      ],
+      diplomacy: diplomacy({
+        pacts: [{ a: 0, b: 1, kind: 'alliance', sinceTurn: 2, lastTurn: -1 }],
+      }),
+    });
+    expect(row(v, 1)?.actions.map((a) => a.id)).toEqual([
+      'break-abandon',
+      'break-downgrade',
+      'break-betray',
+    ]);
+    expect(action(row(v, 1), 'break-abandon')?.danger).toBe(false);
+    expect(actionMessage('break-abandon', 'p2' as PlayerId)).toEqual({
+      type: 'breakPact',
+      with: 'p2',
+      mode: 'abandon',
+    });
+    // Sans pacte, rien à quitter.
+    expect(action(row(v, 2), 'break-abandon')).toBeUndefined();
+    expect(eventText({ kind: 'pactAbandoned', turn: 6, by: 0, other: 1 }, names)).toBe(
+      'Ana quitte son pacte avec Bo, absent.',
+    );
+  });
+
   it('grise ce que la vue dit impossible : délais, proposition en attente, ordre déjà parti', () => {
     const v = view({
       diplomacy: diplomacy({

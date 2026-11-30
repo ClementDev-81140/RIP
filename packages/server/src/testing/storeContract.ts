@@ -51,6 +51,7 @@ const ROOM: Omit<StoredRoom, 'state'> = {
       ready: true,
       left: false,
       lastSeenAt: null,
+      bot: null,
     },
     {
       id: 'p2' as PlayerId,
@@ -60,6 +61,7 @@ const ROOM: Omit<StoredRoom, 'state'> = {
       ready: true,
       left: true,
       lastSeenAt: Date.UTC(2026, 10, 30, 21, 0),
+      bot: { personality: 'strategist', difficulty: 'hard' },
     },
   ],
   pending: [{ type: 'expand', player: 'p1' as PlayerId, target: { x: 1, y: 2 }, share: 0.25 }],

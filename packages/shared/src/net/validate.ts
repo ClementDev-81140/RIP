@@ -16,7 +16,16 @@ import {
   type Posture,
 } from '../types.ts';
 import { EMOJIS, PHRASE_IDS, PING_PHRASES, type EmojiId, type PhraseId } from './phrases.ts';
-import { GAME_MODES, type ClientMessage, type GameMode } from './protocol.ts';
+import {
+  BOT_DIFFICULTIES,
+  BOT_PERSONALITIES,
+  GAME_MODES,
+  type BotDifficulty,
+  type BotPersonality,
+  type BotProfile,
+  type ClientMessage,
+  type GameMode,
+} from './protocol.ts';
 
 /** Identifiant de joueur du salon (`p1`, `p2`…) ; la simulation vérifie qu'il existe. */
 const isPlayerId = (value: unknown): value is PlayerId =>
@@ -142,6 +151,23 @@ export function cleanPlayerName(value: unknown): string | null {
   return length >= 1 && length <= gameConfig.server.playerNameMaxLength ? name : null;
 }
 
+/** 1 à 7 bots (le salon compte au plus 8 joueurs), chacun avec une personnalité et une difficulté. */
+function parseBots(raw: unknown): BotProfile[] | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > gameConfig.players.max - 1) return null;
+  const bots: BotProfile[] = [];
+  for (const entry of raw as unknown[]) {
+    if (!isRecord(entry)) return null;
+    const { personality, difficulty } = entry;
+    if (!BOT_PERSONALITIES.includes(personality as BotPersonality)) return null;
+    if (!BOT_DIFFICULTIES.includes(difficulty as BotDifficulty)) return null;
+    bots.push({
+      personality: personality as BotPersonality,
+      difficulty: difficulty as BotDifficulty,
+    });
+  }
+  return bots;
+}
+
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (!isRecord(raw)) return null;
   switch (raw.type) {
@@ -152,6 +178,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return name === null || !GAME_MODES.includes(mode as GameMode)
         ? null
         : { type: 'createRoom', name, mode: mode as GameMode };
+    }
+    case 'createSolo': {
+      const name = cleanPlayerName(raw.name);
+      const mode = raw.mode ?? 'realtime';
+      const bots = parseBots(raw.bots);
+      return name === null || bots === null || !GAME_MODES.includes(mode as GameMode)
+        ? null
+        : { type: 'createSolo', name, mode: mode as GameMode, bots };
     }
     case 'joinRoom': {
       const name = cleanPlayerName(raw.name);
@@ -277,7 +311,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         : null;
     case 'breakPact':
       return isPlayerId(raw.with) &&
-        (raw.mode === 'downgrade' || raw.mode === 'notice' || raw.mode === 'betray')
+        (raw.mode === 'downgrade' ||
+          raw.mode === 'notice' ||
+          raw.mode === 'betray' ||
+          raw.mode === 'abandon')
         ? { type: 'breakPact', with: raw.with, mode: raw.mode }
         : null;
     case 'trade': {

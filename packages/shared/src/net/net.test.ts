@@ -273,3 +273,48 @@ describe('validation des messages de diplomatie et de communication (jalon M8)',
     expect(parseClientMessage(raw)).toBeNull();
   });
 });
+
+describe('validation de la partie solo et des bots (jalon M9)', () => {
+  const warmonger = { personality: 'warmonger', difficulty: 'hard' };
+
+  it('accepte 1 à 7 bots, chacun avec sa personnalité et sa difficulté', () => {
+    expect(
+      parseClientMessage({
+        type: 'createSolo',
+        name: ' Ana ',
+        mode: 'async',
+        bots: [warmonger, { personality: 'pacifist', difficulty: 'easy', extra: 1 }],
+      }),
+    ).toEqual({
+      type: 'createSolo',
+      name: 'Ana',
+      mode: 'async',
+      bots: [warmonger, { personality: 'pacifist', difficulty: 'easy' }],
+    });
+    const max = gameConfig.players.max - 1;
+    expect(
+      parseClientMessage({ type: 'createSolo', name: 'Ana', bots: Array(max).fill(warmonger) }),
+    ).toMatchObject({ mode: 'realtime', bots: Array(max).fill(warmonger) });
+  });
+
+  it('quitter un partenaire absent', () => {
+    expect(parseClientMessage({ type: 'breakPact', with: 'p2', mode: 'abandon' })).toEqual({
+      type: 'breakPact',
+      with: 'p2',
+      mode: 'abandon',
+    });
+  });
+
+  it.each([
+    { type: 'createSolo', name: 'Ana', bots: [] },
+    { type: 'createSolo', name: 'Ana', bots: Array(gameConfig.players.max).fill(warmonger) },
+    { type: 'createSolo', name: 'Ana', bots: [{ personality: 'traître', difficulty: 'hard' }] },
+    { type: 'createSolo', name: 'Ana', bots: [{ personality: 'pacifist', difficulty: 'ultra' }] },
+    { type: 'createSolo', name: 'Ana', bots: [null] },
+    { type: 'createSolo', name: 'Ana', bots: 'warmonger' },
+    { type: 'createSolo', name: '', bots: [warmonger] },
+    { type: 'createSolo', name: 'Ana', mode: 'nuit', bots: [warmonger] },
+  ])('refuse une partie solo mal formée : %j', (raw) => {
+    expect(parseClientMessage(raw)).toBeNull();
+  });
+});

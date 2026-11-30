@@ -9,6 +9,7 @@
  */
 import type {
   BattalionTrack,
+  BotProfile,
   CombatReport,
   GameMode,
   GameState,
@@ -30,6 +31,8 @@ export interface StoredPlayer {
   readonly left: boolean;
   /** Dernière déconnexion connue (ms depuis l'époque), `null` si jamais vu déconnecté. */
   readonly lastSeenAt: number | null;
+  /** Bot de jeu et sa configuration, `null` pour un humain. */
+  readonly bot: BotProfile | null;
 }
 
 /** Ce qu'il faut du dernier tour résolu pour le montrer (rejeu, combats, refus). */

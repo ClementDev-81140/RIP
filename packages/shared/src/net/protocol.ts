@@ -26,10 +26,16 @@ import type {
   StructureEvent,
   WithdrawCondition,
 } from '../sim/state.ts';
+import type { MapId } from '../maps.ts';
 import type { EmojiId, PhraseId } from './phrases.ts';
 import type { RankingEntry } from '../sim/state.ts';
 
-export const PROTOCOL_VERSION = 8;
+/**
+ * Version 9 (jalon M10-bis) : options de partie à la création (carte, nombre de joueurs, durée du
+ * tour, couleur), `setRoomOptions` et `setColor` dans la salle d'attente, options et couleur de
+ * chacun dans `RoomView`.
+ */
+export const PROTOCOL_VERSION = 9;
 
 /** Horloge d'une partie (GDD § Horloge et modes de jeu) : 30 s par tour, ou une heure de 8 h à 22 h. */
 export type GameMode = 'realtime' | 'async';
@@ -59,19 +65,46 @@ export const SERVER_EVENT = 's';
 // Client → serveur
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Options d'un salon choisies par son créateur (jalon M10-bis, DÉFAUT Q91 et Q92) : carte, nombre
+ * de joueurs au plus (2 à la capacité de la carte) et durée d'un tour en temps réel (sans effet en
+ * asynchrone, qui garde son calendrier). Figées au lancement.
+ */
+export interface RoomOptions {
+  readonly map: MapId;
+  readonly maxPlayers: number;
+  readonly turnSeconds: number;
+}
+
 export type ClientMessage =
-  /** Crée un salon et y entre comme créateur. */
-  | { readonly type: 'createRoom'; readonly name: string; readonly mode: GameMode }
+  /** Crée un salon et y entre comme créateur, avec sa couleur (0 à 7, DÉFAUT Q93). */
+  | ({
+      readonly type: 'createRoom';
+      readonly name: string;
+      readonly mode: GameMode;
+      readonly color: number;
+    } & RoomOptions)
   /**
-   * Partie solo (jalon M9) : un salon avec 1 à 7 bots de jeu, dont le placement des QG commence
-   * tout de suite. Les bots posent leur QG au hasard à la fin du placement.
+   * Partie solo (jalon M9) : un salon avec 1 bot à la capacité de la carte moins un, dont le
+   * placement des QG commence tout de suite. Les bots posent leur QG au hasard à la fin du
+   * placement et prennent les couleurs libres. Le nombre de joueurs est celui des bots plus un.
    */
   | {
       readonly type: 'createSolo';
       readonly name: string;
       readonly mode: GameMode;
       readonly bots: readonly BotProfile[];
+      readonly map: MapId;
+      readonly turnSeconds: number;
+      readonly color: number;
     }
+  /** Le créateur change les options du salon, dans la salle d'attente seulement. */
+  | ({ readonly type: 'setRoomOptions' } & RoomOptions)
+  /**
+   * Change sa couleur dans la salle d'attente : une couleur libre, sinon `colorTaken` (premier
+   * arrivé, premier servi).
+   */
+  | { readonly type: 'setColor'; readonly color: number }
   /** Rejoint un salon par son lien. */
   | { readonly type: 'joinRoom'; readonly roomId: string; readonly name: string }
   /** Reprend sa place après un rechargement ou une coupure, avec le jeton de session. */
@@ -184,14 +217,19 @@ export type ServerErrorCode =
   | 'spectator'
   | 'pingCooldown'
   | 'messageCooldown'
-  | 'invalidRecipient';
+  | 'invalidRecipient'
+  | 'colorTaken'
+  | 'invalidOptions';
 
 export type RoomPhase = 'lobby' | 'placement' | 'playing' | 'ended';
 
 export interface RoomPlayerView {
   readonly id: PlayerId;
   readonly name: string;
-  /** Indice de couleur (0 à 7, ordre du GDD) : position dans le salon, puis dans la partie. */
+  /**
+   * Indice de couleur (0 à 7, ordre du GDD) choisi par le joueur, unique dans le salon. Il suit
+   * le joueur, pas sa place (DÉFAUT Q93).
+   */
   readonly color: number;
   readonly connected: boolean;
   /** Placement : QG validé. Ne dit jamais où. */
@@ -202,7 +240,7 @@ export interface RoomPlayerView {
   readonly bot: BotProfile | null;
 }
 
-export interface RoomView {
+export interface RoomView extends RoomOptions {
   readonly id: string;
   readonly mode: GameMode;
   readonly phase: RoomPhase;

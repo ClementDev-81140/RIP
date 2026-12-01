@@ -12,16 +12,20 @@ const TOKEN = 'b'.repeat(43);
 
 describe('validation des messages du client', () => {
   it('accepte chaque type de message bien formé et retire les champs inconnus', () => {
-    // Sans mode, un salon se joue en temps réel (clients d'avant le jalon M9).
+    // Sans mode, un salon se joue en temps réel (clients d'avant le jalon M9) ; sans options, sur
+    // Vaour, à 8 joueurs, en tours de 30 s, avec la première couleur (clients d'avant M10-bis).
+    const defaults = { map: 'vaour', maxPlayers: 8, turnSeconds: 30, color: 0 };
     expect(parseClientMessage({ type: 'createRoom', name: ' Ana ', extra: 1 })).toEqual({
       type: 'createRoom',
       name: 'Ana',
       mode: 'realtime',
+      ...defaults,
     });
     expect(parseClientMessage({ type: 'createRoom', name: 'Ana', mode: 'async' })).toEqual({
       type: 'createRoom',
       name: 'Ana',
       mode: 'async',
+      ...defaults,
     });
     expect(parseClientMessage({ type: 'createRoom', name: 'Ana', mode: 'nuit' })).toBeNull();
     expect(parseClientMessage({ type: 'joinRoom', roomId: ROOM, name: 'Bo' })).toEqual({
@@ -290,6 +294,9 @@ describe('validation de la partie solo et des bots (jalon M9)', () => {
       name: 'Ana',
       mode: 'async',
       bots: [warmonger, { personality: 'pacifist', difficulty: 'easy' }],
+      map: 'vaour',
+      turnSeconds: 30,
+      color: 0,
     });
     const max = gameConfig.players.max - 1;
     expect(
@@ -316,5 +323,97 @@ describe('validation de la partie solo et des bots (jalon M9)', () => {
     { type: 'createSolo', name: 'Ana', mode: 'nuit', bots: [warmonger] },
   ])('refuse une partie solo mal formée : %j', (raw) => {
     expect(parseClientMessage(raw)).toBeNull();
+  });
+});
+
+describe('validation des options de partie (jalon M10-bis)', () => {
+  const warmonger = { personality: 'warmonger', difficulty: 'hard' };
+  const room = { type: 'createRoom', name: 'Ana', mode: 'realtime' };
+
+  it('accepte chaque carte, chaque durée de la liste et chaque couleur du GDD', () => {
+    expect(
+      parseClientMessage({
+        ...room,
+        map: 'saint-antonin',
+        maxPlayers: 3,
+        turnSeconds: 15,
+        color: 7,
+      }),
+    ).toEqual({ ...room, map: 'saint-antonin', maxPlayers: 3, turnSeconds: 15, color: 7 });
+    for (const turnSeconds of gameConfig.clock.realtime.turnSecondsOptions) {
+      expect(parseClientMessage({ ...room, turnSeconds })).toMatchObject({ turnSeconds });
+    }
+    for (let color = 0; color < gameConfig.players.colors; color++) {
+      expect(parseClientMessage({ ...room, color })).toMatchObject({ color });
+    }
+    // Sans nombre de joueurs : la capacité de la carte (4 sur les cartes de 2 km, DÉFAUT Q92).
+    expect(parseClientMessage({ ...room, map: 'gresigne' })).toMatchObject({
+      map: 'gresigne',
+      maxPlayers: gameConfig.maps.gresigne.maxPlayers,
+    });
+    expect(
+      parseClientMessage({
+        type: 'setRoomOptions',
+        map: 'gresigne',
+        maxPlayers: 2,
+        turnSeconds: 120,
+        extra: 1,
+      }),
+    ).toEqual({ type: 'setRoomOptions', map: 'gresigne', maxPlayers: 2, turnSeconds: 120 });
+    expect(parseClientMessage({ type: 'setColor', color: 3 })).toEqual({
+      type: 'setColor',
+      color: 3,
+    });
+  });
+
+  it.each([
+    // Carte inconnue.
+    { ...room, map: 'albi' },
+    { ...room, map: 'Vaour' },
+    { ...room, map: '__proto__' },
+    // Durée hors liste.
+    { ...room, turnSeconds: 45 },
+    { ...room, turnSeconds: '30' },
+    { ...room, turnSeconds: 0 },
+    // Couleur hors des 8 du GDD.
+    { ...room, color: 8 },
+    { ...room, color: -1 },
+    { ...room, color: 1.5 },
+    { ...room, color: 'rouge' },
+    // Nombre de joueurs hors bornes : 2 au moins, la capacité de la carte au plus.
+    { ...room, maxPlayers: 1 },
+    { ...room, maxPlayers: 9 },
+    { ...room, maxPlayers: 2.5 },
+    { ...room, map: 'saint-antonin', maxPlayers: 5 },
+    { ...room, map: 'gresigne', maxPlayers: 8 },
+    // Partie solo : bots bornés par la capacité de la carte.
+    { type: 'createSolo', name: 'Ana', map: 'gresigne', bots: Array(4).fill(warmonger) },
+    { type: 'createSolo', name: 'Ana', map: 'atlantide', bots: [warmonger] },
+    { type: 'createSolo', name: 'Ana', turnSeconds: 10, bots: [warmonger] },
+    { type: 'createSolo', name: 'Ana', color: 12, bots: [warmonger] },
+    // Options du salon : les trois, toujours.
+    { type: 'setRoomOptions', map: 'vaour', maxPlayers: 4 },
+    { type: 'setRoomOptions', map: 'vaour', maxPlayers: 4, turnSeconds: 31 },
+    { type: 'setRoomOptions', map: 'saint-antonin', maxPlayers: 8, turnSeconds: 30 },
+    { type: 'setColor' },
+    { type: 'setColor', color: 8 },
+  ])('refuse une option hors liste : %j', (raw) => {
+    expect(parseClientMessage(raw)).toBeNull();
+  });
+
+  it('accepte 3 bots sur une carte de 2 km, et 7 sur Vaour', () => {
+    expect(
+      parseClientMessage({
+        type: 'createSolo',
+        name: 'Ana',
+        map: 'saint-antonin',
+        bots: Array(3).fill(warmonger),
+        turnSeconds: 60,
+        color: 4,
+      }),
+    ).toMatchObject({ map: 'saint-antonin', turnSeconds: 60, color: 4 });
+    expect(
+      parseClientMessage({ type: 'createSolo', name: 'Ana', bots: Array(7).fill(warmonger) }),
+    ).toMatchObject({ map: 'vaour' });
   });
 });

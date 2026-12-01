@@ -303,6 +303,10 @@ export interface RankingEntry {
   readonly territoryShare: number;
   readonly hqs: number;
   readonly villages: number;
+  /**
+   * Lieu clé de la carte tenu (1 ou 0) : « Vaour » du GDD, le lieu clé sur les autres cartes (Q50,
+   * Q89). Le nom du champ reste `vaour`, comme le type de lieu dans les fichiers de carte.
+   */
   readonly vaour: number;
   readonly eliminatedTurn: number;
 }

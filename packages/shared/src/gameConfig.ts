@@ -59,6 +59,12 @@ export const gameConfig = deepFreeze({
   players: {
     min: 2,
     max: 8,
+    /**
+     * § Couleurs des joueurs : 8 couleurs (rouge vif, bleu vif, jaune, orange, violet, cyan,
+     * menthe, vert citron), indices 0 à 7 dans cet ordre. DÉFAUT Q93 : chaque joueur choisit la
+     * sienne, unique dans le salon ; elle le suit, pas sa place.
+     */
+    colors: 8,
   },
 
   // § Vision et identité (carte de 3,5 km, Vaour au centre), § Départ d'un joueur (cellules de 25 m,
@@ -86,11 +92,15 @@ export const gameConfig = deepFreeze({
    * seul ») ; les deux autres cartes sont des options de partie hors GDD. Même taille de cellule
    * partout (25 m, § Départ d'un joueur) ; DÉFAUT Q88 : 2 km × 2 km, soit 80 × 80 cellules, pour
    * Saint-Antonin-Noble-Val et la forêt de la Grésigne.
+   *
+   * `maxPlayers` : joueurs au plus dans un salon sur cette carte, bots compris (DÉFAUT Q90 et
+   * Q92) : le nombre conseillé, 8 sur Vaour (§ Vision et identité : 2 à 8 joueurs), 4 sur les
+   * cartes de 2 km, où un 5ᵉ QG peut ne plus trouver de place à 800 m des autres.
    */
   maps: {
-    vaour: { sideMeters: 3500, widthCells: 140, heightCells: 140 },
-    'saint-antonin': { sideMeters: 2000, widthCells: 80, heightCells: 80 },
-    gresigne: { sideMeters: 2000, widthCells: 80, heightCells: 80 },
+    vaour: { sideMeters: 3500, widthCells: 140, heightCells: 140, maxPlayers: 8 },
+    'saint-antonin': { sideMeters: 2000, widthCells: 80, heightCells: 80, maxPlayers: 4 },
+    gresigne: { sideMeters: 2000, widthCells: 80, heightCells: 80, maxPlayers: 4 },
   },
 
   // § Horloge et modes de jeu, § Résolution d'un tour
@@ -98,7 +108,13 @@ export const gameConfig = deepFreeze({
     turnsPerGame: 36,
     microTicksPerTurn: 60,
     realtime: {
+      /** Durée d'un tour par défaut (§ Horloge et modes de jeu : 30 s). */
       turnSeconds: 30,
+      /**
+       * DÉFAUT Q91 : durées au choix du créateur du salon, en secondes (30 s, celle du GDD, par
+       * défaut). L'asynchrone garde son calendrier.
+       */
+      turnSecondsOptions: [15, 30, 60, 120],
     },
     async: {
       turnMinutes: 60,
@@ -624,7 +640,8 @@ export const gameConfig = deepFreeze({
     alertShares: [0.85, 0.95],
     /**
      * Lieux comptés comme « villages » au classement de fin de partie (DÉFAUT Q71) : villages et
-     * bourgs ; les hameaux ne comptent pas, Vaour a son propre critère.
+     * bourgs ; les hameaux ne comptent pas, le lieu clé de la carte (Vaour sur Vaour, Q50 et
+     * Q89) a son propre critère.
      */
     rankingVillageTypes: ['village', 'town'] as const satisfies readonly PlaceType[],
   },

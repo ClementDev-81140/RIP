@@ -7,7 +7,7 @@ export const serverErrorText: Record<ServerErrorCode, string> = {
   rateLimited: 'Trop de clics : patiente un instant.',
   serverFull: 'Le serveur est plein, réessaie plus tard.',
   roomNotFound: 'Ce salon n’existe pas ou a été fermé.',
-  roomFull: 'Ce salon est complet (8 joueurs).',
+  roomFull: 'Ce salon est complet.',
   roomStarted: 'La partie de ce salon a déjà commencé.',
   notInRoom: 'Tu n’es dans aucun salon.',
   alreadyInRoom: 'Tu es déjà dans un salon.',
@@ -21,6 +21,9 @@ export const serverErrorText: Record<ServerErrorCode, string> = {
   pingCooldown: 'Trop de pings : un toutes les 5 secondes, 3 par tour en asynchrone.',
   messageCooldown: 'Un message toutes les 2 secondes au plus.',
   invalidRecipient: 'Destinataire inconnu.',
+  colorTaken:
+    'Cette couleur vient d’être prise par un autre joueur, arrivé avant toi : choisis-en une autre.',
+  invalidOptions: 'Options impossibles : le salon compte déjà plus de joueurs que ce maximum.',
 };
 
 export const orderErrorText: Record<OrderErrorCode, string> = {

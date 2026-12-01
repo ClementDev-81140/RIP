@@ -4,6 +4,14 @@
  * (cellule franchissable, part de réserve permise…) restent dans la simulation.
  */
 import { gameConfig } from '../gameConfig.ts';
+import {
+  DEFAULT_MAP_ID,
+  isMapId,
+  isPlayerColor,
+  isTurnSeconds,
+  mapCapacity,
+  type MapId,
+} from '../maps.ts';
 import type { Composition, WithdrawCondition } from '../sim/state.ts';
 import {
   BATTALION_TYPES,
@@ -25,6 +33,7 @@ import {
   type BotProfile,
   type ClientMessage,
   type GameMode,
+  type RoomOptions,
 } from './protocol.ts';
 
 /** Identifiant de joueur du salon (`p1`, `p2`…) ; la simulation vérifie qu'il existe. */
@@ -151,9 +160,12 @@ export function cleanPlayerName(value: unknown): string | null {
   return length >= 1 && length <= gameConfig.server.playerNameMaxLength ? name : null;
 }
 
-/** 1 à 7 bots (le salon compte au plus 8 joueurs), chacun avec une personnalité et une difficulté. */
-function parseBots(raw: unknown): BotProfile[] | null {
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > gameConfig.players.max - 1) return null;
+/**
+ * 1 bot à la capacité de la carte moins un (8 joueurs au plus sur Vaour, 4 sur les cartes de
+ * 2 km : DÉFAUT Q92), chacun avec une personnalité et une difficulté.
+ */
+function parseBots(raw: unknown, map: MapId): BotProfile[] | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > mapCapacity(map) - 1) return null;
   const bots: BotProfile[] = [];
   for (const entry of raw as unknown[]) {
     if (!isRecord(entry)) return null;
@@ -168,6 +180,46 @@ function parseBots(raw: unknown): BotProfile[] | null {
   return bots;
 }
 
+/** Valeur absente (client antérieur au jalon M10-bis) : la valeur par défaut. */
+const orDefault = (value: unknown, fallback: unknown): unknown => value ?? fallback;
+
+/** Carte connue ; absente : Vaour. */
+const parseMap = (value: unknown): MapId | null => {
+  const map = orDefault(value, DEFAULT_MAP_ID);
+  return isMapId(map) ? map : null;
+};
+
+/** Durée de tour de la liste (DÉFAUT Q91) ; absente : 30 s, celle du GDD. */
+const parseTurnSeconds = (value: unknown): number | null => {
+  const seconds = orDefault(value, gameConfig.clock.realtime.turnSeconds);
+  return isTurnSeconds(seconds) ? seconds : null;
+};
+
+/** Couleur des 8 du GDD ; absente : la première (le créateur est seul dans son salon). */
+const parseColor = (value: unknown): number | null => {
+  const color = orDefault(value, 0);
+  return isPlayerColor(color) ? color : null;
+};
+
+/**
+ * Options d'un salon : carte connue, 2 joueurs à la capacité de la carte, durée de la liste. Le
+ * nombre de joueurs absent vaut la capacité de la carte.
+ */
+function parseRoomOptions(raw: Record<string, unknown>): RoomOptions | null {
+  const map = parseMap(raw.map);
+  const turnSeconds = parseTurnSeconds(raw.turnSeconds);
+  if (map === null || turnSeconds === null) return null;
+  const maxPlayers = orDefault(raw.maxPlayers, mapCapacity(map));
+  if (
+    !Number.isInteger(maxPlayers) ||
+    (maxPlayers as number) < gameConfig.players.min ||
+    (maxPlayers as number) > mapCapacity(map)
+  ) {
+    return null;
+  }
+  return { map, maxPlayers: maxPlayers as number, turnSeconds };
+}
+
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (!isRecord(raw)) return null;
   switch (raw.type) {
@@ -175,18 +227,41 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const name = cleanPlayerName(raw.name);
       // Sans mode (clients antérieurs au jalon M9) : temps réel.
       const mode = raw.mode ?? 'realtime';
-      return name === null || !GAME_MODES.includes(mode as GameMode)
+      const options = parseRoomOptions(raw);
+      const color = parseColor(raw.color);
+      return name === null ||
+        options === null ||
+        color === null ||
+        !GAME_MODES.includes(mode as GameMode)
         ? null
-        : { type: 'createRoom', name, mode: mode as GameMode };
+        : { type: 'createRoom', name, mode: mode as GameMode, color, ...options };
     }
     case 'createSolo': {
       const name = cleanPlayerName(raw.name);
       const mode = raw.mode ?? 'realtime';
-      const bots = parseBots(raw.bots);
-      return name === null || bots === null || !GAME_MODES.includes(mode as GameMode)
+      const map = parseMap(raw.map);
+      const turnSeconds = parseTurnSeconds(raw.turnSeconds);
+      const color = parseColor(raw.color);
+      const bots = map === null ? null : parseBots(raw.bots, map);
+      return name === null ||
+        map === null ||
+        bots === null ||
+        turnSeconds === null ||
+        color === null ||
+        !GAME_MODES.includes(mode as GameMode)
         ? null
-        : { type: 'createSolo', name, mode: mode as GameMode, bots };
+        : { type: 'createSolo', name, mode: mode as GameMode, bots, map, turnSeconds, color };
     }
+    case 'setRoomOptions': {
+      // Ici, rien n'est implicite : le créateur envoie les trois options.
+      if (raw.map === undefined || raw.maxPlayers === undefined || raw.turnSeconds === undefined) {
+        return null;
+      }
+      const options = parseRoomOptions(raw);
+      return options === null ? null : { type: 'setRoomOptions', ...options };
+    }
+    case 'setColor':
+      return isPlayerColor(raw.color) ? { type: 'setColor', color: raw.color } : null;
     case 'joinRoom': {
       const name = cleanPlayerName(raw.name);
       return name === null || !isRoomId(raw.roomId)

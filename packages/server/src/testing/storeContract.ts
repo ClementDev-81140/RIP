@@ -15,11 +15,12 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { loadMap } from '../map.ts';
 import type { GameStore, StoredRoom } from '../store.ts';
 
-const map = loadMap();
+/** Grésigne, 4 joueurs, tours de 60 s, couleurs 5 et 2 : rien des valeurs par défaut (M10-bis). */
+const map = loadMap('gresigne');
 
 function firstHqs(): { id: PlayerId; hq: { x: number; y: number } }[] {
   const chosen: number[] = [];
-  for (let i = 30 * map.width + 30; i < map.size && chosen.length < 2; i += 7) {
+  for (let i = 10 * map.width + 10; i < map.size && chosen.length < 2; i += 7) {
     if (canPlaceHq(map, cellCoord(map, i), chosen)) chosen.push(i);
   }
   return chosen.map((cell, i) => ({
@@ -38,6 +39,9 @@ const ROOM: Omit<StoredRoom, 'state'> = {
   id: 'salle-de-test-contrat-0001',
   seed: 42,
   mode: 'async',
+  map: 'gresigne',
+  maxPlayers: 4,
+  turnSeconds: 60,
   phase: 'playing',
   creator: 'p1' as PlayerId,
   nextPlayerNumber: 3,
@@ -46,6 +50,7 @@ const ROOM: Omit<StoredRoom, 'state'> = {
     {
       id: 'p1' as PlayerId,
       name: 'Ana',
+      color: 5,
       tokenDigest: 'ab'.repeat(32),
       hq: 100,
       ready: true,
@@ -56,6 +61,7 @@ const ROOM: Omit<StoredRoom, 'state'> = {
     {
       id: 'p2' as PlayerId,
       name: 'Bruno',
+      color: 2,
       tokenDigest: null,
       hq: 200,
       ready: true,

@@ -10,12 +10,12 @@ import { io as connect, type Socket } from 'socket.io-client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.ts';
 import { ManualClock } from './clock.ts';
-import { loadMap } from './map.ts';
+import { loadMaps } from './map.ts';
 import { originAllowed, parseAllowedOrigins } from './security.ts';
 
 const ORIGIN = 'http://localhost:5173';
 const clock = new ManualClock();
-const { app } = await buildApp({ map: loadMap(), clock, allowedOrigins: [ORIGIN] });
+const { app } = await buildApp({ maps: loadMaps(), clock, allowedOrigins: [ORIGIN] });
 let url = '';
 const sockets: Socket[] = [];
 

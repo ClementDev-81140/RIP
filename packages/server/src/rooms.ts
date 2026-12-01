@@ -6,6 +6,10 @@
  * les 30 s, ou en asynchrone un tour par heure de 8 h à 22 h) → `ended` (classement). Toutes les
  * règles de jeu viennent de `@rip/shared`.
  *
+ * Options de partie (jalon M10-bis) : chaque salon a sa carte, son nombre de joueurs au plus et
+ * sa durée de tour, choisis par le créateur et figés au lancement ; chaque joueur a sa couleur,
+ * unique dans le salon (premier arrivé, premier servi).
+ *
  * Persistance (jalon M9) : chaque changement est écrit dans le `GameStore` en tâche de fond, dans
  * l'ordre, sans bloquer le jeu ; `restore` reprend les salons au démarrage, tours manqués compris.
  */
@@ -19,6 +23,7 @@ import {
   createGame,
   gameConfig,
   isGameOver,
+  mapCapacity,
   setInactive,
   viewFor,
   type BotProfile,
@@ -30,10 +35,12 @@ import {
   type ClientMessage,
   type GameMode,
   type GameState,
+  type MapId,
   type Order,
   type OrderErrorCode,
   type PendingOrderView,
   type PlayerId,
+  type RoomOptions,
   type RoomPhase,
   type RoomView,
   type ServerErrorCode,
@@ -42,6 +49,7 @@ import {
 } from '@rip/shared';
 import { decide, type BotOrder, type BotRole } from './bots/brain.ts';
 import type { Clock, TimerHandle } from './clock.ts';
+import type { MapRegistry } from './map.ts';
 import { nextResolution, resolutionsBetween } from './schedule.ts';
 import { randomId, randomSeed, roomLabel, tokenDigest, tokenMatches } from './security.ts';
 import type { GameStore, StoredRoom } from './store.ts';
@@ -49,6 +57,8 @@ import type { GameStore, StoredRoom } from './store.ts';
 interface Player {
   readonly id: PlayerId;
   readonly name: string;
+  /** Couleur (0 à 7, ordre du GDD), unique dans le salon (DÉFAUT Q93). */
+  color: number;
   /** Empreinte du jeton de session ; `null` après un départ volontaire. */
   tokenDigest: Buffer | null;
   connection: string | null;
@@ -69,6 +79,10 @@ interface Room {
   readonly id: string;
   readonly seed: number;
   readonly mode: GameMode;
+  /** Carte, joueurs au plus, durée du tour (jalon M10-bis) : changeables jusqu'au lancement. */
+  map: MapId;
+  maxPlayers: number;
+  turnSeconds: number;
   creator: PlayerId;
   phase: RoomPhase;
   players: Player[];
@@ -113,10 +127,12 @@ export type RoomEvent =
   | 'hqUnplaced'
   | 'roomRestored'
   | 'turnsCaughtUp'
+  | 'roomSkipped'
   | 'storeError';
 
 export interface RoomManagerOptions {
-  readonly map: SimMap;
+  /** Cartes de simulation par identifiant (jalon M10-bis). */
+  readonly maps: MapRegistry;
   readonly clock: Clock;
   readonly send: (connection: string, message: ServerMessage) => void;
   /** Divise la durée des tours (développement et tests de bout en bout). */
@@ -150,8 +166,14 @@ export class RoomManager {
     return this.rooms.size;
   }
 
-  private get turnMs(): number {
-    return (gameConfig.clock.realtime.turnSeconds * 1000) / this.timeScale;
+  /** Durée d'un tour en temps réel : celle choisie pour le salon (DÉFAUT Q91). */
+  private turnMs(room: Room): number {
+    return (room.turnSeconds * 1000) / this.timeScale;
+  }
+
+  /** Carte du salon. */
+  private mapOf(room: Room): SimMap {
+    return this.options.maps[room.map];
   }
 
   private placementMs(room: Room): number {
@@ -203,14 +225,14 @@ export class RoomManager {
           this.error(connection, 'alreadyInRoom');
           return;
         }
-        this.createRoom(connection, message.name, message.mode);
+        this.createRoom(connection, message.name, message.mode, message, message.color);
         return;
       case 'createSolo':
         if (binding) {
           this.error(connection, 'alreadyInRoom');
           return;
         }
-        this.createSolo(connection, message.name, message.mode, message.bots);
+        this.createSolo(connection, message);
         return;
       case 'joinRoom':
         if (binding) {
@@ -239,6 +261,12 @@ export class RoomManager {
         return;
       case 'launch':
         this.launch(connection, binding);
+        return;
+      case 'setRoomOptions':
+        this.setRoomOptions(connection, binding, message);
+        return;
+      case 'setColor':
+        this.setColor(connection, binding, message.color);
         return;
       case 'placeHq':
         this.placeHq(connection, binding, message.cell);
@@ -275,7 +303,13 @@ export class RoomManager {
   // Salon
   // -------------------------------------------------------------------------------------------
 
-  private createRoom(connection: string, name: string, mode: GameMode): Room | null {
+  private createRoom(
+    connection: string,
+    name: string,
+    mode: GameMode,
+    options: RoomOptions,
+    color: number,
+  ): Room | null {
     if (this.rooms.size >= gameConfig.server.maxRooms) {
       this.error(connection, 'serverFull');
       return null;
@@ -286,6 +320,9 @@ export class RoomManager {
       id,
       seed: (this.options.seed ?? randomSeed)(),
       mode,
+      map: options.map,
+      maxPlayers: options.maxPlayers,
+      turnSeconds: options.turnSeconds,
       creator: 'p1' as PlayerId,
       phase: 'lobby',
       players: [],
@@ -303,8 +340,8 @@ export class RoomManager {
       endedAt: null,
     };
     this.rooms.set(id, room);
-    this.addPlayer(connection, room, name);
-    this.options.log?.('roomCreated', { room: roomLabel(id) });
+    this.addPlayer(connection, room, name, color);
+    this.options.log?.('roomCreated', { room: roomLabel(id), map: room.map });
     return room;
   }
 
@@ -314,17 +351,22 @@ export class RoomManager {
    */
   private createSolo(
     connection: string,
-    name: string,
-    mode: GameMode,
-    bots: readonly BotProfile[],
+    { name, mode, bots, map, turnSeconds, color }: Extract<ClientMessage, { type: 'createSolo' }>,
   ): void {
-    const room = this.createRoom(connection, name, mode);
+    const maxPlayers = bots.length + 1;
+    if (maxPlayers > mapCapacity(map)) {
+      this.error(connection, 'invalidOptions');
+      return;
+    }
+    const room = this.createRoom(connection, name, mode, { map, maxPlayers, turnSeconds }, color);
     if (!room) return;
     const { names } = gameConfig.bots;
     for (const [i, profile] of bots.entries()) {
       room.players.push({
         id: `p${String(room.nextPlayerNumber++)}` as PlayerId,
         name: names[i] ?? `Bot ${String(i + 1)}`,
+        // Les bots prennent les couleurs libres, dans l'ordre du GDD (DÉFAUT Q93).
+        color: this.freeColor(room),
         tokenDigest: null,
         connection: null,
         ready: true,
@@ -350,18 +392,29 @@ export class RoomManager {
       this.error(connection, 'roomStarted');
       return;
     }
-    if (room.players.length >= gameConfig.players.max) {
+    if (room.players.length >= room.maxPlayers) {
       this.error(connection, 'roomFull');
       return;
     }
-    this.addPlayer(connection, room, name);
+    // Celui qui rejoint reçoit la première couleur libre ; il en change dans la salle d'attente.
+    this.addPlayer(connection, room, name, this.freeColor(room));
   }
 
-  private addPlayer(connection: string, room: Room, name: string): void {
+  /** Première couleur libre du salon, dans l'ordre du GDD (il y en a toujours une : 8 au plus). */
+  private freeColor(room: Room): number {
+    const taken = new Set(room.players.map((p) => p.color));
+    for (let color = 0; color < gameConfig.players.colors; color++) {
+      if (!taken.has(color)) return color;
+    }
+    return 0;
+  }
+
+  private addPlayer(connection: string, room: Room, name: string, color: number): void {
     const token = randomId(gameConfig.server.sessionTokenBytes);
     const player: Player = {
       id: `p${String(room.nextPlayerNumber++)}` as PlayerId,
       name,
+      color,
       tokenDigest: tokenDigest(token),
       connection,
       ready: false,
@@ -451,6 +504,52 @@ export class RoomManager {
     this.startPlacement(room);
   }
 
+  /**
+   * Le créateur change carte, joueurs au plus et durée du tour, jusqu'au lancement. Refusé si le
+   * salon compte déjà plus de joueurs que le nouveau maximum (`parseClientMessage` a vérifié le
+   * reste : carte connue, maximum dans la capacité de la carte, durée de la liste).
+   */
+  private setRoomOptions(connection: string, { room, player }: Binding, options: RoomOptions) {
+    if (room.creator !== player.id) {
+      this.error(connection, 'notCreator');
+      return;
+    }
+    if (room.phase !== 'lobby') {
+      this.error(connection, 'wrongPhase');
+      return;
+    }
+    if (room.players.length > options.maxPlayers || options.maxPlayers > mapCapacity(options.map)) {
+      this.error(connection, 'invalidOptions');
+      return;
+    }
+    room.map = options.map;
+    room.maxPlayers = options.maxPlayers;
+    room.turnSeconds = options.turnSeconds;
+    this.broadcastRoom(room);
+    this.persist(room);
+  }
+
+  /**
+   * Change de couleur dans la salle d'attente. Une couleur prise reste à son titulaire : premier
+   * arrivé, premier servi ; le second reçoit `colorTaken` et garde la sienne (DÉFAUT Q93).
+   */
+  private setColor(connection: string, { room, player }: Binding, color: number): void {
+    if (room.phase !== 'lobby') {
+      this.error(connection, 'wrongPhase');
+      return;
+    }
+    if (player.color === color) return;
+    if (room.players.some((p) => p !== player && p.color === color)) {
+      this.error(connection, 'colorTaken');
+      // Il voit tout de suite qui la tient.
+      this.send(connection, { type: 'room', room: this.roomView(room, player) });
+      return;
+    }
+    player.color = color;
+    this.broadcastRoom(room);
+    this.persist(room);
+  }
+
   private startPlacement(room: Room): void {
     room.phase = 'placement';
     this.schedule(room, this.placementMs(room), () => {
@@ -477,15 +576,24 @@ export class RoomManager {
     const others = room.players
       .filter((p) => p !== player && !p.left && p.hq !== null)
       .map((p) => p.hq ?? 0);
-    if (!canPlaceHq(this.options.map, cell, others)) {
+    const map = this.mapOf(room);
+    if (!canPlaceHq(map, cell, others)) {
       // Refus générique : ni la cause ni la position d'un autre QG.
-      this.send(connection, { type: 'placement', result: 'refused', hq: this.hqCoord(player) });
+      this.send(connection, {
+        type: 'placement',
+        result: 'refused',
+        hq: this.hqCoord(room, player),
+      });
       return;
     }
-    player.hq = cellIndex(this.options.map, cell);
+    player.hq = cellIndex(map, cell);
     const wasReady = player.ready;
     player.ready = false;
-    this.send(connection, { type: 'placement', result: 'accepted', hq: this.hqCoord(player) });
+    this.send(connection, {
+      type: 'placement',
+      result: 'accepted',
+      hq: this.hqCoord(room, player),
+    });
     if (wasReady) this.broadcastRoom(room);
     this.persist(room);
   }
@@ -513,15 +621,15 @@ export class RoomManager {
     return active.length > 0 && active.every((p) => p.ready);
   }
 
-  private hqCoord(player: Player): CellCoord | null {
-    return player.hq === null ? null : cellCoord(this.options.map, player.hq);
+  private hqCoord(room: Room, player: Player): CellCoord | null {
+    return player.hq === null ? null : cellCoord(this.mapOf(room), player.hq);
   }
 
   /** Fin du placement : QG manquants posés au hasard (graine du salon), puis création. */
   private endPlacement(room: Room): void {
     if (room.phase !== 'placement') return;
     this.cancelTimer(room);
-    const { map } = this.options;
+    const map = this.mapOf(room);
     const active = room.players.filter((p) => !p.left);
     const hqs = autoPlaceHqs(
       map,
@@ -623,10 +731,10 @@ export class RoomManager {
     // déjà acceptés du même joueur (les ordres d'un joueur ne dépendent pas de ceux des autres).
     let preview = state;
     for (const accepted of pending) {
-      const result = applyOrder(this.options.map, preview, accepted);
+      const result = applyOrder(this.mapOf(room), preview, accepted);
       if (result.ok) preview = result.state;
     }
-    const result = applyOrder(this.options.map, preview, order);
+    const result = applyOrder(this.mapOf(room), preview, order);
     if (!result.ok) return result.error.code;
     room.pending.set(player.id, [...pending, order]);
     return 'accepted';
@@ -656,15 +764,9 @@ export class RoomManager {
       const role: BotRole | null =
         player.bot ?? ((state.diplomacy.inactive[index] ?? false) ? 'guardian' : null);
       if (role === null) continue;
-      const view = viewFor(
-        this.options.map,
-        state,
-        player.id,
-        room.tracks,
-        room.combats,
-        room.structureEvents,
-      );
-      for (const message of decide(this.options.map, view, role)) {
+      const map = this.mapOf(room);
+      const view = viewFor(map, state, player.id, room.tracks, room.combats, room.structureEvents);
+      for (const message of decide(map, view, role)) {
         if (this.submit(room, player, message) === 'accepted') played++;
       }
     }
@@ -714,7 +816,7 @@ export class RoomManager {
     const { realtimePingCooldownSeconds, realtimeMessageCooldownSeconds } =
       gameConfig.communication;
     if (message.type === 'ping') {
-      const { width, height } = this.options.map;
+      const { width, height } = this.mapOf(room);
       const { x, y } = message.cell;
       if (x < 0 || y < 0 || x >= width || y >= height) {
         this.error(connection, 'malformed');
@@ -781,7 +883,7 @@ export class RoomManager {
     const views: PendingOrderView[] = [];
     let preview = state;
     for (const order of room.pending.get(player.id) ?? []) {
-      const result = applyOrder(this.options.map, preview, order);
+      const result = applyOrder(this.mapOf(room), preview, order);
       if (!result.ok) continue;
       preview = result.state;
       switch (order.type) {
@@ -862,7 +964,7 @@ export class RoomManager {
    * pile de la plage 8 h-22 h après `from` (la nuit est gelée).
    */
   private scheduleTurn(room: Room, from: number): void {
-    const at = room.mode === 'async' ? nextResolution(from) : from + this.turnMs;
+    const at = room.mode === 'async' ? nextResolution(from) : from + this.turnMs(room);
     this.schedule(room, at - this.options.clock.now(), () => {
       this.resolveTurn(room);
     });
@@ -878,7 +980,7 @@ export class RoomManager {
     // Ordre déterministe : joueurs dans l'ordre de la partie, puis ordres dans l'ordre d'arrivée.
     const orders = state.players.flatMap((p) => room.pending.get(p.id) ?? []);
     room.pending.clear();
-    const result = advanceTurn(this.options.map, state, orders);
+    const result = advanceTurn(this.mapOf(room), state, orders);
     room.state = result.state;
     room.tracks = result.tracks;
     room.combats = result.combats;
@@ -1013,6 +1115,9 @@ export class RoomManager {
       id: room.id,
       seed: room.seed,
       mode: room.mode,
+      map: room.map,
+      maxPlayers: room.maxPlayers,
+      turnSeconds: room.turnSeconds,
       phase: room.phase,
       creator: room.creator,
       nextPlayerNumber: room.nextPlayerNumber,
@@ -1020,6 +1125,7 @@ export class RoomManager {
       players: room.players.map((p) => ({
         id: p.id,
         name: p.name,
+        color: p.color,
         tokenDigest: p.tokenDigest?.toString('hex') ?? null,
         hq: p.hq,
         ready: p.ready,
@@ -1054,15 +1160,25 @@ export class RoomManager {
       for (const order of saved.pending) {
         pending.set(order.player, [...(pending.get(order.player) ?? []), order]);
       }
+      const map = this.options.maps[saved.map] as SimMap | undefined;
+      // Carte retirée, ou régénérée depuis le début de la partie : l'état ne s'y applique plus.
+      if (!map || (saved.state && saved.state.mapId !== map.id)) {
+        this.options.log?.('roomSkipped', { room: roomLabel(saved.id), map: saved.map });
+        continue;
+      }
       const room: Room = {
         id: saved.id,
         seed: saved.seed,
         mode: saved.mode,
+        map: saved.map,
+        maxPlayers: saved.maxPlayers,
+        turnSeconds: saved.turnSeconds,
         creator: saved.creator,
         phase: saved.phase,
         players: saved.players.map((p) => ({
           id: p.id,
           name: p.name,
+          color: p.color,
           tokenDigest: p.tokenDigest === null ? null : Buffer.from(p.tokenDigest, 'hex'),
           connection: null,
           ready: p.ready,
@@ -1135,13 +1251,16 @@ export class RoomManager {
     return {
       id: room.id,
       mode: room.mode,
+      map: room.map,
+      maxPlayers: room.maxPlayers,
+      turnSeconds: room.turnSeconds,
       phase: room.phase,
       creator: room.creator,
       you: player.id,
-      players: room.players.map((p, color) => ({
+      players: room.players.map((p) => ({
         id: p.id,
         name: p.name,
-        color,
+        color: p.color,
         connected: p.connection !== null,
         ready: p.ready,
         left: p.left,
@@ -1149,7 +1268,7 @@ export class RoomManager {
       })),
       phaseEndsInMs: this.realMsUntil(phaseEndsAt),
       phaseEndsAt,
-      yourHq: this.hqCoord(player),
+      yourHq: this.hqCoord(room, player),
     };
   }
 
@@ -1167,7 +1286,7 @@ export class RoomManager {
     this.send(player.connection, {
       type: 'game',
       view: viewFor(
-        this.options.map,
+        this.mapOf(room),
         state,
         player.id,
         room.tracks,

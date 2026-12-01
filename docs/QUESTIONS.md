@@ -581,6 +581,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **GDD** (§ Seuil dégressif, ligne « Fin ») : « Classement : territoire, QG tenus, villages, Vaour ».
 - **Question** : ces critères départagent-ils dans cet ordre, l'un après l'autre ?
 - **Défaut** : oui, l'un après l'autre (jalon M8) : part du territoire contrôlable, puis QG tenus (le sien compris), puis villages et bourgs, puis Vaour. Égalités et éliminés : voir Q71.
+- **Autres cartes** (jalon M10-bis) : « Vaour » se lit « lieu clé de la carte » (type `vaour` du fichier, Q89) : Vaour, Saint-Antonin-Noble-Val ou Pont du Renard. L'écran de fin le nomme.
 
 ## Tour par tour et persistance (M9)
 
@@ -688,6 +689,27 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **GDD** : § Vision et identité : 2 à 8 joueurs ; § Départ : QG « à au moins 800 m à 1 km d'un autre QG » (800 m, DÉFAUT Q1), placement secret et simultané.
 - **Question** : combien de joueurs une carte de 2 km peut-elle accueillir ?
 - **Défaut** : l'espacement reste celui de Q1 (800 m, soit 32 cellules), sur toutes les cartes. Comme personne ne range les QG au mieux en secret, la capacité se mesure en posant les QG un à un dans un ordre tiré au sort jusqu'à ce qu'il n'y ait plus de place (2 000 essais, graine fixe, `pnpm --filter mapgen report`). Le minimum observé est la capacité « sûre » : Vaour 14 (jusqu'à 22), Saint-Antonin-Noble-Val 4 (jusqu'à 9), Grésigne 4 (jusqu'à 9). Nombre conseillé : **2 à 8 sur Vaour, 2 à 4 sur Saint-Antonin-Noble-Val et sur la Grésigne**. Au-delà de 4, une partie peut se retrouver sans place pour le dernier QG si les premiers sont mal répartis (4 essais sur 2 000 à Saint-Antonin, 5 à la Grésigne, s'arrêtent à 4 QG).
+
+### Q91. Durée du tour en temps réel au choix (jalon M10-bis)
+
+- **Statut** : ouverte
+- **GDD** : § Horloge et modes de jeu : « Temps réel : 30 secondes par tour » ; « Asynchrone : un tour toutes les heures de 8h à 22h ».
+- **Question** : le créateur d'un salon peut-il choisir une autre durée de tour, et lesquelles ?
+- **Défaut** : oui, en temps réel seulement : **15, 30, 60 ou 120 s** (`gameConfig.clock.realtime.turnSecondsOptions`), 30 s par défaut. Une partie de 36 tours dure alors 9 min, 18 min, 36 min ou 1 h 12. Rien d'autre ne change : 60 micro-ticks par tour, même placement des QG (60 s), même délai avant le bot gardien (60 s d'absence, et non un nombre de tours), mêmes limites de pings et de phrases. L'asynchrone garde le calendrier du GDD ; l'écran de création le rappelle à la place du choix. Toute autre valeur est refusée par le serveur.
+
+### Q92. Choix de la carte et nombre de joueurs d'un salon (jalon M10-bis)
+
+- **Statut** : ouverte
+- **GDD** : § Vision et identité : « 2 à 8 joueurs », sur la seule carte de Vaour.
+- **Question** : comment le créateur choisit-il la carte et le nombre de joueurs, et jusqu'à quand ?
+- **Défaut** : à la création, le créateur choisit la carte (Vaour par défaut) et un nombre de joueurs au plus, bots compris, de 2 à la capacité de la carte (`gameConfig.maps.<carte>.maxPlayers`) : le nombre conseillé de Q90, **8 sur Vaour, 4 sur Saint-Antonin-Noble-Val et sur la Grésigne**. Au-delà de 4 sur une carte de 2 km, un QG peut ne plus trouver de place (Q90) : la limite est ferme, pas un simple conseil. Le salon refuse un joueur de plus (`roomFull`) ; la partie peut toujours être lancée dès 2 joueurs. Le créateur peut changer carte, maximum et durée dans la salle d'attente jusqu'au lancement, mais pas sous le nombre de joueurs déjà présents (`invalidOptions`) ; tout est figé au lancement. En solo, le nombre de joueurs est celui des bots plus un, borné de même (7 bots sur Vaour, 3 sur les cartes de 2 km).
+
+### Q93. Couleur des joueurs (jalon M10-bis)
+
+- **Statut** : ouverte
+- **GDD** : § Couleurs des joueurs : 8 couleurs numérotées par joueur (rouge vif, bleu vif, jaune, orange, violet, cyan, menthe, vert citron), doublées d'un motif pour les daltoniens.
+- **Question** : la couleur d'un joueur est-elle imposée par sa place, ou choisie ?
+- **Défaut** : choisie, parmi ces 8 seulement, chacune montrée avec son motif. Le créateur choisit la sienne à la création ; qui rejoint reçoit la première couleur libre dans l'ordre du GDD, puis en change dans la salle d'attente parmi les couleurs libres, jusqu'au lancement. Une couleur est unique dans le salon : si deux joueurs demandent la même, le serveur la laisse au premier arrivé et répond `colorTaken` au second, qui garde la sienne ; le client le lui dit. Les bots prennent les couleurs libres dans l'ordre du GDD. La couleur suit le joueur, pas sa place : un départ ne décale plus les couleurs des autres. Elle ne figure que dans la vue du salon (déjà publique), jamais dans la vue de partie : ni le brouillard ni le placement secret n'en disent plus.
 
 ## Écarts entre le brief initial et le GDD
 

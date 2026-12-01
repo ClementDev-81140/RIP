@@ -12,7 +12,8 @@
     "capture": "node --conditions=source scripts/capture.ts",
     "e2e": "node --conditions=source scripts/e2e.ts",
     "e2e:solo": "node --conditions=source scripts/e2e-solo.ts",
-    "e2e:huit": "node --conditions=source scripts/e2e-huit.ts"
+    "e2e:huit": "node --conditions=source scripts/e2e-huit.ts",
+    "e2e:options": "node --conditions=source scripts/e2e-options.ts"
   },
   "dependencies": {
     "@rip/shared": "workspace:*",

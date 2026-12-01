@@ -5,6 +5,7 @@
  * du joueur). Les cartes sont lues dans `packages/mapgen/maps/`.
  */
 import {
+  MAP_IDS,
   advanceTurn,
   applyOrder,
   autoPlaceHqs,
@@ -23,7 +24,7 @@ import { describe, expect, it } from 'vitest';
 import { decide } from './bots/brain.ts';
 import { loadMap } from './map.ts';
 
-const MAPS = ['vaour', 'saint-antonin', 'gresigne'] as const;
+const MAPS = MAP_IDS;
 
 const PROFILES: BotProfile[] = [
   { personality: 'warmonger', difficulty: 'hard' },
@@ -41,7 +42,7 @@ interface BotGame {
 }
 
 function playBots(mapId: (typeof MAPS)[number], players: number, seed: number): BotGame {
-  const map = loadMap(new URL(`../../mapgen/maps/${mapId}.json`, import.meta.url));
+  const map = loadMap(mapId);
   const hqs = autoPlaceHqs(
     map,
     Array.from({ length: players }, () => null),

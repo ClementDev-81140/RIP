@@ -8,7 +8,7 @@ const SCALE = 5;
 const HOVER_RADIUS_CELLS = 2;
 
 const PLACE_LABELS: Record<MapPlaceType, string> = {
-  vaour: 'Vaour',
+  vaour: 'Lieu clé',
   town: 'Bourg',
   village: 'Village',
   hamlet: 'Hameau',

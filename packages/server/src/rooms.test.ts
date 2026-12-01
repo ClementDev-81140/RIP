@@ -1,6 +1,7 @@
 import { cellDistance, cellIndex, gameConfig } from '@rip/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_ROOM,
   Harness,
   HQ_A,
   HQ_B,
@@ -53,7 +54,7 @@ describe('cycle de vie d’un salon', () => {
     expect(h.errors(lost)).toEqual(['roomNotFound']);
 
     const { a, roomId } = h.lobby();
-    h.send(a, { type: 'createRoom', name: 'Encore', mode: 'realtime' });
+    h.send(a, { type: 'createRoom', name: 'Encore', mode: 'realtime', ...DEFAULT_ROOM });
     expect(h.errors(a)).toEqual(['alreadyInRoom']);
     for (let i = 2; i < gameConfig.players.max; i++) {
       h.send(h.connect(), { type: 'joinRoom', roomId, name: `J${String(i)}` });
@@ -73,7 +74,7 @@ describe('cycle de vie d’un salon', () => {
   it('seul le créateur lance, à partir de deux joueurs', () => {
     const h = new Harness();
     const a = h.connect();
-    h.send(a, { type: 'createRoom', name: 'Ana', mode: 'realtime' });
+    h.send(a, { type: 'createRoom', name: 'Ana', mode: 'realtime', ...DEFAULT_ROOM });
     h.send(a, { type: 'launch' });
     expect(h.errors(a)).toEqual(['notEnoughPlayers']);
     const b = h.connect();
@@ -95,7 +96,8 @@ describe('cycle de vie d’un salon', () => {
     const room = h.room(b);
     expect(room.players.map((p) => p.name)).toEqual(['Bruno']);
     expect(room.creator).toBe(room.you);
-    expect(room.players[0]?.color).toBe(0);
+    // Sa couleur le suit, pas sa place (DÉFAUT Q93) : il garde la 2ᵉ.
+    expect(room.players[0]?.color).toBe(1);
     h.send(b, { type: 'leaveRoom' });
     expect(h.rooms.roomCount).toBe(0);
   });
@@ -116,10 +118,10 @@ describe('cycle de vie d’un salon', () => {
   it('limite le nombre de salons ouverts', () => {
     const h = new Harness();
     for (let i = 0; i < gameConfig.server.maxRooms; i++) {
-      h.send(h.connect(), { type: 'createRoom', name: 'X', mode: 'realtime' });
+      h.send(h.connect(), { type: 'createRoom', name: 'X', mode: 'realtime', ...DEFAULT_ROOM });
     }
     const extra = h.connect();
-    h.send(extra, { type: 'createRoom', name: 'X', mode: 'realtime' });
+    h.send(extra, { type: 'createRoom', name: 'X', mode: 'realtime', ...DEFAULT_ROOM });
     expect(h.errors(extra)).toEqual(['serverFull']);
   });
 

@@ -17,6 +17,12 @@ model Room {
   seed             Int
   /// `realtime` ou `async`.
   mode             String
+  /// Carte du salon (`vaour`, `saint-antonin`, `gresigne` ; jalon M10-bis).
+  map              String    @default("vaour")
+  /// Joueurs au plus, bots compris (jalon M10-bis).
+  maxPlayers       Int       @default(8)
+  /// Durée d'un tour en temps réel, en secondes (jalon M10-bis).
+  turnSeconds      Int       @default(30)
   /// `lobby`, `placement`, `playing` ou `ended`.
   phase            String
   creator          String
@@ -46,6 +52,8 @@ model Player {
   id          String
   position    Int
   name        String
+  /// Couleur choisie (0 à 7, ordre du GDD ; jalon M10-bis). Avant : la position.
+  color       Int
   tokenDigest String?
   hq          Int?
   ready       Boolean @default(false)

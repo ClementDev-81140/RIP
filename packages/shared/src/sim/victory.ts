@@ -59,7 +59,8 @@ const compareKeys = (x: readonly number[], y: readonly number[]): number => {
 
 /**
  * Classement (GDD § Seuil dégressif, ligne « Fin », DÉFAUT Q50 et Q71) : part du territoire
- * contrôlable, puis QG tenus, puis villages, puis Vaour, l'un après l'autre ; un joueur éliminé
+ * contrôlable, puis QG tenus, puis villages, puis le lieu clé de la carte (« Vaour » du GDD, type
+ * `vaour` : Vaour, Saint-Antonin-Noble-Val ou Pont du Renard, Q89), l'un après l'autre ; un joueur éliminé
  * passe derrière ceux qui sont encore en jeu, le dernier éliminé devant. Deux joueurs égaux sur
  * tout ont le même rang.
  */

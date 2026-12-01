@@ -87,7 +87,8 @@ const PLACE_TEXTS: Record<PlaceType, string> = {
   hamlet: 'le hameau',
   village: 'le village',
   town: 'le bourg',
-  vaour: 'Vaour',
+  // Le lieu clé de la carte (type `vaour` dans le fichier, DÉFAUT Q89) : Vaour sur Vaour.
+  vaour: 'le lieu clé',
   hq: 'le QG',
 };
 
@@ -397,7 +398,7 @@ export function eventText(event: PublicEvent, names: DiplomacyNames): string {
       }
       const name =
         event.placeType === 'vaour'
-          ? 'Vaour'
+          ? names.place(event.cell)
           : `${PLACE_TEXTS[event.placeType]} ${names.place(event.cell)}`;
       return `${p(event.by)} prend ${name}${from}.`;
     }
@@ -512,14 +513,20 @@ export function outcomeTitle(outcome: GameOutcome, self: number, names: Diplomac
   return `Victoire ${de(names.player(outcome.winner))}`;
 }
 
-/** Résumé d'une ligne du classement : critères dans l'ordre du GDD. */
-export function rankingDetail(entry: GameOutcome['ranking'][number]): string {
+/**
+ * Résumé d'une ligne du classement : critères dans l'ordre du GDD. Le dernier, « Vaour » dans le
+ * GDD, est le lieu clé de la carte (Q50 et Q89) : `keyPlace` est son nom.
+ */
+export function rankingDetail(
+  entry: GameOutcome['ranking'][number],
+  keyPlace = 'lieu clé',
+): string {
   const parts = [
     sharePercent.format(entry.territoryShare),
     `${String(entry.hqs)} QG`,
     `${String(entry.villages)} village${entry.villages > 1 ? 's' : ''}`,
   ];
-  if (entry.vaour > 0) parts.push('Vaour');
+  if (entry.vaour > 0) parts.push(keyPlace);
   if (entry.eliminatedTurn >= 0) parts.push(`éliminé au tour ${String(entry.eliminatedTurn)}`);
   return parts.join(' · ');
 }

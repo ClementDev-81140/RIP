@@ -190,9 +190,6 @@ export function nextBot(bots: readonly BotProfile[]): BotProfile {
   };
 }
 
-/** Bots possibles dans une partie solo : de 1 à 7 (8 joueurs au plus, soi compris). */
-export const MAX_BOTS = gameConfig.players.max - 1;
-
 /** Notification d'un nouveau tour (onglet en arrière-plan). */
 export function turnNotice(
   turn: number,

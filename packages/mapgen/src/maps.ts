@@ -8,13 +8,11 @@
  *   domaniale ; le lieu clé est le lieu nommé le plus proche de ce centroïde (DÉFAUT Q89).
  */
 import { fileURLToPath } from 'node:url';
-import { gameConfig } from '@rip/shared';
+import { gameConfig, type MapId } from '@rip/shared';
 import type { Grid } from './projection.ts';
 
-export type MapId = keyof typeof gameConfig.maps;
-
-/** Ordre des cartes : Vaour d'abord (carte du GDD). */
-export const MAP_IDS = ['vaour', 'saint-antonin', 'gresigne'] as const satisfies readonly MapId[];
+/** Identifiants et ordre des cartes : définis dans `@rip/shared` (le serveur et le client les lisent). */
+export { MAP_IDS, isMapId, type MapId } from '@rip/shared';
 
 export interface MapDefinition {
   readonly id: MapId;
@@ -72,10 +70,6 @@ export const MAP_DEFINITIONS: Readonly<Record<MapId, MapDefinition>> = {
 };
 
 const packageDir = fileURLToPath(new URL('..', import.meta.url));
-
-export function isMapId(value: string): value is MapId {
-  return (MAP_IDS as readonly string[]).includes(value);
-}
 
 /** Dossier des données brutes d'une carte (`data/raw/<carte>/`). */
 export const rawDirOf = (id: MapId): string => `${packageDir}data/raw/${id}`;

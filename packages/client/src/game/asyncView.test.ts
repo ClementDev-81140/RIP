@@ -4,7 +4,6 @@ import { forgetGame, loadGames, rememberGame, type SavedGame } from '../net/sess
 import {
   ASYNC_REPLAY_SECONDS,
   DEFAULT_BOTS,
-  MAX_BOTS,
   botLabel,
   clockText,
   durationText,
@@ -94,7 +93,6 @@ describe('bots dans l’interface', () => {
       'Bot · Belliqueux, difficile',
     );
     expect(DEFAULT_BOTS).toHaveLength(3);
-    expect(MAX_BOTS).toBe(7);
     expect(nextBot([{ personality: 'strategist', difficulty: 'hard' }])).toEqual({
       personality: BOT_PERSONALITIES[0],
       difficulty: 'hard',

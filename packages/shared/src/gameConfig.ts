@@ -68,7 +68,10 @@ export const gameConfig = deepFreeze({
     cellSizeMeters: 25,
     widthCells: 140,
     heightCells: 140,
-    /** « Vaour au centre de la carte » : tolérance de la validation (prompt M1). */
+    /**
+     * « Vaour au centre de la carte » : tolérance de la validation (prompt M1), appliquée au lieu
+     * clé de toute carte centrée sur un nœud place (DÉFAUT Q89).
+     */
     vaourMaxCenterDistanceCells: 5,
     /** Pente (dénivelé ÷ distance) à partir de laquelle une cellule est une « forte pente » (DÉFAUT Q34). */
     steepSlopeThreshold: 0.2,
@@ -76,6 +79,18 @@ export const gameConfig = deepFreeze({
     hamletMinBuildings: 3,
     /** Distance maximale entre deux bâtiments (ou le lieu et un bâtiment) d'un même groupe (DÉFAUT Q38). */
     hamletBuildingLinkMeters: 50,
+  },
+
+  /**
+   * Cartes jouables (jalon M10-bis). Le GDD ne connaît que Vaour (§ Vision et identité : « Vaour
+   * seul ») ; les deux autres cartes sont des options de partie hors GDD. Même taille de cellule
+   * partout (25 m, § Départ d'un joueur) ; DÉFAUT Q88 : 2 km × 2 km, soit 80 × 80 cellules, pour
+   * Saint-Antonin-Noble-Val et la forêt de la Grésigne.
+   */
+  maps: {
+    vaour: { sideMeters: 3500, widthCells: 140, heightCells: 140 },
+    'saint-antonin': { sideMeters: 2000, widthCells: 80, heightCells: 80 },
+    gresigne: { sideMeters: 2000, widthCells: 80, heightCells: 80 },
   },
 
   // § Horloge et modes de jeu, § Résolution d'un tour

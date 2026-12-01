@@ -668,6 +668,27 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 - **Question** : quels réglages, avec quelles valeurs par défaut ?
 - **Défaut** : réglages gardés dans le navigateur (`localStorage`, clé `rip.settings`), ouverts depuis l'accueil et le menu de la partie. Taille du texte : normal, grand, très grand (×1 ; ×1,15 ; ×1,3), appliquée à l'interface seule, pas à la carte. Animations réduites : suit `prefers-reduced-motion` du système au départ ; coupe le rejeu automatique du tour (« Revoir le tour » reste) et les transitions de l'interface. Sons synthétisés (Web Audio, aucun fichier, voir `docs/refs/sons/SOURCES.md`) : clic de bouton, validation d'un ordre accepté, début de tour, contact (combat d'un de ses bataillons ou lieux), victoire ; chacun sous 1 s, gain crête au plus 0,2 ; volume à 30 % par défaut, bouton « Couper le son ».
 
+### Q88. Taille des cartes de Saint-Antonin-Noble-Val et de la Grésigne (jalon M10-bis)
+
+- **Statut** : ouverte
+- **GDD** : § Vision et identité : « Vaour seul, environ 3,5 km × 3,5 km » ; § Départ d'un joueur : cellules d'environ 25 m. Les deux autres cartes sont hors GDD.
+- **Question** : quelle emprise et quelle grille pour les nouvelles cartes ?
+- **Défaut** : 2 km × 2 km, cellules de 25 m comme sur Vaour, soit 80 × 80 cellules (`gameConfig.maps`). Saint-Antonin-Noble-Val est centrée sur son nœud `place` (OSM 395833581), la Grésigne sur le centroïde du polygone de la forêt domaniale (chemin OSM 355261764). Conséquence : la carte fait 33 % de la surface de Vaour, et 80 cellules à 20 cellules par tour font 4 tours d'infanterie sur route en ligne droite, contre 7 sur Vaour (GDD § Types et coûts), sans que les 36 tours de la partie changent.
+
+### Q89. Lieu clé d'une carte qui n'est pas centrée sur un lieu (jalon M10-bis)
+
+- **Statut** : ouverte
+- **GDD** : § Vision et identité : « Position de Vaour : au centre de la carte, gros pôle économique et enjeu de la partie » ; Vaour a ses propres bonus (+25 troupes, +20 Argent, garnison 150) et départage le classement (Q50).
+- **Question** : sur la Grésigne, centrée sur une forêt et non sur un lieu, qui tient le rôle de Vaour, et la règle « au centre » s'applique-t-elle ?
+- **Défaut** : le lieu clé (type `vaour` dans le fichier, mêmes règles que Vaour) est le lieu nommé le plus proche du centroïde dans la grille : **Pont du Renard** (`place=locality`, OSM 13539112276), à 945 m à l'ouest, en bordure de carte (cellule 2, 38). C'est le seul lieu nommé du carré. La validation exige toujours un seul lieu clé ; « à moins de 5 cellules du centre » ne vaut que pour une carte centrée sur un nœud `place` (Vaour, Saint-Antonin-Noble-Val), dont ce nœud doit être le lieu clé. Une carte centrée sur le centroïde d'un chemin (`meta.center.osmType` vaut `way`) n'a pas cette exigence.
+
+### Q90. Nombre de joueurs conseillé par carte (jalon M10-bis)
+
+- **Statut** : ouverte
+- **GDD** : § Vision et identité : 2 à 8 joueurs ; § Départ : QG « à au moins 800 m à 1 km d'un autre QG » (800 m, DÉFAUT Q1), placement secret et simultané.
+- **Question** : combien de joueurs une carte de 2 km peut-elle accueillir ?
+- **Défaut** : l'espacement reste celui de Q1 (800 m, soit 32 cellules), sur toutes les cartes. Comme personne ne range les QG au mieux en secret, la capacité se mesure en posant les QG un à un dans un ordre tiré au sort jusqu'à ce qu'il n'y ait plus de place (2 000 essais, graine fixe, `pnpm --filter mapgen report`). Le minimum observé est la capacité « sûre » : Vaour 14 (jusqu'à 22), Saint-Antonin-Noble-Val 4 (jusqu'à 9), Grésigne 4 (jusqu'à 9). Nombre conseillé : **2 à 8 sur Vaour, 2 à 4 sur Saint-Antonin-Noble-Val et sur la Grésigne**. Au-delà de 4, une partie peut se retrouver sans place pour le dernier QG si les premiers sont mal répartis (4 essais sur 2 000 à Saint-Antonin, 5 à la Grésigne, s'arrêtent à 4 QG).
+
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).

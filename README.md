@@ -110,17 +110,21 @@ Le bouton « Réglages » (accueil et menu de la partie) ouvre : motifs daltonie
 
 ## Données cartographiques
 
-La carte de Vaour (140 × 140 cellules de 25 m) est produite par `packages/mapgen` :
+Trois cartes en cellules de 25 m sont produites par `packages/mapgen` (détails, requêtes et identifiants OpenStreetMap dans [`packages/mapgen/README.md`](packages/mapgen/README.md)) : Vaour (140 × 140, carte du GDD), Saint-Antonin-Noble-Val et la forêt de la Grésigne (80 × 80, soit 2 km de côté ; jalon M10-bis, le choix de la carte en partie arrive avec la PR suivante) :
 
-- les données brutes sont commitées dans `packages/mapgen/data/raw/`, avec leur date de récupération dans `metadata.json` ;
-- la carte générée est `packages/mapgen/maps/vaour.json`, régénérée à l'identique sans réseau ;
-- l'aperçu est `docs/refs/map-preview.png`.
+- les données brutes sont commitées dans `packages/mapgen/data/raw/<carte>/`, avec leur date de récupération dans `metadata.json` ;
+- les cartes générées sont `packages/mapgen/maps/<carte>.json`, régénérées à l'identique sans réseau ;
+- les aperçus sont `docs/refs/map-preview.png` (Vaour), `map-preview-saint-antonin.png` et `map-preview-gresigne.png`.
 
 ![Aperçu de la carte de Vaour](docs/refs/map-preview.png)
 
+| Saint-Antonin-Noble-Val                                                       | Forêt de la Grésigne                                         |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| ![Aperçu de Saint-Antonin-Noble-Val](docs/refs/map-preview-saint-antonin.png) | ![Aperçu de la Grésigne](docs/refs/map-preview-gresigne.png) |
+
 Sources et licences :
 
-- routes, forêts, cours d'eau, ponts, lieux et bâtiments : © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright), sous licence [ODbL](https://opendatacommons.org/licenses/odbl/). `vaour.json` est une base de données dérivée, elle aussi sous ODbL ;
+- routes, forêts, cours d'eau, ponts, lieux et bâtiments : © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright), sous licence [ODbL](https://opendatacommons.org/licenses/odbl/). chaque fichier de carte est une base de données dérivée, elle aussi sous ODbL ;
 - relief : IGN RGE ALTI®, via le service d'altimétrie de la Géoplateforme, sous [Licence Ouverte Etalab 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
 
 Toute carte distribuée doit porter ces mentions.

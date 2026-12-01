@@ -177,7 +177,10 @@ const elevations = Array.from({ length: 400 }, (_, i) => {
 
 const inputs: MapInputs = {
   grid,
+  name: 'Vaour',
+  projection: 'Équirectangulaire locale centrée sur le nœud place de Vaour',
   center,
+  keyPlaceOsmId: center.osmId,
   elements,
   buildings,
   elevations,

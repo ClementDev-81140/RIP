@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "width": 80,
+  "height": 80,
+  "sources": [
+    {
+      "name": "OpenStreetMap",
+      "license": "Open Database License (ODbL) 1.0",
+      "attribution": "© les contributeurs d’OpenStreetMap, https://www.openstreetmap.org/copyright",
+      "dataDate": "2026-12-01T07:11:36Z"
+    }
+  ],
+  "buildings": [
+    [306095122,76.426,78.13,0.487,0.758,0.1402],
+    [315494923,75.502,69.779,0.152,0.231,-0.8029],
+    [315495136,78.673,70.213,0.298,0.492,-0.165],
+    [315495454,73.183,78.266,0.229,0.432,1.3164],
+    [315496105,79.686,73.32,0.142,0.243,0.0183]
+  ]
+}

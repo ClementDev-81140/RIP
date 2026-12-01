@@ -1,0 +1,32 @@
+{
+  "retrievedAt": "2026-12-01T07:14:09.654Z",
+  "grid": {
+    "width": 80,
+    "height": 80,
+    "cellSizeMeters": 25
+  },
+  "center": {
+    "lat": 44.1527778,
+    "lon": 1.7558333,
+    "osmId": 395833581
+  },
+  "overpass": {
+    "endpoints": [
+      "https://overpass-api.de/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    ],
+    "placeQuery": "[out:json][timeout:60];area[\"ISO3166-2\"=\"FR-82\"]->.tarnetgaronne;node[\"place\"][\"name\"=\"Saint-Antonin-Noble-Val\"](area.tarnetgaronne);out;",
+    "featuresQuery": "[out:json][timeout:180];\nis_in(44.1527778,1.7558333)->.containing;\n(\n  way[\"highway\"](44.141536,1.740165,44.164019,1.771501);\n  way[\"landuse\"=\"forest\"](44.141536,1.740165,44.164019,1.771501);\n  relation[\"landuse\"=\"forest\"](44.141536,1.740165,44.164019,1.771501);\n  way[\"natural\"=\"wood\"](44.141536,1.740165,44.164019,1.771501);\n  relation[\"natural\"=\"wood\"](44.141536,1.740165,44.164019,1.771501);\n  way[\"waterway\"](44.141536,1.740165,44.164019,1.771501);\n  node[\"place\"](44.141536,1.740165,44.164019,1.771501);\n  way(pivot.containing)[\"landuse\"=\"forest\"];\n  relation(pivot.containing)[\"landuse\"=\"forest\"];\n  way(pivot.containing)[\"natural\"=\"wood\"];\n  relation(pivot.containing)[\"natural\"=\"wood\"];\n);\nout geom;",
+    "buildingsQuery": "[out:json][timeout:180][bbox:44.141536,1.740165,44.164019,1.771501];\n(\n  node[\"building\"];\n  way[\"building\"];\n  relation[\"building\"];\n);\nout center;"
+  },
+  "elevation": {
+    "endpoint": "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json",
+    "resource": "ign_rge_alti_wld",
+    "sampling": "centre de chaque cellule, ligne par ligne depuis le nord-ouest",
+    "batchSize": 5000
+  },
+  "buildingFootprints": {
+    "retrievedAt": "2026-12-01T07:14:23.890Z",
+    "query": "[out:json][timeout:180];way(id:…);out geom; — les 1581 chemins de overpass-buildings.json"
+  }
+}

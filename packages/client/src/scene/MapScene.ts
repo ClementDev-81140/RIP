@@ -27,6 +27,8 @@ import {
   gameScale,
   lodFor,
   panBy,
+  scaleY,
+  squashFor,
   wheelFactor,
   zoomAt,
   type Camera,
@@ -90,6 +92,14 @@ export class MapScene {
   private brokenNode: Container | null = null;
   private targetNodes: Container[] = [];
   private pingNode: Container | null = null;
+  /** Réglages d'affichage (jalon M10) et ce qu'il faut pour redessiner quand ils changent. */
+  private patterns = false;
+  private tilted = false;
+  private textScale = 1;
+  private owners: Uint8Array | null = null;
+  private blocks: readonly BattalionBlock[] = [];
+  private buildingLayer: BuildingLayer | null = null;
+  private buildingNode: Container | null = null;
   /** Appelé au clic (sans glisser) sur une cellule de la carte. */
   /** Clic sur une cellule ; `shift` : touche Maj enfoncée (point de passage). */
   onCellClick:
@@ -147,7 +157,9 @@ export class MapScene {
     // Ponts dans la couche « Rivières et ponts » (GDD), assez grands pour dépasser de la route.
     layers.water.addChild(buildWater(map), buildBridges(map));
     layers.roads.addChild(roads);
-    layers.places.addChild(buildBuildings(buildingLayer));
+    this.buildingLayer = buildingLayer;
+    this.buildingNode = buildBuildings(buildingLayer);
+    layers.places.addChild(this.buildingNode);
     this.labels = buildPlaceLabels(map);
     for (const label of this.labels) layers.places.addChild(label.node);
     this.perLod = [forests];
@@ -173,8 +185,9 @@ export class MapScene {
       }
       this.territoryNodes = null;
     }
-    if (owners === null) return;
-    const territories = buildTerritories(map, Uint8Array.from(owners));
+    this.owners = owners === null ? null : Uint8Array.from(owners);
+    if (this.owners === null) return;
+    const territories = buildTerritories(map, this.owners, this.patterns);
     layers.territories.addChild(
       territories.fill,
       territories.outline.game,
@@ -202,8 +215,9 @@ export class MapScene {
   setBattalions(blocks: readonly BattalionBlock[]): void {
     const { layers } = this;
     if (!layers) return;
+    this.blocks = blocks;
     this.battalionNode?.destroy();
-    this.battalionNode = buildBattalionBlocks(blocks);
+    this.battalionNode = buildBattalionBlocks(blocks, this.patterns);
     layers.battalions.addChild(this.battalionNode);
   }
 
@@ -287,10 +301,39 @@ export class MapScene {
     this.fog.update(visible);
   }
 
+  /** Motifs daltoniens sur les territoires et les bataillons (jalon M10, Q83). */
+  setPatterns(on: boolean): void {
+    if (on === this.patterns) return;
+    this.patterns = on;
+    if (this.owners) this.setOwners(this.owners);
+    this.setBattalions(this.blocks);
+  }
+
+  /** Caméra légèrement inclinée (jalon M10, Q84) : sol tassé, bâtiments plus hauts. */
+  setTilt(on: boolean): void {
+    if (on === this.tilted) return;
+    this.tilted = on;
+    const { layers, buildingLayer } = this;
+    if (layers && buildingLayer) {
+      const index = this.buildingNode ? layers.places.getChildIndex(this.buildingNode) : 0;
+      this.buildingNode?.destroy({ children: true });
+      this.buildingNode = buildBuildings(buildingLayer, on ? theme.tilt.buildingLift : 1);
+      layers.places.addChildAt(this.buildingNode, index);
+    }
+    this.setCamera({ ...this.camera, squash: on ? squashFor(theme.tilt.degrees) : 1 });
+  }
+
+  /** Taille du texte des noms de lieux (réglage d'accessibilité). */
+  setTextScale(scale: number): void {
+    this.textScale = scale;
+    this.setCamera(this.camera);
+  }
+
   /** Centre la vue sur une cellule, en vue de jeu. */
   centerOn(cell: Point): void {
     const U = theme.worldPxPerCell;
     this.setCamera({
+      ...this.camera,
       centerX: (cell.x + 0.5) * U,
       centerY: (cell.y + 0.5) * U,
       scale: Math.max(this.camera.scale, gameScale(this.viewport())),
@@ -305,7 +348,7 @@ export class MapScene {
     const { scale } = this.camera;
     const cell = {
       x: Math.floor((x - this.world.position.x) / scale / U),
-      y: Math.floor((y - this.world.position.y) / scale / U),
+      y: Math.floor((y - this.world.position.y) / scaleY(this.camera) / U),
     };
     return cell.x >= 0 && cell.y >= 0 && cell.x < map.width && cell.y < map.height ? cell : null;
   }
@@ -322,19 +365,23 @@ export class MapScene {
       ? { x: (vaour.cell.x + 0.5) * U, y: (vaour.cell.y + 0.5) * U }
       : { x: this.worldSize.width / 2, y: this.worldSize.height / 2 };
     const scale = view === 'game' ? gameScale(this.viewport()) : 0;
-    this.setCamera({ centerX: center.x, centerY: center.y, scale });
+    this.setCamera({ ...this.camera, centerX: center.x, centerY: center.y, scale });
   }
 
   private setCamera(camera: Camera): void {
     const viewport = this.viewport();
     this.camera = clampCamera(camera, viewport, this.worldSize);
     const { centerX, centerY, scale } = this.camera;
-    this.world.scale.set(scale);
+    const vertical = scaleY(this.camera);
+    this.world.scale.set(scale, vertical);
     this.world.position.set(
       viewport.width / 2 - centerX * scale,
-      viewport.height / 2 - centerY * scale,
+      viewport.height / 2 - centerY * vertical,
     );
-    for (const label of this.labels) label.node.scale.set(1 / scale);
+    // Noms de lieux droits et à taille constante, même en vue inclinée.
+    for (const label of this.labels) {
+      label.node.scale.set(this.textScale / scale, this.textScale / vertical);
+    }
     const lod = lodFor(this.camera, viewport);
     if (lod !== this.lod) {
       this.lod = lod;

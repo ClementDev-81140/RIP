@@ -3,6 +3,7 @@
  * classement (territoire, QG tenus, villages, Vaour ; éliminés derrière). La carte reste visible
  * derrière, sans brouillard.
  */
+import { useState } from 'react';
 import type { ClientMessage, GameView, RoomView } from '@rip/shared';
 import {
   outcomeTitle,
@@ -29,6 +30,24 @@ export function EndScreen({
   const ranking = outcome?.ranking ?? view.ranking ?? [];
   const self = view.players.findIndex((p) => p.id === room.you);
   const title = outcome ? outcomeTitle(outcome, self, names) : 'Fin de partie';
+  // « Voir la carte » : le classement se replie pour regarder les territoires de la fin.
+  const [folded, setFolded] = useState(false);
+  if (folded) {
+    return (
+      <div className="pointer-events-none absolute right-0 bottom-[150px] left-0 flex justify-center">
+        <Button
+          primary
+          className="pointer-events-auto"
+          data-testid="end-show"
+          onClick={() => {
+            setFolded(false);
+          }}
+        >
+          {title} · Voir le classement
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
       <Panel label="Fin de partie" className="w-[500px] max-w-full">
@@ -67,15 +86,26 @@ export function EndScreen({
               );
             })}
           </ol>
-          <Button
-            primary
-            className="w-full"
-            onClick={() => {
-              send({ type: 'leaveRoom' });
-            }}
-          >
-            Retour à l’accueil
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              className="flex-1"
+              data-testid="end-hide"
+              onClick={() => {
+                setFolded(true);
+              }}
+            >
+              Voir la carte
+            </Button>
+            <Button
+              primary
+              className="flex-1"
+              onClick={() => {
+                send({ type: 'leaveRoom' });
+              }}
+            >
+              Retour à l’accueil
+            </Button>
+          </div>
         </div>
       </Panel>
     </div>

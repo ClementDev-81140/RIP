@@ -23,6 +23,7 @@ pnpm install
 | `pnpm --filter @rip/client dev`         | Client en développement (port 5173), qui relaie `/socket.io` vers le serveur      |
 | `pnpm --filter @rip/client e2e`         | Test de bout en bout : deux navigateurs jouent une partie accélérée (Chromium)    |
 | `pnpm --filter @rip/client e2e:solo`    | Test de bout en bout du jalon M9 : solo contre des bots, mode asynchrone accéléré |
+| `pnpm --filter @rip/client e2e:huit`    | Test de bout en bout du jalon M10 : partie à 8 joueurs, réglages d'accessibilité  |
 | `pnpm --filter @rip/client capture`     | Captures `docs/refs/rendu/client-*.png` de la démonstration (Playwright)          |
 | `pnpm --filter @rip/server start`       | Serveur compilé (après `pnpm build`)                                              |
 | `pnpm --filter @rip/server db:migrate`  | Crée ou met à jour les tables PostgreSQL (`DATABASE_URL`)                         |
@@ -100,6 +101,12 @@ Pour voir une partie asynchrone se jouer en quelques secondes : `RIP_CLOCK_SCALE
 Le test de bout en bout (`pnpm --filter @rip/client e2e`, environ 3 à 5 minutes) demande Chromium : `npx playwright install chromium` dans `packages/client`, avec ses bibliothèques système. Il ne tourne pas en CI. `--captures` écrit les captures `docs/refs/salons/m4-*.png` `docs/refs/bataillons/m5-*.png` et `docs/refs/combat/m6-*.png`. Sur une machine lente, `E2E_TIME_SCALE=5` allonge les tours (6 s au lieu de 3 s).
 
 `pnpm --filter @rip/client e2e:solo` (environ 4 minutes) joue une partie solo contre 4 bots jusqu'au classement, puis une partie solo asynchrone avec une horloge accélérée : minuteur à l'heure de Paris, ordre durable, onglet fermé pendant la résolution, reprise par « Mes parties », rejeu du tour. `--captures` écrit `docs/refs/m9/*.png`.
+
+`pnpm --filter @rip/client e2e:huit` (environ 3 minutes) joue une partie à 8 joueurs (un humain et 7 bots) jusqu'au classement, en passant par les réglages : taille du texte, motifs daltoniens (8 motifs distincts), animations réduites, caméra inclinée. `--captures` écrit `docs/refs/m10/*.png` : carte et vue de jeu avec et sans motifs, vue de dessus et vue inclinée, et leurs versions simulées en protanopie, deutéranopie et tritanopie.
+
+## Réglages et accessibilité
+
+Le bouton « Réglages » (accueil et menu de la partie) ouvre : motifs daltoniens (un motif de remplissage et un contour par joueur), taille du texte (3 crans, interface seule), animations réduites (suit d'abord le réglage du système), caméra inclinée (vue de dessus par défaut), volume des sons (30 % par défaut) et coupure. Les réglages restent dans le navigateur. Les sons sont synthétisés dans le navigateur, sans fichier : voir [`docs/refs/sons/SOURCES.md`](docs/refs/sons/SOURCES.md).
 
 ## Données cartographiques
 

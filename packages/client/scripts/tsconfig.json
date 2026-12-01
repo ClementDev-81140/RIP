@@ -5,5 +5,5 @@
     "types": ["node"],
     "lib": ["ES2023", "DOM"]
   },
-  "include": [".", "../src/map"]
+  "include": [".", "../src/map", "../src/a11y"]
 }

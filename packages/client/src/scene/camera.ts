@@ -1,6 +1,8 @@
 /**
  * Caméra 2D vue de dessus : centre (en unités du monde) et échelle (pixels d'écran par unité).
  * Fonctions pures, sans Pixi : zoom autour d'un point, déplacement, limites aux bords de la carte.
+ * Caméra inclinée (jalon M10, Q84) : le sol est tassé verticalement de `squash` (cosinus de
+ * l'inclinaison) ; 1 en vue de dessus.
  */
 import { theme, type Lod } from '../theme.ts';
 
@@ -8,7 +10,15 @@ export interface Camera {
   readonly centerX: number;
   readonly centerY: number;
   readonly scale: number;
+  /** Tassement vertical du sol (1 : vue de dessus). */
+  readonly squash?: number | undefined;
 }
+
+/** Échelle verticale à l'écran (pixels par unité du monde). */
+export const scaleY = (camera: Camera): number => camera.scale * (camera.squash ?? 1);
+
+/** Tassement d'une inclinaison en degrés depuis la verticale. */
+export const squashFor = (degrees: number): number => Math.cos((degrees * Math.PI) / 180);
 
 export interface Viewport {
   readonly width: number;
@@ -47,14 +57,16 @@ export function lodFor(camera: Camera, viewport: Viewport): Lod {
 export function clampCamera(camera: Camera, viewport: Viewport, world: WorldSize): Camera {
   const { min, max } = scaleLimits(viewport, world);
   const scale = Math.min(max, Math.max(min, camera.scale));
-  const clampAxis = (center: number, screen: number, size: number) => {
-    const half = screen / scale / 2;
+  const squash = camera.squash ?? 1;
+  const clampAxis = (center: number, screen: number, size: number, axisScale: number) => {
+    const half = screen / axisScale / 2;
     return half * 2 >= size ? size / 2 : Math.min(size - half, Math.max(half, center));
   };
   return {
     scale,
-    centerX: clampAxis(camera.centerX, viewport.width, world.width),
-    centerY: clampAxis(camera.centerY, viewport.height, world.height),
+    squash,
+    centerX: clampAxis(camera.centerX, viewport.width, world.width, scale),
+    centerY: clampAxis(camera.centerY, viewport.height, world.height, scale * squash),
   };
 }
 
@@ -62,7 +74,7 @@ export function clampCamera(camera: Camera, viewport: Viewport, world: WorldSize
 export function screenToWorld(camera: Camera, viewport: Viewport, sx: number, sy: number) {
   return {
     x: camera.centerX + (sx - viewport.width / 2) / camera.scale,
-    y: camera.centerY + (sy - viewport.height / 2) / camera.scale,
+    y: camera.centerY + (sy - viewport.height / 2) / scaleY(camera),
   };
 }
 
@@ -78,11 +90,13 @@ export function zoomAt(
   const anchor = screenToWorld(camera, viewport, sx, sy);
   const { min, max } = scaleLimits(viewport, world);
   const scale = Math.min(max, Math.max(min, camera.scale * factor));
+  const squash = camera.squash ?? 1;
   return clampCamera(
     {
       scale,
+      squash,
       centerX: anchor.x - (sx - viewport.width / 2) / scale,
-      centerY: anchor.y - (sy - viewport.height / 2) / scale,
+      centerY: anchor.y - (sy - viewport.height / 2) / (scale * squash),
     },
     viewport,
     world,
@@ -101,7 +115,7 @@ export function panBy(
     {
       ...camera,
       centerX: camera.centerX - dxScreen / camera.scale,
-      centerY: camera.centerY - dyScreen / camera.scale,
+      centerY: camera.centerY - dyScreen / scaleY(camera),
     },
     viewport,
     world,

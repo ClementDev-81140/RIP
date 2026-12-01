@@ -29,6 +29,7 @@ import type { DemoBattalion } from '../fixtures/demo.ts';
 import { theme, type Lod } from '../theme.ts';
 import { regionOutlines, signedArea } from './contours.ts';
 import { forestDots } from './forest.ts';
+import { playerFillPattern, strokePlayerOutline } from './patternFill.ts';
 import { smoothNetwork, type Point } from './polylines.ts';
 import { reliefImage, type RgbaImage } from './relief.ts';
 
@@ -266,6 +267,7 @@ function insideLoop(p: Point, loop: readonly Point[]): boolean {
 export function buildTerritories(
   map: GameMap,
   owners: Uint8Array,
+  patterns = false,
 ): { fill: Graphics; outline: PerLod<Graphics> } {
   const { toleranceCells, smoothingPasses } = theme.territories.contour;
   const players = [...new Set(owners)].filter((p) => p !== 0).sort((a, b) => a - b);
@@ -283,14 +285,30 @@ export function buildTerritories(
     // Sens horaire : bord extérieur ; sens inverse : enclave, rattachée au bord qui la contient.
     const outers = loops.filter((loop) => signedArea(loop) > 0);
     const holes = loops.filter((loop) => signedArea(loop) < 0);
-    for (const outer of outers) {
-      fill.poly(flat(outer)).fill({ color, alpha: theme.territories.fillAlpha });
-      const inner = holes.filter((hole) => insideLoop(hole[0] as Point, outer));
-      if (inner.length === 0) continue;
-      for (const hole of inner) fill.poly(flat(hole));
-      fill.cut();
-    }
+    const area = (style: { fill?: ReturnType<typeof playerFillPattern>; alpha: number }) => {
+      for (const outer of outers) {
+        fill.poly(flat(outer)).fill({ color, ...style });
+        const inner = holes.filter((hole) => insideLoop(hole[0] as Point, outer));
+        if (inner.length === 0) continue;
+        for (const hole of inner) fill.poly(flat(hole));
+        fill.cut();
+      }
+    };
+    area({ alpha: theme.territories.fillAlpha });
+    // Motif daltonien (jalon M10, Q83) : par-dessus l'aplat, dans la couleur du joueur.
+    if (patterns) area({ fill: playerFillPattern(player), alpha: theme.patterns.alpha });
     for (const lod of ['game', 'strategic'] as const) {
+      if (patterns) {
+        strokePlayerOutline(
+          outline[lod],
+          loops,
+          player,
+          color,
+          theme.patterns.outlineCells[lod] * U,
+          theme.territories.outlineAlpha,
+        );
+        continue;
+      }
       for (const loop of loops) outline[lod].poly(flat(loop));
       outline[lod].stroke({
         width: theme.territories.outlineCells[lod] * U,
@@ -350,7 +368,7 @@ function hull(points: readonly Point[]): Point[] {
 }
 
 /** Bâtiments : ombre portée, face sombre puis toit clair, du nord au sud. */
-export function buildBuildings(layer: BuildingLayer): Container {
+export function buildBuildings(layer: BuildingLayer, lift = 1): Container {
   if (layer.schemaVersion !== BUILDING_LAYER_SCHEMA_VERSION) {
     throw new Error(
       `Version de la couche des bâtiments non prise en charge : ${String(layer.schemaVersion)}.`,
@@ -367,6 +385,7 @@ export function buildBuildings(layer: BuildingLayer): Container {
     const height =
       (style.heightBaseCells + style.heightPerSqrtAreaCells * Math.sqrt(width * length)) *
       (1 + variation) *
+      lift *
       U;
     const base = rectCorners(cx, cy, width, length, angle);
     const roof = shift(base, 0, -height);
@@ -376,7 +395,8 @@ export function buildBuildings(layer: BuildingLayer): Container {
       (_, i) => style.shadowSteps - i,
     );
     for (const step of steps) {
-      const reach = (height * step) / style.shadowSteps;
+      // L'ombre au sol ne s'allonge pas avec l'inclinaison : seule la façade monte.
+      const reach = (height * step) / style.shadowSteps / lift;
       shadows
         .poly(
           flat(

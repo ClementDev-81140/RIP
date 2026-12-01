@@ -69,6 +69,8 @@ export interface HudProps {
   readonly menuLabel?: string;
   readonly units?: HudUnits | undefined;
   readonly build?: HudBuild | undefined;
+  /** Partie finie : plus d'ordres, la barre d'unités et la jauge s'effacent. */
+  readonly idle?: boolean | undefined;
 }
 
 const whole = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
@@ -86,6 +88,7 @@ export function Hud({
   menuLabel = 'Menu',
   units,
   build,
+  idle = false,
 }: HudProps) {
   const { turn, victoryThreshold, territoryShare, troops, troopCapacity } = data;
   const locked: readonly BattalionType[] = data.limits?.lockedTypes ?? LOCKED;
@@ -125,12 +128,16 @@ export function Hud({
         type="button"
         disabled={onMenu === undefined}
         onClick={onMenu}
+        data-testid="menu"
         className={`${caps} pointer-events-auto absolute top-[30px] right-[28px] rounded-lg bg-[var(--hud-button)] px-[19px] py-[9px] text-[15px] text-[var(--hud-button-text)]`}
       >
         {menuLabel}
       </button>
 
-      <div className="absolute right-0 bottom-[30px] left-0 flex items-end justify-center gap-[6px]">
+      <div
+        hidden={idle}
+        className="absolute right-0 bottom-[30px] left-0 flex items-end justify-center gap-[6px]"
+      >
         <nav
           aria-label="Unités et validation"
           className="pointer-events-auto flex items-stretch gap-[14px] rounded-[14px] bg-[var(--hud-bar)] p-[14px] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"

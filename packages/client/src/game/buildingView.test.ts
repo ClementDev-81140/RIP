@@ -13,7 +13,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   bridgeTargets,
-  buildableCells,
   buildingSprites,
   heavyActions,
   heavyOptions,
@@ -195,31 +194,6 @@ describe('menu du génie', () => {
     expect(lightOptions(poor, battalion()).find((o) => o.type === 'bridge')?.problem).toMatch(
       /Argent/,
     );
-  });
-});
-
-describe('cellules où bâtir', () => {
-  it('son territoire seulement, hors eau, lieux, QG et structures, loin des bâtiments', () => {
-    const map = testMap();
-    const v = view({
-      buildings: [building({ cell: at(3, 5) })],
-      structures: [structure({ cells: [at(8, 8)] })],
-    });
-    const cells = buildableCells(v, owners(), map);
-    expect(cells[at(12, 5)]).toBe(0); // territoire ennemi
-    expect(cells[at(10, 5)]).toBe(0); // rivière
-    expect(cells[at(2, 2)]).toBe(0); // QG
-    expect(cells[at(8, 8)]).toBe(0); // structure
-    expect(cells[at(5, 5)]).toBe(0); // à moins de 6 cellules de la ferme
-    expect(cells[at(9, 5)]).toBe(1); // à 6 cellules pile
-    expect(cells[at(9, 0)]).toBe(1);
-  });
-
-  it('rien pour un spectateur ou sans propriétaires', () => {
-    expect(buildableCells(view({ own: null }), owners(), testMap()).every((c) => c === 0)).toBe(
-      true,
-    );
-    expect(buildableCells(view(), null, testMap()).every((c) => c === 0)).toBe(true);
   });
 });
 

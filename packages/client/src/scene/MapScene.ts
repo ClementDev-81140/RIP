@@ -43,6 +43,7 @@ import { createLayers, type LayerId } from './layers.ts';
 import {
   buildBrokenBridges,
   buildCellHighlight,
+  buildPlacementGhost,
   buildHeavyWorks,
   buildLightWorks,
   buildTargetRings,
@@ -105,6 +106,14 @@ export class MapScene {
   onCellClick:
     ((cell: Point, modifiers: { readonly shift: boolean; readonly alt: boolean }) => void) | null =
     null;
+  /**
+   * Cellule sous la souris (sans bouton enfoncé), `null` quand elle quitte la carte ; `screen` :
+   * position du pointeur dans le canevas. Appelé seulement quand la cellule change.
+   */
+  onCellHover: ((cell: Point | null, screen: { x: number; y: number }) => void) | null = null;
+  /** Clic droit sans glisser (annuler un mode). */
+  onCancel: (() => void) | null = null;
+  private ghostNode: Container | null = null;
 
   /** Monte la scène dans `host`. Résout quand la première image est prête. */
   async mount(host: HTMLElement, options: MapSceneOptions): Promise<void> {
@@ -278,6 +287,24 @@ export class MapScene {
     for (const node of this.targetNodes) layers.orders.addChild(node);
   }
 
+  /** Silhouette du placement sur ces cellules (verte ou rouge) ; `null` pour l'ôter. */
+  setGhost(
+    ghost: {
+      readonly cells: readonly number[];
+      readonly valid: boolean;
+      /** Écart minimal à tracer autour (bâtiment lourd), en cellules. */
+      readonly spacing: number | null;
+    } | null,
+  ): void {
+    const { layers, map } = this;
+    if (!layers || !map) return;
+    this.ghostNode?.destroy();
+    this.ghostNode = null;
+    if (!ghost || ghost.cells.length === 0) return;
+    this.ghostNode = buildPlacementGhost(ghost.cells, ghost.valid, map.width, ghost.spacing);
+    layers.orders.addChild(this.ghostNode);
+  }
+
   /** Remplace les pings affichés (jalon M8). */
   setPings(pings: readonly PingMarker[]): void {
     const { layers } = this;
@@ -414,16 +441,32 @@ export class MapScene {
       );
     };
     // Clic : un seul doigt ou bouton, relâché sans avoir glissé.
-    let press: { x: number; y: number; moved: boolean } | null = null;
+    let press: { x: number; y: number; moved: boolean; button: number } | null = null;
+    let hovered: string | null = null;
+    const hover = (event: PointerEvent | WheelEvent | null) => {
+      const point = event ? local(event) : { x: -1, y: -1 };
+      const cell = event ? this.cellAt(point.x, point.y) : null;
+      const key = cell ? `${String(cell.x)},${String(cell.y)}` : null;
+      if (key === hovered) return;
+      hovered = key;
+      this.onCellHover?.(cell, point);
+    };
     const onDown = (event: PointerEvent) => {
       canvas.setPointerCapture(event.pointerId);
       const point = local(event);
       this.pointers.set(event.pointerId, point);
-      press = this.pointers.size === 1 && event.button === 0 ? { ...point, moved: false } : null;
+      press =
+        this.pointers.size === 1 && (event.button === 0 || event.button === 2)
+          ? { ...point, moved: false, button: event.button }
+          : null;
     };
     const onMove = (event: PointerEvent) => {
       const previous = this.pointers.get(event.pointerId);
-      if (previous === undefined) return;
+      if (previous === undefined) {
+        // Survol sans bouton : la silhouette du placement suit le curseur.
+        if (event.pointerType !== 'touch') hover(event);
+        return;
+      }
       const current = local(event);
       if (press && Math.hypot(current.x - press.x, current.y - press.y) > CLICK_TOLERANCE_PX) {
         press.moved = true;
@@ -475,16 +518,35 @@ export class MapScene {
       if (press && !press.moved && event.type === 'pointerup' && this.pointers.size === 0) {
         const { x, y } = local(event);
         const cell = this.cellAt(x, y);
-        if (cell) this.onCellClick?.(cell, { shift: event.shiftKey, alt: event.altKey });
+        if (press.button === 2) this.onCancel?.();
+        else if (cell) this.onCellClick?.(cell, { shift: event.shiftKey, alt: event.altKey });
       }
       press = null;
+      if (event.pointerType !== 'touch' && event.type === 'pointerup') hover(event);
+    };
+    const onLeave = () => {
+      hover(null);
+    };
+    // Le clic droit annule un mode : pas de menu du navigateur sur la carte.
+    const onContext = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+    // La caméra bouge sous un curseur immobile : la cellule survolée change aussi.
+    const onWheelHover = (event: WheelEvent) => {
+      hover(event);
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerup', onUp);
     canvas.addEventListener('pointercancel', onUp);
+    canvas.addEventListener('pointerleave', onLeave);
+    canvas.addEventListener('contextmenu', onContext);
+    canvas.addEventListener('wheel', onWheelHover, { passive: true });
     this.cleanups.push(() => {
+      canvas.removeEventListener('pointerleave', onLeave);
+      canvas.removeEventListener('contextmenu', onContext);
+      canvas.removeEventListener('wheel', onWheelHover);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);

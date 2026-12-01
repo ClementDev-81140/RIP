@@ -10,7 +10,13 @@ export {
 } from './battalions.ts';
 export { areHostile, artilleryLossShare, isFlanked, simplePower } from './combat.ts';
 export { freshCombatFields } from './battalionOrders.ts';
-export { bridgeSpan, buildQuote } from './buildingOrders.ts';
+export {
+  bridgeSpan,
+  buildQuote,
+  lightQuote,
+  type BuildSiteState,
+  type EngineerBattalion,
+} from './buildingOrders.ts';
 export {
   activeOf,
   copiesOf,

@@ -319,9 +319,10 @@ async function moveTo(
 }
 
 /**
- * Lance un bâtiment lourd par le menu BÂTIR : choisit `type`, puis clique les cellules `targets`
- * jusqu'à ce que le serveur accepte (une cellule trop proche d'un bâtiment ou d'un lieu est
- * refusée). Renvoie la cellule acceptée.
+ * Lance un bâtiment lourd en le posant sur la carte (retour de bêta) : choisit `type` dans le menu
+ * BÂTIR (le menu se replie, la silhouette suit le curseur), survole les cellules `targets` et
+ * clique la première que la silhouette dit possible (verte). Renvoie la cellule acceptée par le
+ * serveur, l'état du menu après le choix et la première raison de refus lue en chemin.
  */
 async function buildAt(
   page: Page,
@@ -330,26 +331,46 @@ async function buildAt(
   targets: readonly number[],
   hq: number,
   captureName?: string,
-): Promise<number> {
+): Promise<{ cell: number; collapsed: boolean; refusal: string | null }> {
   if (!(await page.getByTestId('build-menu').isVisible())) {
     await page.getByTestId('build-open').click();
     await page.getByTestId('build-menu').waitFor();
   }
-  for (const [i, cell] of targets.slice(0, 16).entries()) {
+  if ((await page.getByTestId(`build-${type}`).getAttribute('aria-pressed')) !== 'true') {
     await page.getByTestId(`build-${type}`).click();
-    if (i === 0 && captureName !== undefined) await capture(page, captureName, buildingCaptureDir);
+  }
+  const collapsed =
+    (await page.getByTestId('build-menu').getAttribute('data-collapsed')) === 'true';
+  let refusal: string | null = null;
+  for (const [i, cell] of targets.slice(0, 24).entries()) {
     const { x, y } = screenOf(cell, hq);
+    await page.mouse.move(x, y);
+    const tip = page.getByTestId('placement-tip');
+    await tip.waitFor({ timeout: 2000 });
+    if (i === 0 && captureName !== undefined) await capture(page, captureName, buildingCaptureDir);
+    if ((await tip.getAttribute('data-valid')) !== 'true') {
+      refusal ??= await tip.textContent();
+      continue;
+    }
     const before = frames.length;
     await page.mouse.click(x, y);
     await page.waitForTimeout(500);
     // Réponse immédiate du serveur à l'ordre : le tour a pu se résoudre et vider l'attente.
-    if (acceptedSince(frames, before)) return cell;
+    if (acceptedSince(frames, before)) return { cell, collapsed, refusal };
   }
   throw new Error('Aucune cellule acceptée pour bâtir.');
 }
 
+/** Ferme tout ce qui est ouvert : Échap ferme un panneau par appui, du plus récent au plus ancien. */
+async function escapeAll(page: Page) {
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(60);
+  }
+}
+
 const turnOf = async (page: Page) => {
-  const text = await page.getByLabel('Tour').textContent();
+  const text = await page.getByLabel('Tour', { exact: true }).textContent();
   return Number(/Tour\s+(\d+)/i.exec(text ?? '')?.[1] ?? NaN);
 };
 
@@ -438,7 +459,7 @@ async function diplomacySteps(
       pacts: { kind: string }[];
     };
   for (const page of [c, d]) {
-    await page.keyboard.press('Escape');
+    await escapeAll(page);
     await page.getByTestId('diplomacy-open').click();
     await page.getByTestId('diplomacy-panel').waitFor();
   }
@@ -491,7 +512,7 @@ async function diplomacySteps(
   await d.getByTestId('chat-feed').filter({ hasText: 'ping' }).waitFor({ timeout: 10_000 });
   check(true, 'C pose un ping « Attaque ici » : son allié D le reçoit');
   await capture(d, 'm8-ping', diplomacyCaptureDir);
-  await c.keyboard.press('Escape');
+  await escapeAll(c);
 
   // Rompre : C ramène l'alliance au PNA (rupture loyale).
   await c.getByTestId('diplomacy-open').click();
@@ -519,7 +540,7 @@ async function diplomacySteps(
   await c.getByTestId('traitor-badge').first().waitFor();
   check(true, 'D trahit : C voit l’alerte, le journal et la marque du traître');
   await capture(c, 'm8-trahison', diplomacyCaptureDir);
-  for (const page of [c, d]) await page.keyboard.press('Escape');
+  for (const page of [c, d]) await escapeAll(page);
 }
 
 let failed = false;
@@ -661,8 +682,8 @@ async function mainGame() {
   );
   const infantryB = await recruit(b, 0);
   check(infantryB >= 8, `B recrute aussi (${String(infantryB)} fantassins)`);
-  await a.keyboard.press('Escape');
-  await b.keyboard.press('Escape');
+  await escapeAll(a);
+  await escapeAll(b);
   await nextTurn(a);
   await a.locator('[data-testid="battalion-list"] button').first().waitFor({ timeout: TIMEOUT });
   await b.locator('[data-testid="battalion-list"] button').first().waitFor({ timeout: TIMEOUT });
@@ -727,16 +748,44 @@ async function mainGame() {
       const far = (2 * h.y - o.y) * MAP_WIDTH + (2 * h.x - o.x);
       return [...ringCells(hq, 3, far), ...ringCells(hq, 4, far)];
     };
-    const farmA = await buildAt(a, framesA, 'farm', awayFrom(hqOfA, hqOfB), hqOfA, 'm7-menu');
+    // Les cellules à côté du QG d'abord : la silhouette y est rouge (lieu, bâtiment trop près).
+    const nearHq = (hq: number, other: number) => [hq, ...awayFrom(hq, other)];
+    const built = await buildAt(a, framesA, 'farm', nearHq(hqOfA, hqOfB), hqOfA, 'm7-menu');
+    const farmA = built.cell;
+    check(built.collapsed, 'choisir la ferme replie le menu BÂTIR (mode placement)');
+    check(
+      built.refusal !== null && built.refusal.length > 0,
+      `la silhouette est rouge sur le QG, avec la raison (« ${built.refusal ?? ''} »)`,
+    );
     check(
       true,
-      `A lance une ferme par le menu BÂTIR (${String(cellXY(farmA).x)}, ${String(cellXY(farmA).y)})`,
+      `A pose une ferme sur la carte, silhouette verte (${String(cellXY(farmA).x)}, ${String(cellXY(farmA).y)})`,
     );
     await capture(a, 'm7-ordre', buildingCaptureDir);
-    await a.keyboard.press('Escape');
-    const marketB = await buildAt(b, framesB, 'market', awayFrom(hqOfB, hqOfA), hqOfB);
+    // Juste à côté de la ferme commandée : le client sait qu'elle est trop près, sans rien envoyer.
+    await a.getByTestId('build-open').click();
+    if (!(await a.getByTestId('build-menu').isVisible())) await a.getByTestId('build-open').click();
+    await a.getByTestId('build-market').click();
+    const next = screenOf(farmA + 1, hqOfA);
+    await a.mouse.move(next.x, next.y);
+    const tooClose = (await a.getByTestId('placement-tip').textContent()) ?? '';
+    const beforeRed = framesA.length;
+    await a.mouse.click(next.x, next.y);
+    await a.waitForTimeout(400);
+    check(
+      /Trop près/.test(tooClose) && !acceptedSince(framesA, beforeRed),
+      'à côté de la ferme commandée : silhouette rouge « Trop près », aucun ordre envoyé',
+    );
+    await a.mouse.click(next.x, next.y, { button: 'right' });
+    await a.getByTestId('placement-banner').waitFor({ state: 'hidden', timeout: 2000 });
+    check(
+      (await a.getByTestId('build-menu').getAttribute('data-collapsed')) === 'false',
+      'clic droit : placement annulé, menu BÂTIR rouvert',
+    );
+    await escapeAll(a);
+    const marketB = (await buildAt(b, framesB, 'market', awayFrom(hqOfB, hqOfA), hqOfB)).cell;
     check(true, `B lance un marché (${String(cellXY(marketB).x)}, ${String(cellXY(marketB).y)})`);
-    await b.keyboard.press('Escape');
+    await escapeAll(b);
     const site = await waitForView(
       framesA,
       // Chantier, ou ferme déjà finie si le marché de B a demandé plusieurs essais.
@@ -877,7 +926,7 @@ async function mainGame() {
     );
     const hqOfB = builtB.players[builtB.own?.index ?? 0]?.hqCell ?? -1;
     check(true, 'le marché de B est bâti');
-    await b.keyboard.press('Escape');
+    await escapeAll(b);
     const { x, y } = screenOf(marketCellB, hqOfB);
     await b.mouse.click(x, y);
     await b.getByTestId('work-panel').waitFor({ timeout: 5000 });
@@ -902,7 +951,7 @@ async function mainGame() {
     const viewA = viewOf(framesA);
     const farm = viewA.buildings.find((bd) => bd.cell === farmCellA);
     check((farm?.level ?? 0) >= 1, 'la ferme de A est bâtie');
-    await a.keyboard.press('Escape');
+    await escapeAll(a);
     await capture(a, 'm7-ferme', buildingCaptureDir);
   }
 

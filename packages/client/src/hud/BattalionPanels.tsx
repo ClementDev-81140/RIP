@@ -28,6 +28,7 @@ import {
 } from 'react';
 import { estimateText, estimateTone, ownEntrenched, withdrawText } from '../game/combatView.ts';
 import { caps } from '../screens/ui.tsx';
+import { HudPanel } from './HudPanel.tsx';
 import { LockIcon, UNIT_TYPES, UnitIcon } from './units.tsx';
 
 const whole = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
@@ -175,17 +176,12 @@ export function RecruitPanel({
     });
   };
   return (
-    <section
-      aria-label="Recrutement"
-      data-testid="recruit-panel"
-      className="pointer-events-auto absolute bottom-[150px] left-1/2 w-[440px] -translate-x-1/2 rounded-[14px] bg-[var(--hud-bar)] p-4 text-[var(--hud-text)] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"
+    <HudPanel
+      title="Recrutement"
+      testId="recruit-panel"
+      onClose={onClose}
+      aside={`${whole.format(total)} / ${whole.format(MAX)} hommes`}
     >
-      <header className="mb-3 flex items-baseline">
-        <h2 className={`${caps} flex-1 text-[15px]`}>Recrutement</h2>
-        <span className="text-[12px] text-[var(--hud-muted-text)]">
-          {whole.format(total)} / {whole.format(MAX)} hommes
-        </span>
-      </header>
       <ul className="space-y-2">
         {UNIT_TYPES.map((unit) => {
           const type = unit.type;
@@ -297,19 +293,12 @@ export function RecruitPanel({
         >
           Recruter
         </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className={`${caps} rounded-[10px] bg-[var(--hud-button)] px-4 text-[13px] text-[var(--hud-button-text)]`}
-        >
-          Fermer
-        </button>
       </div>
       <p className="mt-2 text-[11px] leading-4 text-[var(--hud-muted-text)]">
         Le bataillon apparaît {camp ? `au camp (${camp.name}), Argent −20 %,` : 'au QG'} au prochain
         tour. Maintiens + ou − pour ajouter en rafale.
       </p>
-    </section>
+    </HudPanel>
   );
 }
 
@@ -439,22 +428,13 @@ export function BattalionDetail({
       strength(other.men) + total <= maxStrength,
   );
   return (
-    <section
-      aria-label={`Bataillon ${String(battalion.id)}`}
-      data-testid="battalion-detail"
-      className="pointer-events-auto absolute top-[80px] right-[28px] w-[260px] rounded-[14px] bg-[var(--hud-bar)] p-4 text-[var(--hud-text)] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"
+    <HudPanel
+      title={`Bataillon ${String(battalion.id)}`}
+      testId="battalion-detail"
+      onClose={onClose}
+      closeLabel="Désélectionner"
+      size="narrow"
     >
-      <header className="mb-2 flex items-baseline">
-        <h2 className={`${caps} flex-1 text-[15px]`}>Bataillon {battalion.id}</h2>
-        <button
-          type="button"
-          aria-label="Désélectionner"
-          onClick={onClose}
-          className="text-[16px] text-[var(--hud-muted-text)]"
-        >
-          ×
-        </button>
-      </header>
       <ul className="mb-2 space-y-1 text-[13px]">
         {UNIT_TYPES.filter((unit) => battalion.men[unit.type] > 0).map((unit) => (
           <li key={unit.type} className="flex items-center gap-2">
@@ -625,7 +605,7 @@ export function BattalionDetail({
         {waypoints > 0 ? ` (${String(waypoints)} posé${waypoints > 1 ? 's' : ''})` : ''}. Échap
         désélectionne.
       </p>
-    </section>
+    </HudPanel>
   );
 }
 

@@ -20,6 +20,7 @@ import { CATEGORY_TEXTS, chatText, PHRASE_TEXTS } from '../game/diplomacyView.ts
 import type { ChatEntry } from '../net/useRoomClient.ts';
 import { caps, playerCss } from '../screens/ui.tsx';
 import { EmojiIcon } from './Emoji.tsx';
+import { HudPanel } from './HudPanel.tsx';
 
 /** Diamètre de la roue, en pixels. */
 const WHEEL = 300;
@@ -67,21 +68,7 @@ export function MessageWheel({
     sector === null ? [] : sector === 'reactions' ? EMOJIS : PHRASES[sector];
   const isPing = sector === 'orders';
   return (
-    <section
-      aria-label="Messages"
-      data-testid="message-wheel"
-      className="pointer-events-auto absolute right-[28px] bottom-[236px] w-[320px] rounded-[14px] bg-[var(--hud-bar)] p-[10px] text-[var(--hud-text)] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"
-    >
-      <header className="mb-1 flex items-center gap-2 px-1">
-        <h2 className={`${caps} flex-1 text-[13px]`}>Messages</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className={`${caps} rounded-[7px] bg-[var(--hud-button)] px-2 py-[4px] text-[11px] text-[var(--hud-button-text)]`}
-        >
-          Fermer
-        </button>
-      </header>
+    <HudPanel title="Messages" testId="message-wheel" onClose={onClose}>
       <div
         className="flex flex-wrap items-center gap-1 px-1 pb-1 text-[11px]"
         role="radiogroup"
@@ -203,7 +190,7 @@ export function MessageWheel({
           marche aussi.
         </p>
       )}
-    </section>
+    </HudPanel>
   );
 }
 
@@ -239,7 +226,7 @@ function WheelButton({
 const FEED_ITEMS = 6;
 const FEED_MS = 60_000;
 
-/** Fil des messages reçus, en bas à droite ; un clic sur un ping centre la carte. */
+/** Fil des messages reçus, au bas de la colonne de droite ; un clic sur un ping centre la carte. */
 export function ChatFeed({
   chats,
   now,
@@ -247,9 +234,7 @@ export function ChatFeed({
   name,
   color,
   onLocate,
-  bottom = 236,
 }: {
-  bottom?: number;
   chats: readonly ChatEntry[];
   now: number;
   you: string | null;
@@ -263,8 +248,7 @@ export function ChatFeed({
     <ul
       aria-label="Messages reçus"
       data-testid="chat-feed"
-      className="pointer-events-auto absolute right-[28px] w-[300px] space-y-1"
-      style={{ bottom }}
+      className="pointer-events-auto w-full shrink-0 space-y-1"
     >
       {recent.map(({ id, chat }) => (
         <li key={id}>

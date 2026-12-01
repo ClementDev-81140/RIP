@@ -24,11 +24,10 @@ import {
   type BuildOption,
 } from '../game/buildingView.ts';
 import { caps } from '../screens/ui.tsx';
+import { HudPanel } from './HudPanel.tsx';
 
 const decimal = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 
-const panel =
-  'pointer-events-auto rounded-[14px] bg-[var(--hud-bar)] p-4 text-[var(--hud-text)] shadow-[3px_5px_0_rgba(15,14,14,0.47)]';
 const smallButton =
   'rounded-[6px] bg-[var(--hud-button)] px-2 py-1 text-[11px] text-[var(--hud-button-text)] disabled:opacity-40';
 
@@ -79,35 +78,36 @@ function OptionRow<T extends string>({
   );
 }
 
-/** Menu des bâtiments lourds : choisir un type, puis cliquer une cellule en surbrillance. */
+/**
+ * Menu des bâtiments lourds : choisir un type replie le menu et passe en mode placement (la
+ * silhouette suit le curseur ; clic : poser, Maj + clic : en poser plusieurs, Échap ou clic droit :
+ * annuler et rouvrir le menu).
+ */
 export function BuildMenu({
   options,
   chosen,
+  collapsed,
+  onCollapsedChange,
   onChoose,
   onClose,
 }: {
   options: readonly BuildOption<HeavyBuildingType>[];
   chosen: HeavyBuildingType | null;
-  onChoose: (type: HeavyBuildingType | null) => void;
+  collapsed: boolean;
+  onCollapsedChange: (collapsed: boolean) => void;
+  onChoose: (type: HeavyBuildingType) => void;
   onClose: () => void;
 }) {
   return (
-    <section
-      aria-label="Construction"
-      data-testid="build-menu"
-      className={`${panel} absolute top-[80px] right-[28px] w-[340px]`}
+    <HudPanel
+      title="Bâtir"
+      label="Construction"
+      testId="build-menu"
+      collapsed={collapsed}
+      onCollapsedChange={onCollapsedChange}
+      onClose={onClose}
+      aside={chosen === null ? undefined : `Pose : ${HEAVY_NAMES[chosen]}`}
     >
-      <header className="mb-2 flex items-baseline">
-        <h2 className={`${caps} flex-1 text-[15px]`}>Bâtir</h2>
-        <button
-          type="button"
-          aria-label="Fermer"
-          onClick={onClose}
-          className="text-[16px] text-[var(--hud-muted-text)]"
-        >
-          ×
-        </button>
-      </header>
       <ul className="space-y-[2px]">
         {options.map((option) => (
           <OptionRow
@@ -116,7 +116,7 @@ export function BuildMenu({
             active={chosen === option.type}
             testId={`build-${option.type}`}
             onPick={() => {
-              onChoose(chosen === option.type ? null : option.type);
+              onChoose(option.type);
             }}
           />
         ))}
@@ -126,10 +126,10 @@ export function BuildMenu({
         data-testid="build-hint"
       >
         {chosen === null
-          ? 'Choisis un bâtiment. Chaque exemplaire du même type coûte 1,5 fois le précédent.'
-          : `Clique une cellule en surbrillance pour lancer : ${HEAVY_NAMES[chosen]}. Échap annule.`}
+          ? 'Choisis un bâtiment, puis pose-le sur la carte. Chaque exemplaire du même type coûte 1,5 fois le précédent.'
+          : `Pose : ${HEAVY_NAMES[chosen]}. Clique une cellule en surbrillance ; Maj + clic pour en poser plusieurs ; Échap ou clic droit annule.`}
       </p>
-    </section>
+    </HudPanel>
   );
 }
 
@@ -223,22 +223,7 @@ export function WorkPanel({
     }
   }
   return (
-    <section
-      aria-label={title}
-      data-testid="work-panel"
-      className={`${panel} absolute top-[80px] right-[28px] w-[260px]`}
-    >
-      <header className="mb-1 flex items-baseline">
-        <h2 className={`${caps} flex-1 text-[15px]`}>{title}</h2>
-        <button
-          type="button"
-          aria-label="Fermer"
-          onClick={onClose}
-          className="text-[16px] text-[var(--hud-muted-text)]"
-        >
-          ×
-        </button>
-      </header>
+    <HudPanel title={title} testId="work-panel" onClose={onClose} size="narrow">
       <p className="text-[12px] text-[var(--hud-muted-text)]" data-testid="work-status">
         {status}
       </p>
@@ -263,29 +248,33 @@ export function WorkPanel({
           Démolitions en cours {limits.razes} / {limits.maxRazes}
         </p>
       )}
-    </section>
+    </HudPanel>
   );
 }
 
-/** Mode de la carte pendant qu'un bataillon attend une cible (rive d'un pont, démolition). */
-export type BattalionTool = 'bridge' | 'demolish' | null;
+/** Mode de la carte pendant qu'un bataillon attend une cible à démolir. */
+export type BattalionTool = 'demolish' | null;
 
 /** Outils de génie et de démolition, dans la fiche du bataillon. */
 export function EngineerTools({
   view,
   battalion,
   tool,
+  placing,
   bridgeTargets,
-  onBuildHere,
+  onPlace,
   onTool,
   onStopDemolish,
 }: {
   view: GameView;
   battalion: OwnBattalionView;
   tool: BattalionTool;
+  /** Structure en cours de placement sur la carte, ou `null`. */
+  placing: LightStructureType | null;
   /** Rives d'où lancer un pont depuis sa cellule. */
   bridgeTargets: number;
-  onBuildHere: (structure: Exclude<LightStructureType, 'bridge'>) => void;
+  /** Même geste que BÂTIR : la structure suit le curseur, clic pour la poser. */
+  onPlace: (structure: LightStructureType) => void;
   onTool: (tool: BattalionTool) => void;
   onStopDemolish: () => void;
 }) {
@@ -306,11 +295,10 @@ export function EngineerTools({
                 <OptionRow
                   key={option.type}
                   option={{ ...option, problem }}
-                  active={isBridge && tool === 'bridge'}
+                  active={placing === option.type}
                   testId={`light-${option.type}`}
                   onPick={() => {
-                    if (option.type === 'bridge') onTool(tool === 'bridge' ? null : 'bridge');
-                    else onBuildHere(option.type);
+                    onPlace(option.type);
                   }}
                 />
               );
@@ -342,11 +330,16 @@ export function EngineerTools({
           </button>
         )}
       </div>
+      {placing !== null && (
+        <p className="mt-1 text-[11px] leading-4 text-[var(--hud-validate)]">
+          {placing === 'bridge'
+            ? 'Clique la rive en surbrillance pour lancer le pont. Échap ou clic droit annule.'
+            : 'Le génie bâtit sur sa propre cellule : clique-la. Échap ou clic droit annule.'}
+        </p>
+      )}
       {tool !== null && (
         <p className="mt-1 text-[11px] leading-4 text-[var(--hud-validate)]">
-          {tool === 'bridge'
-            ? 'Clique la rive marquée d’un anneau pour lancer le pont.'
-            : 'Clique la structure ou le bâtiment à démolir ; le bataillon s’y rend.'}
+          Clique la structure ou le bâtiment à démolir ; le bataillon s’y rend.
         </p>
       )}
       {battalion.demolishTarget >= 0 && tool === null && (

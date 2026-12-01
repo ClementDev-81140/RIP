@@ -6,7 +6,8 @@ import { useId, type ReactNode } from 'react';
 import { playSound } from '../audio/sounds.ts';
 import { updateSettings, useSettings } from '../settings.ts';
 import { theme } from '../theme.ts';
-import { Button, Panel, PatternSwatch, Segmented, Title } from './ui.tsx';
+import { HudPanel } from '../hud/HudPanel.tsx';
+import { Button, PatternSwatch, Segmented, Title } from './ui.tsx';
 
 const TEXT_SIZES = [
   { value: '0', label: 'Normal' },
@@ -29,7 +30,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       className="absolute inset-0 flex items-center justify-center bg-[var(--menu-backdrop)] p-4"
       data-testid="settings"
     >
-      <Panel label="Réglages" className="max-h-full w-[440px] max-w-full overflow-y-auto">
+      <HudPanel
+        title="Réglages"
+        testId="settings-panel"
+        onClose={onClose}
+        size="free"
+        className="max-h-full w-[440px] max-w-full"
+      >
         <Title>Lisibilité</Title>
         <Row
           label="Motifs daltoniens"
@@ -131,7 +138,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <Button primary className="w-full" data-testid="settings-close" onClick={onClose}>
           Fermer
         </Button>
-      </Panel>
+      </HudPanel>
     </div>
   );
 }

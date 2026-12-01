@@ -68,15 +68,28 @@ export function applyBuildingOrder(
   }
 }
 
+/**
+ * Ce qu'il faut savoir de la partie pour juger un chantier : l'état du serveur, ou ce que le
+ * client en sait (sa vue et ses ordres en attente), pour avertir avant d'envoyer l'ordre.
+ */
+export type BuildSiteState = Pick<GameState, 'structures' | 'brokenBridges'> & {
+  readonly buildings: readonly Omit<BuildingState, 'id' | 'hp'>[];
+  readonly owner: ArrayLike<number>;
+  /** Le client ne le connaît pas : tableau vide, le serveur tranche. */
+  readonly cutTurns: ArrayLike<number>;
+  readonly places: readonly { readonly cell: number }[];
+};
+
 /** Prix d'un ordre `build` sur cette cellule, ou l'erreur qui l'empêche (aussi pour le client). */
 export function buildQuote(
   map: SimMap,
-  state: GameState,
+  state: BuildSiteState,
   type: BuildOrder['building'],
   cell: number,
   playerIndex: number,
+  /** Carte vivante déjà calculée (le client juge toutes ses cellules d'un coup). */
+  live: SimMap = liveMap(map, state),
 ): { cost: number; turns: number; kind: 'new' | 'upgrade' | 'rebuild' } | OrderError {
-  const live = liveMap(map, state);
   const existing = state.buildings.find((b) => b.cell === cell);
   const base = config.heavy[type];
   if (existing) {
@@ -213,6 +226,79 @@ export function bridgeSpan(map: SimMap, from: number, cell: number): number[] | 
   return null;
 }
 
+/** Bataillon de génie, tel que le serveur le connaît ou tel que son joueur le voit. */
+export interface EngineerBattalion {
+  readonly id: number;
+  readonly cell: number;
+  readonly routed: boolean;
+  readonly men: { readonly engineers: number };
+}
+
+/**
+ * Prix et cellules d'un ordre `buildLight` (0 pour reprendre son propre chantier), ou l'erreur qui
+ * l'empêche, hors Argent (aussi pour le client). `map` : la carte vivante.
+ */
+export function lightQuote(
+  map: SimMap,
+  state: Pick<GameState, 'structures'> & { readonly owner: ArrayLike<number> },
+  structure: BuildLightOrder['structure'],
+  battalion: EngineerBattalion,
+  cell: number,
+  playerIndex: number,
+): { cost: number; cells: readonly number[]; resume: StructureState | null } | OrderError {
+  if (!(LIGHT_STRUCTURE_TYPES as readonly string[]).includes(structure)) {
+    return { code: 'invalidBuildSite', message: 'Structure inconnue.' };
+  }
+  if (battalion.routed) {
+    return { code: 'routed', message: 'Ce bataillon est en déroute : il n’obéit plus.' };
+  }
+  if (battalion.men.engineers <= 0) {
+    return {
+      code: 'notEngineer',
+      message: 'Seul un bataillon avec du génie construit des structures.',
+    };
+  }
+  // Reprise d'un chantier laissé par un autre bataillon de génie : rien à payer.
+  const site = state.structures.find(
+    (s) => s.cells.includes(cell) && s.owner === playerIndex && !isBuilt(s) && s.type === structure,
+  );
+  if (site) return { cost: 0, cells: site.cells, resume: site };
+  let cells: number[];
+  if (structure === 'bridge') {
+    if (map.terrain[cell] !== 'river') {
+      return {
+        code: 'invalidBuildSite',
+        message: 'Un pont se lance sur une rivière, à côté du bataillon.',
+      };
+    }
+    const span = bridgeSpan(map, battalion.cell, cell);
+    if (span === null) {
+      return {
+        code: 'invalidBuildSite',
+        message: `Pas de rive accessible en face (travée de ${String(config.bridge.maxSpanCells)} cellules au plus).`,
+      };
+    }
+    cells = span;
+  } else {
+    if (cell !== battalion.cell) {
+      return { code: 'invalidBuildSite', message: 'Le génie construit sur sa propre cellule.' };
+    }
+    if (structure === 'roadblock' && map.terrain[cell] !== 'road') {
+      return { code: 'invalidBuildSite', message: 'Un barrage se pose sur une route.' };
+    }
+    cells = [cell];
+  }
+  const anchor = structure === 'bridge' ? battalion.cell : cell;
+  const owner = (state.owner[anchor] ?? 0) - 1;
+  if (owner >= 0 && owner !== playerIndex) {
+    return { code: 'invalidBuildSite', message: 'Jamais sur un territoire ennemi tenu.' };
+  }
+  if (cells.some((c) => structureCovers(state.structures, c))) {
+    return { code: 'invalidBuildSite', message: 'Une structure occupe déjà cette cellule.' };
+  }
+  return { cost: config.light[structure].cost, cells, resume: null };
+}
+
 function buildLight(
   map: SimMap,
   state: GameState,
@@ -220,26 +306,14 @@ function buildLight(
   cell: number,
   playerIndex: number,
 ): OrderResult {
-  if (!(LIGHT_STRUCTURE_TYPES as readonly string[]).includes(order.structure)) {
-    return reject('invalidBuildSite', 'Structure inconnue.');
-  }
   const battalion = state.battalions.find((b) => b.id === order.battalion);
   if (!battalion) return reject('unknownBattalion', 'Bataillon inconnu.');
   if (battalion.owner !== playerIndex) {
     return reject('notYourBattalion', 'Ce bataillon n’est pas le tien.');
   }
-  if (battalion.routed) return reject('routed', 'Ce bataillon est en déroute : il n’obéit plus.');
-  if (battalion.men.engineers <= 0) {
-    return reject('notEngineer', 'Seul un bataillon avec du génie construit des structures.');
-  }
-  // Reprise d'un chantier laissé par un autre bataillon de génie : rien à payer.
-  const site = state.structures.find(
-    (s) =>
-      s.cells.includes(cell) &&
-      s.owner === playerIndex &&
-      !isBuilt(s) &&
-      s.type === order.structure,
-  );
+  const quote = lightQuote(map, state, order.structure, battalion, cell, playerIndex);
+  if ('code' in quote) return { ok: false, error: quote };
+  const { resume: site, cells } = quote;
   if (site) {
     return {
       ok: true,
@@ -249,37 +323,7 @@ function buildLight(
       },
     };
   }
-  let cells: number[];
-  if (order.structure === 'bridge') {
-    if (map.terrain[cell] !== 'river') {
-      return reject('invalidBuildSite', 'Un pont se lance sur une rivière, à côté du bataillon.');
-    }
-    const span = bridgeSpan(map, battalion.cell, cell);
-    if (span === null) {
-      return reject(
-        'invalidBuildSite',
-        `Pas de rive accessible en face (travée de ${String(config.bridge.maxSpanCells)} cellules au plus).`,
-      );
-    }
-    cells = span;
-  } else {
-    if (cell !== battalion.cell) {
-      return reject('invalidBuildSite', 'Le génie construit sur sa propre cellule.');
-    }
-    if (order.structure === 'roadblock' && map.terrain[cell] !== 'road') {
-      return reject('invalidBuildSite', 'Un barrage se pose sur une route.');
-    }
-    cells = [cell];
-  }
-  const anchor = order.structure === 'bridge' ? battalion.cell : cell;
-  const owner = (state.owner[anchor] ?? 0) - 1;
-  if (owner >= 0 && owner !== playerIndex) {
-    return reject('invalidBuildSite', 'Jamais sur un territoire ennemi tenu.');
-  }
-  if (cells.some((c) => structureCovers(state.structures, c))) {
-    return reject('invalidBuildSite', 'Une structure occupe déjà cette cellule.');
-  }
-  const cost = config.light[order.structure].cost;
+  const cost = quote.cost;
   const player = state.players[playerIndex];
   if (!player || cost > player.money + EPSILON) return reject('noMoney', 'Pas assez d’Argent.');
   const structure: StructureState = {

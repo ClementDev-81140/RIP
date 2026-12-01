@@ -365,6 +365,57 @@ export function buildCellHighlight(cells: ArrayLike<number>, width: number): Gra
     g.rect((start % width) * U, y * U, (i - start) * U, U);
   }
   g.fill({ color: h.color, alpha: h.alpha });
+  // Bord de la zone : on la voit même sur un territoire clair.
+  for (let i = 0; i < cells.length; i++) {
+    if (!cells[i]) continue;
+    const x = (i % width) * U;
+    const y = Math.floor(i / width) * U;
+    const lit = (j: number, same: boolean) => same && cells[j] === 1;
+    if (!lit(i - width, i >= width)) g.moveTo(x, y).lineTo(x + U, y);
+    if (!lit(i + width, i + width < cells.length)) g.moveTo(x, y + U).lineTo(x + U, y + U);
+    if (!lit(i - 1, i % width > 0)) g.moveTo(x, y).lineTo(x, y + U);
+    if (!lit(i + 1, (i + 1) % width > 0)) g.moveTo(x + U, y).lineTo(x + U, y + U);
+  }
+  g.stroke({ width: style.lineCells * U, color: h.edge, alpha: h.edgeAlpha });
+  return g;
+}
+
+/**
+ * Silhouette du placement : les cellules couvertes, un bloc extrudé (comme les bâtiments) et un
+ * halo pour la voir à tous les zooms ; verte si la cellule est possible, rouge sinon. Pour un
+ * bâtiment lourd, `spacingCells` trace en plus l'écart minimal avec les autres bâtiments.
+ */
+export function buildPlacementGhost(
+  cells: readonly number[],
+  valid: boolean,
+  width: number,
+  spacingCells: number | null,
+): Graphics {
+  const g = new Graphics();
+  const ghost = theme.works.ghost;
+  const color = valid ? ghost.valid : ghost.invalid;
+  const first = cells[0];
+  if (first === undefined) return g;
+  const c = centerOf(first, width);
+  if (spacingCells !== null) {
+    g.circle(c.x, c.y, spacingCells * U).stroke({
+      width: style.lineCells * U,
+      color,
+      alpha: ghost.spacingAlpha,
+    });
+  }
+  g.circle(c.x, c.y, ghost.haloCells * U).stroke({ width: ghost.edgeCells * 1.6 * U, color });
+  for (const cell of cells) {
+    g.rect((cell % width) * U, Math.floor(cell / width) * U, U, U);
+  }
+  g.fill({ color, alpha: ghost.fillAlpha });
+  g.stroke({ width: ghost.edgeCells * U, color });
+  const s = ghost.blockCells * U;
+  const lift = 0.22 * U;
+  g.rect(c.x - s / 2 + lift, c.y - s / 2 + lift, s, s).fill({ color: style.dark, alpha: 0.4 });
+  g.rect(c.x - s / 2, c.y - s / 2, s, s)
+    .fill({ color, alpha: ghost.blockAlpha })
+    .stroke({ width: style.lineCells * U, color: style.light });
   return g;
 }
 

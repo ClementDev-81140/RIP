@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { LogLine } from '../game/diplomacyView.ts';
-import { caps } from '../screens/ui.tsx';
+import { BoardSection } from './HudPanel.tsx';
 
 /** Lignes affichées avant « voir tout ». */
 const FOLDED_LINES = 4;
@@ -22,20 +22,23 @@ const TONE_COLORS: Record<LogLine['tone'], string> = {
 export function PublicLog({
   lines,
   onLocate,
+  onClose,
 }: {
   lines: readonly LogLine[];
   onLocate: (cell: number) => void;
+  /** × : masquer le journal (il se réaffiche depuis le tableau). */
+  onClose?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   if (lines.length === 0) return null;
   const shown = open ? lines : lines.slice(0, FOLDED_LINES);
   return (
-    <section
-      aria-label="Journal public"
-      data-testid="public-log"
-      className="pointer-events-auto max-h-[30vh] overflow-y-auto rounded-[10px] bg-[var(--hud-panel)] px-2 py-2 text-[var(--hud-text)]"
+    <BoardSection
+      title={'Journal'}
+      label="Journal public"
+      testId="public-log"
+      {...(onClose ? { onClose } : {})}
     >
-      <h2 className={`${caps} px-2 pb-1 text-[12px] text-[var(--hud-muted-text)]`}>Journal</h2>
       <ul className="space-y-[2px]">
         {shown.map((line) => (
           <li key={line.key}>
@@ -67,7 +70,7 @@ export function PublicLog({
           {open ? 'Réduire' : `Voir les ${String(lines.length)} évènements`}
         </button>
       )}
-    </section>
+    </BoardSection>
   );
 }
 

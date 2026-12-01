@@ -14,12 +14,11 @@ import {
   type ClientMessage,
   type GameMap,
   type GameView,
-  type HeavyBuildingType,
   type PhraseId,
   type Posture,
   type SimMap,
 } from '@rip/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   battalionAt,
   battalionBlocks,
@@ -40,8 +39,9 @@ import {
 } from './game/combatView.ts';
 import {
   bridgeTargets,
-  buildableCells,
   buildingSprites,
+  HEAVY_NAMES,
+  LIGHT_NAMES,
   heavyOptions,
   ownWorkAt,
   recruitCamps,
@@ -63,13 +63,25 @@ import {
   turnNotice,
   whenText,
 } from './game/asyncView.ts';
+import {
+  NO_PLACEMENT,
+  placementCells,
+  placementCheck,
+  placementReducer,
+  siteContext,
+  type PlacementCheck,
+  type PlacementTarget,
+} from './game/placement.ts';
 import { playerColors, sceneMarkers, sceneOwners } from './game/sceneData.ts';
 import { BattalionDetail, BattalionList, RecruitPanel } from './hud/BattalionPanels.tsx';
 import { BuildMenu, EngineerTools, WorkPanel, type BattalionTool } from './hud/BuildPanels.tsx';
 import { CombatLog } from './hud/CombatLog.tsx';
 import { DiplomacyPanel } from './hud/DiplomacyPanel.tsx';
 import { TraitorBadge } from './hud/Emoji.tsx';
+import { escapeStack, useEscape } from './hud/escapeStack.ts';
 import { Hud } from './hud/Hud.tsx';
+import { HudPanel } from './hud/HudPanel.tsx';
+import { leftColumnStyle, rightColumnStyle } from './hud/layout.ts';
 import { ChatFeed, MessageWheel } from './hud/MessageWheel.tsx';
 import { AlertBanner, PublicLog } from './hud/PublicLog.tsx';
 import { playClick, playSound } from './audio/sounds.ts';
@@ -193,11 +205,24 @@ export function GameApp() {
     readonly count: number;
   } | null>(null);
   const blocksRef = useRef<ReturnType<typeof battalionBlocks>>([]);
-  /** Menu des bâtiments lourds, et le type choisi en attente d'une cellule (jalon M7). */
-  const [buildOpen, setBuildOpen] = useState(false);
-  const [buildType, setBuildType] = useState<HeavyBuildingType | null>(null);
-  /** Outil du bataillon choisi en attente d'une cible (rive d'un pont, démolition). */
+  /**
+   * Menu BÂTIR et placement sur la carte (bâtiment lourd ou structure du génie) : le type choisi
+   * attend une cellule ; la silhouette suit le curseur (`hover`).
+   */
+  const [placement, dispatchPlacement] = useReducer(placementReducer, NO_PLACEMENT);
+  const buildOpen = placement.menu !== 'closed';
+  const buildType = placement.target?.kind === 'heavy' ? placement.target.building : null;
+  /** Cellule sous la souris pendant le placement, et position du pointeur (infobulle). */
+  const [hover, setHover] = useState<{
+    readonly cell: number;
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+  /** Outil du bataillon choisi en attente d'une cible (démolition). */
   const [tool, setTool] = useState<BattalionTool>(null);
+  /** Tableau de gauche replié, journaux masqués. */
+  const [boardCollapsed, setBoardCollapsed] = useState(false);
+  const [hiddenLogs, setHiddenLogs] = useState<readonly ('combat' | 'public')[]>([]);
   /** Cellule d'un de ses bâtiments ou d'une de ses structures dont la fiche est ouverte. */
   const [workCell, setWorkCell] = useState<number | null>(null);
   /** Panneau de diplomatie et roue de messages (jalon M8). */
@@ -214,8 +239,7 @@ export function GameApp() {
     setTool(null);
     if (id !== null) {
       setWorkCell(null);
-      setBuildOpen(false);
-      setBuildType(null);
+      dispatchPlacement({ type: 'reset' });
       setDiplomacyOpen(false);
     }
   };
@@ -247,17 +271,26 @@ export function GameApp() {
       return;
     }
     const index = cell.y * map.width + cell.x;
-    if (buildOpen && buildType !== null) {
-      send({ type: 'build', building: buildType, at: cell });
-      setBuildType(null);
+    const target = placement.target;
+    if (target !== null) {
+      // Placement : le client avertit (silhouette rouge et raison), le serveur reste seul juge.
+      const check = siteCtx ? placementCheck(siteCtx, target, game.view.battalions, index) : null;
+      setHover((current) => ({ cell: index, x: current?.x ?? -1, y: current?.y ?? -1 }));
+      if (!check?.ok) return;
+      if (target.kind === 'heavy') {
+        send({ type: 'build', building: target.building, at: cell });
+      } else {
+        send({
+          type: 'buildLight',
+          battalion: target.battalion,
+          structure: target.structure,
+          at: cell,
+        });
+      }
+      dispatchPlacement({ type: 'placed', keep: shift });
       return;
     }
     const toolOf = game.view.battalions.find((b) => b.id === selected);
-    if (toolOf && tool === 'bridge') {
-      send({ type: 'buildLight', battalion: toolOf.id, structure: 'bridge', at: cell });
-      setTool(null);
-      return;
-    }
     if (toolOf && tool === 'demolish') {
       send({ type: 'demolish', at: cell, battalion: toolOf.id });
       const dx = Math.abs((toolOf.cell % map.width) - cell.x);
@@ -304,23 +337,47 @@ export function GameApp() {
     setWaypoints([]);
   };
 
-  // Échap : désélectionne et efface les points de passage.
+  // Clic droit sur la carte : annule le mode en cours (placement, démolition, ping).
+  const cancelRef = useRef<() => void>(() => undefined);
+  cancelRef.current = () => {
+    if (placement.target !== null) dispatchPlacement({ type: 'cancel' });
+    else if (tool !== null) setTool(null);
+    else if (pingMode !== undefined) setPingMode(undefined);
+  };
+  // Survol : seulement pendant un placement (sinon rien ne change, rien ne se redessine).
+  const hoverRef = useRef<(cell: CellCoord | null, screen: { x: number; y: number }) => void>(
+    () => undefined,
+  );
+  hoverRef.current = (cell, screen) => {
+    if (placement.target === null || cell === null) {
+      if (hover !== null) setHover(null);
+      return;
+    }
+    setHover({ cell: cell.y * map.width + cell.x, x: screen.x, y: screen.y });
+  };
+
+  // Modes annulés par Échap, du plus récent au plus ancien, comme les panneaux.
+  useEscape(placement.target !== null, () => {
+    dispatchPlacement({ type: 'cancel' });
+  });
+  useEscape(tool !== null, () => {
+    setTool(null);
+  });
+  useEscape(pingMode !== undefined, () => {
+    setPingMode(undefined);
+  });
+  useEscape(chargeWarning !== null, () => {
+    setChargeWarning(null);
+  });
+
+  // Échap : ferme le dernier panneau ouvert ; s'il n'y en a plus, efface les points de passage.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setSelected(null);
-        setWaypoints([]);
-        setRecruitOpen(false);
-        setArrivalPosture(null);
-        setChargeWarning(null);
-        setBuildOpen(false);
-        setBuildType(null);
-        setTool(null);
-        setWorkCell(null);
-        setDiplomacyOpen(false);
-        setWheelOpen(false);
-        setPingMode(undefined);
-      }
+      if (event.key !== 'Escape') return;
+      if (escapeStack.closeTop()) return;
+      setSelected(null);
+      setWaypoints([]);
+      setArrivalPosture(null);
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -347,6 +404,12 @@ export function GameApp() {
       if (cancelled) return;
       scene.onCellClick = (cell, modifiers) => {
         clickRef.current(cell, modifiers);
+      };
+      scene.onCellHover = (cell, screen) => {
+        hoverRef.current(cell, screen);
+      };
+      scene.onCancel = () => {
+        cancelRef.current();
       };
       sceneRef.current = scene;
       element.dataset.ready = 'true';
@@ -446,13 +509,52 @@ export function GameApp() {
         : [],
     [game, selectedBattalion, simMap],
   );
+  // Ce que le joueur sait du terrain pour un placement : sa vue et ses ordres en attente.
+  const siteCtx = useMemo(
+    () =>
+      game && phase === 'playing'
+        ? siteContext(game.view, rawOwners, simMap(), game.pending)
+        : null,
+    [game, phase, rawOwners, simMap],
+  );
+  const target = placement.target;
   const buildCells = useMemo(
     () =>
-      game && buildOpen && buildType !== null
-        ? buildableCells(game.view, rawOwners, simMap())
-        : null,
-    [game, buildOpen, buildType, rawOwners, simMap],
+      siteCtx && target && game ? placementCells(siteCtx, target, game.view.battalions) : null,
+    [siteCtx, target, game],
   );
+  const verdict: PlacementCheck | null = useMemo(
+    () =>
+      siteCtx && target && game && hover
+        ? placementCheck(siteCtx, target, game.view.battalions, hover.cell)
+        : null,
+    [siteCtx, target, game, hover],
+  );
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!sceneReady || !scene) return;
+    scene.setGhost(
+      verdict && target
+        ? {
+            cells: verdict.cells,
+            valid: verdict.ok,
+            spacing: target.kind === 'heavy' ? gameConfig.buildings.minSpacingCells : null,
+          }
+        : null,
+    );
+  }, [sceneReady, verdict, target]);
+  // Plus de partie en cours : plus de placement. Bataillon désélectionné : plus de structure.
+  useEffect(() => {
+    if (phase !== 'playing') dispatchPlacement({ type: 'reset' });
+  }, [phase]);
+  useEffect(() => {
+    if (target?.kind === 'light' && target.battalion !== selected) {
+      dispatchPlacement({ type: 'cancel' });
+    }
+  }, [target, selected]);
+  useEffect(() => {
+    if (target === null) setHover(null);
+  }, [target]);
   useEffect(() => {
     const scene = sceneRef.current;
     if (!sceneReady || !scene) return;
@@ -461,13 +563,12 @@ export function GameApp() {
       return;
     }
     const rings: number[] = [];
-    if (tool === 'bridge') rings.push(...bridgeRings);
     if (selectedBattalion && selectedBattalion.demolishTarget >= 0) {
       rings.push(selectedBattalion.demolishTarget);
     }
     if (workCell !== null) rings.push(workCell);
     scene.setBuildTargets(buildCells, rings);
-  }, [sceneReady, phase, buildCells, tool, bridgeRings, selectedBattalion, workCell]);
+  }, [sceneReady, phase, buildCells, selectedBattalion, workCell]);
 
   // Lecture du tour : le trajet du dernier tour résolu est rejoué pendant le tour en cours.
   // Temps réel : sur toute la durée du tour ; asynchrone : 20 s, rejouables (jalon M9).
@@ -721,8 +822,7 @@ export function GameApp() {
                       open: recruitOpen,
                       onOpen: () => {
                         setRecruitOpen((open) => !open);
-                        setBuildOpen(false);
-                        setBuildType(null);
+                        dispatchPlacement({ type: 'closeMenu' });
                       },
                     }
                   : undefined
@@ -732,8 +832,7 @@ export function GameApp() {
                   ? {
                       open: buildOpen,
                       onOpen: () => {
-                        setBuildOpen((open) => !open);
-                        setBuildType(null);
+                        dispatchPlacement({ type: 'toggleMenu' });
                         setRecruitOpen(false);
                         select(null);
                         setWorkCell(null);
@@ -751,58 +850,99 @@ export function GameApp() {
                 ) : null
               }
             />
-            <div className="pointer-events-none absolute top-[150px] left-[20px] flex w-[200px] flex-col gap-3">
-              <Scoreboard client={client} colors={colors} />
-              {(phase === 'playing' || phase === 'ended') && (
-                <TurnPanel
-                  turn={game.view.turn}
-                  lines={phase === 'playing' ? pendingLines(game.pending, placeName) : []}
-                  when={mode === 'async' ? nextTurnWhen : null}
-                  onReplay={replay}
-                />
-              )}
-              {phase === 'playing' && (
-                <BattalionList
-                  battalions={game.view.battalions}
-                  selected={selected}
-                  onSelect={select}
-                />
-              )}
-              {phase === 'playing' && (
-                <CombatLog
-                  turn={game.view.turn}
-                  lines={(() => {
-                    const names = {
-                      player: (index: number) => {
-                        const id = game.view.players[index]?.id;
-                        return (
-                          room.players.find((p) => p.id === id)?.name ??
-                          `Joueur ${String(index + 1)}`
-                        );
-                      },
-                      place: placeName,
-                    };
-                    return [...combatLines(game.view, names), ...structureLines(game.view, names)];
-                  })()}
-                  onLocate={(cell) => {
-                    sceneRef.current?.centerOn({
-                      x: cell % map.width,
-                      y: Math.floor(cell / map.width),
-                    });
-                  }}
-                />
-              )}
-              {phase === 'playing' && (
-                <PublicLog
-                  lines={logLines(game.view, names)}
-                  onLocate={(cell) => {
-                    sceneRef.current?.centerOn({
-                      x: cell % map.width,
-                      y: Math.floor(cell / map.width),
-                    });
-                  }}
-                />
-              )}
+            <div
+              className="pointer-events-none absolute flex flex-col gap-2"
+              style={leftColumnStyle}
+              data-testid="left-board"
+            >
+              <button
+                type="button"
+                aria-expanded={!boardCollapsed}
+                data-testid="board-toggle"
+                onClick={() => {
+                  setBoardCollapsed(!boardCollapsed);
+                }}
+                className={`${caps} pointer-events-auto self-start rounded-[8px] bg-[var(--hud-panel)] px-3 py-1 text-[11px] text-[var(--hud-muted-text)]`}
+              >
+                {boardCollapsed ? '▸ Tableau' : '▾ Tableau'}
+              </button>
+              <div
+                hidden={boardCollapsed}
+                className="pointer-events-auto flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain"
+              >
+                <Scoreboard client={client} colors={colors} />
+                {(phase === 'playing' || phase === 'ended') && (
+                  <TurnPanel
+                    turn={game.view.turn}
+                    lines={phase === 'playing' ? pendingLines(game.pending, placeName) : []}
+                    when={mode === 'async' ? nextTurnWhen : null}
+                    onReplay={replay}
+                  />
+                )}
+                {phase === 'playing' && (
+                  <BattalionList
+                    battalions={game.view.battalions}
+                    selected={selected}
+                    onSelect={select}
+                  />
+                )}
+                {phase === 'playing' && !hiddenLogs.includes('combat') && (
+                  <CombatLog
+                    onClose={() => {
+                      setHiddenLogs([...hiddenLogs, 'combat']);
+                    }}
+                    turn={game.view.turn}
+                    lines={(() => {
+                      const names = {
+                        player: (index: number) => {
+                          const id = game.view.players[index]?.id;
+                          return (
+                            room.players.find((p) => p.id === id)?.name ??
+                            `Joueur ${String(index + 1)}`
+                          );
+                        },
+                        place: placeName,
+                      };
+                      return [
+                        ...combatLines(game.view, names),
+                        ...structureLines(game.view, names),
+                      ];
+                    })()}
+                    onLocate={(cell) => {
+                      sceneRef.current?.centerOn({
+                        x: cell % map.width,
+                        y: Math.floor(cell / map.width),
+                      });
+                    }}
+                  />
+                )}
+                {phase === 'playing' && !hiddenLogs.includes('public') && (
+                  <PublicLog
+                    onClose={() => {
+                      setHiddenLogs([...hiddenLogs, 'public']);
+                    }}
+                    lines={logLines(game.view, names)}
+                    onLocate={(cell) => {
+                      sceneRef.current?.centerOn({
+                        x: cell % map.width,
+                        y: Math.floor(cell / map.width),
+                      });
+                    }}
+                  />
+                )}
+                {phase === 'playing' && hiddenLogs.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="logs-show"
+                    onClick={() => {
+                      setHiddenLogs([]);
+                    }}
+                    className="self-start rounded-[8px] bg-[var(--hud-panel)] px-3 py-1 text-[11px] text-[var(--hud-muted-text)] underline"
+                  >
+                    Réafficher les journaux
+                  </button>
+                )}
+              </div>
             </div>
             {phase === 'playing' && (
               <AlertBanner
@@ -822,8 +962,7 @@ export function GameApp() {
                 onDiplomacy={() => {
                   setDiplomacyOpen((open) => !open);
                   select(null);
-                  setBuildOpen(false);
-                  setBuildType(null);
+                  dispatchPlacement({ type: 'closeMenu' });
                   setWorkCell(null);
                 }}
                 onWheel={() => {
@@ -832,147 +971,189 @@ export function GameApp() {
                 }}
               />
             )}
-            {phase === 'playing' && diplomacyOpen && (
-              <DiplomacyPanel
-                view={game.view}
-                pending={game.pending}
-                names={names}
-                colors={swatches}
-                send={send}
-                onClose={() => {
-                  setDiplomacyOpen(false);
-                }}
-              />
-            )}
-            {phase === 'playing' && wheelOpen && !game.view.spectator && (
-              <MessageWheel
-                recipients={game.view.players.flatMap((player, i) =>
-                  i === game.view.own?.index || player.eliminatedTurn >= 0
-                    ? []
-                    : [{ id: player.id, name: names.player(i), color: swatches[i] ?? 0 }],
-                )}
-                hasAllies={game.view.players.some((p) => p.relation === 'alliance')}
-                pingMode={pingMode}
-                onSay={(phrase, to) => {
-                  send({ type: 'say', phrase, to });
-                }}
-                onEmoji={(emoji, to) => {
-                  send({ type: 'emoji', emoji, to });
-                }}
-                onPingMode={setPingMode}
-                onClose={() => {
-                  setWheelOpen(false);
-                  setPingMode(undefined);
-                }}
-              />
-            )}
-            {phase === 'playing' && (
-              <ChatFeed
-                chats={client.chats}
-                now={now}
-                you={room.you}
-                name={nameById}
-                color={colorById}
-                bottom={wheelOpen ? 640 : 236}
-                onLocate={(cell) => {
-                  sceneRef.current?.centerOn(cell);
-                }}
-              />
-            )}
-            {phase === 'playing' && game.view.own && recruitOpen && (
-              <RecruitPanel
-                own={game.view.own}
-                camps={recruitCamps(game.view, rawOwners).map((cell) => ({
-                  cell,
-                  name: campName(cell),
-                }))}
-                width={map.width}
-                send={send}
-                onClose={() => {
-                  setRecruitOpen(false);
-                }}
-              />
-            )}
-            {phase === 'playing' &&
-              (() => {
-                const battalion = game.view.battalions.find((b) => b.id === selected);
-                return battalion ? (
-                  <BattalionDetail
-                    battalion={battalion}
-                    battalions={game.view.battalions}
-                    waypoints={waypoints.length}
-                    arrivalPosture={arrivalPosture}
-                    places={ownPlaces(game.view, rawOwners, battalion.cell, map.width).map(
-                      (cell) => ({ cell, name: placeName(cell) }),
-                    )}
-                    width={map.width}
-                    send={send}
-                    onPosture={(posture) => {
-                      sendOrder(
-                        { type: 'setPosture', battalion: battalion.id, posture },
-                        posture,
-                        battalion.cell,
-                      );
+            <div
+              className="pointer-events-none absolute flex flex-col gap-2"
+              style={rightColumnStyle}
+              data-testid="right-column"
+            >
+              {menuOpen && (
+                <GameMenu
+                  send={send}
+                  onSettings={() => {
+                    setMenuOpen(false);
+                    setSettingsOpen(true);
+                  }}
+                  onClose={() => {
+                    setMenuOpen(false);
+                  }}
+                />
+              )}
+              {phase === 'playing' && game.view.own && buildOpen && (
+                <BuildMenu
+                  options={heavyOptions(game.view)}
+                  chosen={buildType}
+                  collapsed={placement.menu === 'collapsed'}
+                  onCollapsedChange={(collapsed) => {
+                    dispatchPlacement({ type: 'collapseMenu', collapsed });
+                  }}
+                  onChoose={(building) => {
+                    dispatchPlacement({ type: 'choose', target: { kind: 'heavy', building } });
+                  }}
+                  onClose={() => {
+                    dispatchPlacement({ type: 'closeMenu' });
+                  }}
+                />
+              )}
+              {phase === 'playing' && selected === null && !buildOpen && workCell !== null && (
+                <WorkPanel
+                  view={game.view}
+                  cell={workCell}
+                  width={map.width}
+                  send={send}
+                  onClose={() => {
+                    setWorkCell(null);
+                  }}
+                />
+              )}
+              {phase === 'playing' &&
+                (() => {
+                  const battalion = game.view.battalions.find((b) => b.id === selected);
+                  return battalion ? (
+                    <BattalionDetail
+                      battalion={battalion}
+                      battalions={game.view.battalions}
+                      waypoints={waypoints.length}
+                      arrivalPosture={arrivalPosture}
+                      places={ownPlaces(game.view, rawOwners, battalion.cell, map.width).map(
+                        (cell) => ({ cell, name: placeName(cell) }),
+                      )}
+                      width={map.width}
+                      send={send}
+                      onPosture={(posture) => {
+                        sendOrder(
+                          { type: 'setPosture', battalion: battalion.id, posture },
+                          posture,
+                          battalion.cell,
+                        );
+                      }}
+                      onArrivalPosture={setArrivalPosture}
+                      onClose={() => {
+                        select(null);
+                      }}
+                      maxStrength={game.view.own?.limits.maxStrength}
+                      extra={
+                        <EngineerTools
+                          view={game.view}
+                          battalion={battalion}
+                          tool={tool}
+                          placing={
+                            target?.kind === 'light' && target.battalion === battalion.id
+                              ? target.structure
+                              : null
+                          }
+                          bridgeTargets={bridgeRings.length}
+                          onPlace={(structure) => {
+                            setTool(null);
+                            dispatchPlacement({
+                              type: 'choose',
+                              target: { kind: 'light', structure, battalion: battalion.id },
+                            });
+                          }}
+                          onTool={(next) => {
+                            if (next !== null && target?.kind === 'light') {
+                              dispatchPlacement({ type: 'cancel' });
+                            }
+                            setTool(next);
+                          }}
+                          onStopDemolish={() => {
+                            send({
+                              type: 'cancel',
+                              battalion: battalion.id,
+                              at: {
+                                x: battalion.demolishTarget % map.width,
+                                y: Math.floor(battalion.demolishTarget / map.width),
+                              },
+                            });
+                          }}
+                        />
+                      }
+                    />
+                  ) : null;
+                })()}
+              {phase === 'playing' && game.view.own && recruitOpen && (
+                <RecruitPanel
+                  own={game.view.own}
+                  camps={recruitCamps(game.view, rawOwners).map((cell) => ({
+                    cell,
+                    name: campName(cell),
+                  }))}
+                  width={map.width}
+                  send={send}
+                  onClose={() => {
+                    setRecruitOpen(false);
+                  }}
+                />
+              )}
+              {phase === 'playing' && diplomacyOpen && (
+                <DiplomacyPanel
+                  view={game.view}
+                  pending={game.pending}
+                  names={names}
+                  colors={swatches}
+                  send={send}
+                  onClose={() => {
+                    setDiplomacyOpen(false);
+                  }}
+                />
+              )}
+              {phase === 'playing' && wheelOpen && !game.view.spectator && (
+                <MessageWheel
+                  recipients={game.view.players.flatMap((player, i) =>
+                    i === game.view.own?.index || player.eliminatedTurn >= 0
+                      ? []
+                      : [{ id: player.id, name: names.player(i), color: swatches[i] ?? 0 }],
+                  )}
+                  hasAllies={game.view.players.some((p) => p.relation === 'alliance')}
+                  pingMode={pingMode}
+                  onSay={(phrase, to) => {
+                    send({ type: 'say', phrase, to });
+                  }}
+                  onEmoji={(emoji, to) => {
+                    send({ type: 'emoji', emoji, to });
+                  }}
+                  onPingMode={setPingMode}
+                  onClose={() => {
+                    setWheelOpen(false);
+                    setPingMode(undefined);
+                  }}
+                />
+              )}
+              {phase === 'playing' && (
+                <div className="mt-auto shrink-0">
+                  <ChatFeed
+                    chats={client.chats}
+                    now={now}
+                    you={room.you}
+                    name={nameById}
+                    color={colorById}
+                    onLocate={(cell) => {
+                      sceneRef.current?.centerOn(cell);
                     }}
-                    onArrivalPosture={setArrivalPosture}
-                    onClose={() => {
-                      select(null);
-                    }}
-                    maxStrength={game.view.own?.limits.maxStrength}
-                    extra={
-                      <EngineerTools
-                        view={game.view}
-                        battalion={battalion}
-                        tool={tool}
-                        bridgeTargets={bridgeRings.length}
-                        onBuildHere={(structure) => {
-                          send({
-                            type: 'buildLight',
-                            battalion: battalion.id,
-                            structure,
-                            at: {
-                              x: battalion.cell % map.width,
-                              y: Math.floor(battalion.cell / map.width),
-                            },
-                          });
-                        }}
-                        onTool={setTool}
-                        onStopDemolish={() => {
-                          send({
-                            type: 'cancel',
-                            battalion: battalion.id,
-                            at: {
-                              x: battalion.demolishTarget % map.width,
-                              y: Math.floor(battalion.demolishTarget / map.width),
-                            },
-                          });
-                        }}
-                      />
-                    }
                   />
-                ) : null;
-              })()}
-            {phase === 'playing' && game.view.own && buildOpen && (
-              <BuildMenu
-                options={heavyOptions(game.view)}
-                chosen={buildType}
-                onChoose={setBuildType}
-                onClose={() => {
-                  setBuildOpen(false);
-                  setBuildType(null);
+                </div>
+              )}
+            </div>
+            {phase === 'playing' && target !== null && (
+              <PlacementBanner
+                target={target}
+                verdict={verdict}
+                onCancel={() => {
+                  dispatchPlacement({ type: 'cancel' });
                 }}
               />
             )}
-            {phase === 'playing' && selected === null && !buildOpen && workCell !== null && (
-              <WorkPanel
-                view={game.view}
-                cell={workCell}
-                width={map.width}
-                send={send}
-                onClose={() => {
-                  setWorkCell(null);
-                }}
-              />
+            {phase === 'playing' && target !== null && verdict && hover && hover.x >= 0 && (
+              <PlacementTip verdict={verdict} x={hover.x} y={hover.y} zoom={textScale(settings)} />
             )}
             {phase === 'playing' && chargeWarning && (
               <ChargeWarning
@@ -983,18 +1164,6 @@ export function GameApp() {
                 }}
                 onCancel={() => {
                   setChargeWarning(null);
-                }}
-              />
-            )}
-            {menuOpen && (
-              <GameMenu
-                send={send}
-                onSettings={() => {
-                  setMenuOpen(false);
-                  setSettingsOpen(true);
-                }}
-                onClose={() => {
-                  setMenuOpen(false);
                 }}
               />
             )}
@@ -1243,25 +1412,23 @@ function GameMenu({
   onClose: () => void;
 }) {
   return (
-    <div className="absolute top-[80px] right-[28px]">
-      <Panel label="Menu" className="w-[240px] !p-4">
-        <Button className="mb-2 w-full" data-testid="settings-open" onClick={onSettings}>
-          Réglages
-        </Button>
-        <NotifyToggle />
-        <Button
-          className="w-full"
-          onClick={() => {
-            send({ type: 'leaveRoom' });
-          }}
-        >
-          Quitter la partie
-        </Button>
-        <Button className="mt-2 w-full" onClick={onClose}>
-          Fermer
-        </Button>
-      </Panel>
-    </div>
+    <HudPanel title="Menu" testId="game-menu" onClose={onClose} size="narrow">
+      <Button className="mb-2 w-full" data-testid="settings-open" onClick={onSettings}>
+        Réglages
+      </Button>
+      <NotifyToggle />
+      <Button
+        className="w-full"
+        onClick={() => {
+          send({ type: 'leaveRoom' });
+        }}
+      >
+        Quitter la partie
+      </Button>
+      <Button className="mt-2 w-full" onClick={onClose}>
+        Fermer
+      </Button>
+    </HudPanel>
   );
 }
 
@@ -1373,9 +1540,96 @@ function Toast({ client }: { client: RoomClient }) {
     <p
       role="alert"
       data-testid="notice"
-      className="pointer-events-none absolute bottom-[150px] left-1/2 -translate-x-1/2 rounded-lg bg-[var(--hud-panel)] px-4 py-2 text-[14px] text-[var(--hud-text)]"
+      className="pointer-events-none absolute bottom-[232px] left-1/2 -translate-x-1/2 rounded-lg bg-[var(--hud-panel)] px-4 py-2 text-[14px] text-[var(--hud-text)]"
     >
       {notice.text}
+    </p>
+  );
+}
+
+const amount = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+
+const targetName = (target: PlacementTarget) =>
+  target.kind === 'heavy' ? HEAVY_NAMES[target.building] : LIGHT_NAMES[target.structure];
+
+/**
+ * Bandeau du mode placement, au-dessus de la barre du bas : ce que l'on pose, le verdict de la
+ * cellule survolée (le client avertit, le serveur juge) et comment sortir du mode.
+ */
+function PlacementBanner({
+  target,
+  verdict,
+  onCancel,
+}: {
+  target: PlacementTarget;
+  verdict: PlacementCheck | null;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      data-testid="placement-banner"
+      data-valid={verdict === null ? undefined : verdict.ok ? 'true' : 'false'}
+      className="pointer-events-auto absolute bottom-[150px] left-1/2 flex w-[min(500px,90%)] -translate-x-1/2 items-center gap-3 rounded-[12px] bg-[var(--hud-bar)] px-4 py-2 text-[var(--hud-text)] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"
+    >
+      <div className="min-w-0 flex-1">
+        <p className={`${caps} truncate text-[12px]`}>Pose : {targetName(target)}</p>
+        <p
+          className="truncate text-[12px]"
+          data-testid="placement-verdict"
+          style={{
+            color:
+              verdict === null
+                ? 'var(--hud-muted-text)'
+                : verdict.ok
+                  ? 'var(--hud-place-ok)'
+                  : 'var(--hud-place-bad)',
+          }}
+        >
+          {verdict === null
+            ? 'Survole la carte : les cellules possibles sont en surbrillance.'
+            : verdict.ok
+              ? `Possible : ${amount.format(verdict.cost)} A. Clic pour poser, Maj + clic pour continuer.`
+              : verdict.reason}
+        </p>
+        <p className="text-[11px] text-[var(--hud-muted-text)]">Échap ou clic droit : annuler.</p>
+      </div>
+      <button
+        type="button"
+        data-testid="placement-cancel"
+        onClick={onCancel}
+        className={`${caps} rounded-[8px] bg-[var(--hud-button)] px-3 py-[6px] text-[11px] text-[var(--hud-button-text)]`}
+      >
+        Annuler
+      </button>
+    </div>
+  );
+}
+
+/** Infobulle qui suit le curseur pendant le placement : prix ou raison du refus. */
+function PlacementTip({
+  verdict,
+  x,
+  y,
+  zoom,
+}: {
+  verdict: PlacementCheck;
+  x: number;
+  y: number;
+  zoom: number;
+}) {
+  return (
+    <p
+      data-testid="placement-tip"
+      data-valid={verdict.ok ? 'true' : 'false'}
+      className="pointer-events-none absolute max-w-[260px] rounded-[8px] bg-[var(--hud-bar)] px-2 py-1 text-[12px] shadow-[2px_3px_0_rgba(15,14,14,0.47)]"
+      style={{
+        left: x / zoom + 18,
+        top: y / zoom + 18,
+        color: verdict.ok ? 'var(--hud-place-ok)' : 'var(--hud-place-bad)',
+      }}
+    >
+      {verdict.ok ? `${amount.format(verdict.cost)} A` : verdict.reason}
     </p>
   );
 }

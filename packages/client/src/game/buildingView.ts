@@ -133,37 +133,6 @@ export function viewLiveMap(map: SimMap, view: GameView): SimMap {
   return liveMap(map, { structures, brokenBridges: view.brokenBridges });
 }
 
-/**
- * Cellules où l'on peut lancer un bâtiment lourd, d'après ce que l'on sait : son territoire, hors
- * lieux, eau et ponts, hors structures, à 6 cellules au moins des bâtiments connus. Le serveur
- * vérifie en plus que la cellule n'est pas coupée.
- */
-export function buildableCells(
-  view: GameView,
-  owners: ArrayLike<number> | null,
-  map: SimMap,
-): Uint8Array {
-  const cells = new Uint8Array(map.size);
-  const own = view.own;
-  if (!own || !owners) return cells;
-  const live = viewLiveMap(map, view);
-  const blocked = new Set<number>(view.places.map((p) => p.cell));
-  for (const player of view.players) blocked.add(player.hqCell);
-  for (const s of view.structures) for (const c of s.cells) blocked.add(c);
-  const spacing = B.minSpacingCells;
-  const anchors = view.buildings.map((b) => coord(b.cell, map.width));
-  for (let cell = 0; cell < map.size; cell++) {
-    if (owners[cell] !== own.index + 1 || blocked.has(cell)) continue;
-    const terrain = live.terrain[cell];
-    if (terrain === 'river' || terrain === 'bridge') continue;
-    const x = cell % map.width;
-    const y = Math.floor(cell / map.width);
-    if (anchors.some((a) => Math.hypot(a.x - x, a.y - y) < spacing - 1e-9)) continue;
-    cells[cell] = 1;
-  }
-  return cells;
-}
-
 /** Cellules de rivière voisines d'où le génie peut lancer un pont (rive accessible en face). */
 export function bridgeTargets(map: SimMap, view: GameView, battalion: OwnBattalionView): number[] {
   // Comme le serveur : la rivière de la carte d'origine (un pont réel détruit ne se relance pas).

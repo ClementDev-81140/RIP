@@ -10,6 +10,11 @@
 /** Niveau de détail du rendu : vue de jeu (environ 56 × 56 cellules) ou carte entière. */
 export type Lod = 'game' | 'strategic';
 
+/** Silhouette de placement : cellule possible, cellule refusée (carte et HUD). */
+const PLACE_OK = 0x7fc98a;
+const PLACE_BAD = 0xe0645a;
+const cssHex = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
+
 export const theme = {
   /** Unités du monde Pixi par cellule de la carte. */
   worldPxPerCell: 32,
@@ -374,7 +379,23 @@ export const theme = {
     dark: 0x232120,
     neutral: 0xaaa69b,
     /** Cellules où bâtir et cibles ponctuelles. */
-    highlight: { color: 0xf2eee4, alpha: 0.13, ring: 0xf2eee4 },
+    highlight: { color: 0xf2eee4, alpha: 0.26, edge: 0xf2eee4, edgeAlpha: 0.55, ring: 0xf2eee4 },
+    /**
+     * Silhouette du bâtiment qui suit le curseur pendant le placement : verte sur une cellule
+     * possible, rouge sinon (avec la raison dans l'infobulle).
+     */
+    ghost: {
+      valid: PLACE_OK,
+      invalid: PLACE_BAD,
+      fillAlpha: 0.38,
+      blockAlpha: 0.85,
+      edgeCells: 0.09,
+      /** Bloc dessiné au centre de la cellule et halo autour, en cellules. */
+      blockCells: 1.1,
+      haloCells: 1.6,
+      /** Cercle de l'écart minimal entre bâtiments (bâtiment lourd seulement). */
+      spacingAlpha: 0.45,
+    },
   },
 
   /** GDD § Couches, Brouillard : voile sombre sur ce que le joueur ne voit pas. */
@@ -404,6 +425,9 @@ export const theme = {
     alert: '#f0c060',
     /** Couleur de marque, réservée aux petits accents de menu (jamais sur la carte). */
     brand: '#ff00ff',
+    /** Verdict du placement (bandeau, infobulle) : mêmes teintes que la silhouette. */
+    placeOk: cssHex(PLACE_OK),
+    placeBad: cssHex(PLACE_BAD),
   },
 } as const;
 

@@ -19,6 +19,7 @@ import {
 } from '../game/diplomacyView.ts';
 import { caps, playerCss } from '../screens/ui.tsx';
 import { TraitorBadge } from './Emoji.tsx';
+import { HudPanel } from './HudPanel.tsx';
 
 const whole = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 0 });
@@ -52,18 +53,7 @@ export function DiplomacyPanel({
   const modifiers = view.diplomacy.modifiers;
   const graces = view.diplomacy.graces;
   return (
-    <section
-      aria-label="Diplomatie"
-      data-testid="diplomacy-panel"
-      className="pointer-events-auto absolute top-[80px] right-[28px] max-h-[calc(100vh-260px)] w-[360px] overflow-y-auto rounded-[14px] bg-[var(--hud-bar)] p-4 text-[var(--hud-text)] shadow-[3px_5px_0_rgba(15,14,14,0.47)]"
-    >
-      <header className="mb-3 flex items-center">
-        <h2 className={`${caps} flex-1 text-[15px]`}>Diplomatie</h2>
-        <button type="button" className={plain} onClick={onClose}>
-          Fermer
-        </button>
-      </header>
-
+    <HudPanel title="Diplomatie" testId="diplomacy-panel" onClose={onClose}>
       <Matrix view={view} names={names} colors={colors} />
 
       {view.spectator && (
@@ -110,7 +100,7 @@ export function DiplomacyPanel({
           )}
         </div>
       )}
-    </section>
+    </HudPanel>
   );
 }
 

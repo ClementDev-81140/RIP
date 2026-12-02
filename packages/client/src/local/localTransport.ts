@@ -3,7 +3,7 @@
  * pas alourdir la page des parties en ligne), relit la sauvegarde puis se dit « connecté ».
  * Ajoute les commandes propres au solo : pause, « Finir le tour », retour à l'accueil.
  */
-import { prepareMap, type ClientMessage, type GameMap } from '@rip/shared';
+import { prepareMap, type ClientMessage, type GameMap, type MapId } from '@rip/shared';
 import type { Transport, TransportEvents } from '../net/transport.ts';
 import type { LocalServer } from './localServer.ts';
 import { clearLocalSave, type KeyValueStorage } from './localStore.ts';
@@ -22,6 +22,7 @@ export interface LocalTransport extends Transport {
 
 export interface LocalTransportOptions {
   readonly map: GameMap;
+  readonly mapId: MapId;
   readonly storage: KeyValueStorage;
   readonly onPaused: (paused: boolean) => void;
   readonly onStoreError: () => void;
@@ -40,6 +41,7 @@ export function localTransport(
   const loading = import('./localServer.ts').then(async ({ LocalServer }) => {
     if (isClosed()) return;
     const created = new LocalServer({
+      mapId: options.mapId,
       map: prepareMap(options.map),
       storage: options.storage,
       onMessage: events.message,

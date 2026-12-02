@@ -5,8 +5,9 @@
  * n'est dupliquée, et la reprise d'une sauvegarde passe par `restore`, comme après un redémarrage
  * du serveur.
  */
-import { parseClientMessage, type ServerMessage, type SimMap } from '@rip/shared';
+import { parseClientMessage, type MapId, type ServerMessage, type SimMap } from '@rip/shared';
 import { RoomManager, type RoomSecurity } from '../../../server/src/rooms.ts';
+import type { MapRegistry } from '../../../server/src/map.ts';
 import { LocalClock, browserHost, type ClockHost } from './localClock.ts';
 import {
   LocalGameStore,
@@ -37,6 +38,8 @@ export const browserSecurity: RoomSecurity = {
 export const LOCAL_CONNECTION = 'local';
 
 export interface LocalServerOptions {
+  /** Identifiant de la carte (`MapId`), qui indexe le registre du `RoomManager`. */
+  readonly mapId: MapId;
   readonly map: SimMap;
   readonly storage: KeyValueStorage;
   readonly onMessage: (message: ServerMessage) => void;
@@ -61,7 +64,8 @@ export class LocalServer {
     this.clock = new LocalClock(start, options.host ?? browserHost);
     this.store = new LocalGameStore(options.storage, () => this.clock.now());
     this.rooms = new RoomManager({
-      map: options.map,
+      // Registre à une carte, indexée par son `MapId` (comme le stocke un salon).
+      maps: { [options.mapId]: options.map } as MapRegistry,
       clock: this.clock,
       security: browserSecurity,
       store: this.store,

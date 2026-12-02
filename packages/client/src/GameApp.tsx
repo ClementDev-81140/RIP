@@ -204,10 +204,14 @@ export function GameApp() {
     sessionStorage.removeItem(OFFLINE_TAB_KEY);
     setLocal(null);
   }, []);
+  // Solo hors ligne : carte fixe (Vaour), comme importée d'avant le jalon M10-bis.
+  const offlineMap = MAP_BUNDLES[HOME_MAP].map;
   const mode = useMemo<ClientMode>(
     () =>
-      local ? { kind: 'local', map, first: local.first, onExit: exitLocal } : { kind: 'online' },
-    [local, exitLocal],
+      local
+        ? { kind: 'local', map: offlineMap, mapId: HOME_MAP, first: local.first, onExit: exitLocal }
+        : { kind: 'online' },
+    [local, exitLocal, offlineMap],
   );
   return (
     <GameScreen
@@ -1473,7 +1477,6 @@ function GameMenu({
   onClose: () => void;
 }) {
   return (
-<<<<<<< HEAD
     <HudPanel title="Menu" testId="game-menu" onClose={onClose} size="narrow">
       <Button className="mb-2 w-full" data-testid="settings-open" onClick={onSettings}>
         Réglages

@@ -2,19 +2,30 @@
  * Une exception dans le traitement d'un message ou d'une minuterie ne doit ni arrêter le serveur
  * ni bloquer les autres salons : elle est journalisée et le client reçoit `internal`.
  */
-import type { ServerMessage } from '@rip/shared';
+import { gameConfig, type ServerMessage } from '@rip/shared';
 import { describe, expect, it } from 'vitest';
 import { ManualClock } from './clock.ts';
 import { RoomManager } from './rooms.ts';
 import { nodeSecurity } from './security.ts';
-import { HQ_A, HQ_B, TURN_MS, map } from './testing/harness.ts';
+import { HQ_A, HQ_B, TURN_MS, maps } from './testing/harness.ts';
+
+/** `createRoom` complet (protocole M10-bis : couleur et options de partie). */
+const createRoom = (name: string, color = 0) => ({
+  type: 'createRoom' as const,
+  name,
+  mode: 'realtime' as const,
+  color,
+  map: 'vaour' as const,
+  maxPlayers: 8,
+  turnSeconds: gameConfig.clock.realtime.turnSeconds,
+});
 
 function setup(shouldThrow: (message: ServerMessage) => boolean) {
   const clock = new ManualClock(0);
   const inbox = new Map<string, ServerMessage[]>();
   const logs: { event: string; details: Record<string, unknown> }[] = [];
   const rooms = new RoomManager({
-    map,
+    maps,
     security: nodeSecurity,
     clock,
     seed: () => 7,
@@ -44,7 +55,7 @@ describe('garde contre les exceptions', () => {
     const t = setup((m) => armed && m.type === 'room');
     const a = t.connect();
     expect(() => {
-      t.rooms.handle(a, { type: 'createRoom', name: 'Ana', mode: 'realtime' });
+      t.rooms.handle(a, createRoom('Ana'));
     }).not.toThrow();
     expect(t.errors(a)).toEqual(['internal']);
     expect(t.logs.map((l) => l.event)).toContain('internalError');
@@ -53,7 +64,7 @@ describe('garde contre les exceptions', () => {
     armed = false;
     // Le serveur continue de répondre aux autres connexions.
     const b = t.connect();
-    t.rooms.handle(b, { type: 'createRoom', name: 'Bruno', mode: 'realtime' });
+    t.rooms.handle(b, createRoom('Bruno'));
     expect(t.errors(b)).toEqual([]);
   });
 
@@ -61,7 +72,7 @@ describe('garde contre les exceptions', () => {
     let armed = false;
     const t = setup((m) => armed && m.type === 'game');
     const a = t.connect();
-    t.rooms.handle(a, { type: 'createRoom', name: 'Ana', mode: 'realtime' });
+    t.rooms.handle(a, createRoom('Ana'));
     const room = (t.inbox.get(a) ?? []).find((m) => m.type === 'room');
     if (room?.type !== 'room') throw new Error('salon absent');
     const b = t.connect();

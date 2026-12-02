@@ -327,12 +327,28 @@ async function playGame(
       }));
       h.send(
         a,
-        parseClientMessage({ type: 'createSolo', name: 'Ana', mode: h.mode, bots }) ?? {
+        parseClientMessage({
+          type: 'createSolo',
+          name: 'Ana',
+          mode: h.mode,
+          bots,
+          map: 'vaour',
+          turnSeconds: gameConfig.clock.realtime.turnSeconds,
+          color: 0,
+        }) ?? {
           type: 'leaveRoom',
         },
       );
     } else {
-      h.send(a, { type: 'createRoom', name: 'Ana', mode: h.mode });
+      h.send(a, {
+        type: 'createRoom',
+        name: 'Ana',
+        mode: h.mode,
+        color: 0,
+        map: 'vaour',
+        maxPlayers: 8,
+        turnSeconds: gameConfig.clock.realtime.turnSeconds,
+      });
       roomId = h.room(a).id;
       for (let i = 1; i < Math.max(2, humans); i++) {
         const c = h.connect();

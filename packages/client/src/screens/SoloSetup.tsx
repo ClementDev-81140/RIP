@@ -25,7 +25,7 @@ import {
 } from '../game/asyncView.ts';
 import { maxBots } from '../game/optionsView.ts';
 import { ColorPicker, MapPicker, OptionLabel, TurnPicker } from './GameOptions.tsx';
-import { Button, MODE_OPTIONS, Panel, Segmented, Title, caps } from './ui.tsx';
+import { Button, MODE_HINTS, MODE_OPTIONS, Panel, Segmented, Title, caps } from './ui.tsx';
 
 const select =
   'min-w-0 rounded-[8px] border border-[var(--menu-field-border)] bg-[var(--menu-field)] px-2 py-2 text-[14px] text-[var(--hud-text)]';
@@ -184,15 +184,15 @@ export function SoloSetup({
             disabled={!ready}
             data-testid="solo-start"
             onClick={() => {
-            send({
-              type: 'createSolo',
-              name,
-              mode: offline ? 'realtime' : mode,
-              bots,
-              map,
-              turnSeconds,
-              color,
-            });
+              send({
+                type: 'createSolo',
+                name,
+                mode: offline ? 'realtime' : mode,
+                bots,
+                map,
+                turnSeconds,
+                color,
+              });
             }}
           >
             Lancer la partie

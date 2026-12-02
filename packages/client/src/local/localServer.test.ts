@@ -75,6 +75,7 @@ function firstHq() {
 function open(storage: KeyValueStorage, host: ManualHost) {
   const inbox: ServerMessage[] = [];
   const server = new LocalServer({
+    mapId: 'vaour',
     map,
     storage,
     host,
@@ -127,6 +128,9 @@ describe('solo hors ligne', () => {
         { personality: 'warmonger', difficulty: 'hard' },
         { personality: 'pacifist', difficulty: 'easy' },
       ],
+      map: 'vaour',
+      turnSeconds: gameConfig.clock.realtime.turnSeconds,
+      color: 0,
     });
     expect(a.last('room')?.room.phase).toBe('placement');
     a.server.send({ type: 'placeHq', cell: firstHq() });
@@ -190,6 +194,9 @@ describe('solo hors ligne', () => {
       name: 'Ana',
       mode: 'realtime',
       bots: [{ personality: 'opportunist', difficulty: 'normal' }],
+      map: 'vaour',
+      turnSeconds: gameConfig.clock.realtime.turnSeconds,
+      color: 0,
     });
     a.server.send({ type: 'placeHq', cell: firstHq() });
     a.server.send({ type: 'setReady', ready: true });

@@ -1252,7 +1252,10 @@ export class RoomManager {
       const map = this.options.maps[saved.map] as SimMap | undefined;
       // Carte retirée, ou régénérée depuis le début de la partie : l'état ne s'y applique plus.
       if (!map || (saved.state && saved.state.mapId !== map.id)) {
-        this.options.log?.('roomSkipped', { room: roomLabel(saved.id), map: saved.map });
+        this.options.log?.('roomSkipped', {
+          room: this.options.security.roomLabel(saved.id),
+          map: saved.map,
+        });
         continue;
       }
       const room: Room = {

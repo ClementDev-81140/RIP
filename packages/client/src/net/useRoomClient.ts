@@ -96,6 +96,8 @@ export type ClientMode =
   | {
       readonly kind: 'local';
       readonly map: GameMap;
+      /** Identifiant de la carte (`MapId`), index du registre du serveur local. */
+      readonly mapId: MapId;
       /** Premier message d'une nouvelle partie (`createSolo`) ; `null` pour reprendre. */
       readonly first: ClientMessage | null;
       /** Fin du solo hors ligne (quitté, fini, sauvegarde illisible) : retour en ligne. */
@@ -273,6 +275,7 @@ export function useRoomClient(mode: ClientMode = { kind: 'online' }): RoomClient
     if (current.kind === 'local') {
       const created = localTransport(events, {
         map: current.map,
+        mapId: current.mapId,
         storage: localStorage,
         onPaused: setPaused,
         onStoreError: () => {

@@ -15,7 +15,7 @@ import { Server } from 'socket.io';
 import type { Clock } from './clock.ts';
 import type { MapRegistry } from './map.ts';
 import { RoomManager, type RoomManagerOptions } from './rooms.ts';
-import { TokenBucket, originAllowed } from './security.ts';
+import { TokenBucket, nodeSecurity, originAllowed } from './security.ts';
 
 export interface SocketOptions {
   readonly maps: MapRegistry;
@@ -58,6 +58,7 @@ export function attachSockets(
 
   const rooms = new RoomManager({
     maps: options.maps,
+    security: nodeSecurity,
     clock: options.clock,
     timeScale: options.timeScale,
     placementTimeScale: options.placementTimeScale,

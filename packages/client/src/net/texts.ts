@@ -24,6 +24,7 @@ export const serverErrorText: Record<ServerErrorCode, string> = {
   colorTaken:
     'Cette couleur vient d’être prise par un autre joueur, arrivé avant toi : choisis-en une autre.',
   invalidOptions: 'Options impossibles : le salon compte déjà plus de joueurs que ce maximum.',
+  internal: 'Erreur du serveur : l’action n’a pas été prise en compte, réessaie.',
 };
 
 export const orderErrorText: Record<OrderErrorCode, string> = {
@@ -70,4 +71,5 @@ export const orderErrorText: Record<OrderErrorCode, string> = {
   invalidTrade: 'Montant invalide.',
   tradeLimit: 'Plafond du tour : 50 % de l’Argent et 30 % de la réserve du début du tour.',
   noPassage: 'Pas de passage sur le territoire d’un partenaire de PNA.',
+  tooManyOrders: 'Trop d’ordres en attente pour ce tour : attends le prochain.',
 };

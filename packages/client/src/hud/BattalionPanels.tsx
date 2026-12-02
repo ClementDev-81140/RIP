@@ -88,6 +88,10 @@ function HoldButton({
     timer.current = null;
   };
   useEffect(() => stop, []);
+  // Un bouton désactivé en cours d'appui (borne atteinte) ne reçoit plus `pointerup` : on arrête.
+  useEffect(() => {
+    if (disabled) stop();
+  }, [disabled]);
   const start = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();

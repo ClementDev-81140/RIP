@@ -219,7 +219,9 @@ export type ServerErrorCode =
   | 'messageCooldown'
   | 'invalidRecipient'
   | 'colorTaken'
-  | 'invalidOptions';
+  | 'invalidOptions'
+  /** Erreur interne du serveur (un bug), journalisée ; la partie continue. */
+  | 'internal';
 
 export type RoomPhase = 'lobby' | 'placement' | 'playing' | 'ended';
 

@@ -1,21 +1,24 @@
 /**
- * Connexion au serveur (Socket.io, même origine : le serveur de développement relaie
- * `/socket.io`) et état reçu : session, salon, partie. Le client n'envoie que des intentions.
+ * Connexion au jeu et état reçu : session, salon, partie. Le client n'envoie que des intentions.
+ * En ligne, le serveur par Socket.io (même origine : le serveur de développement relaie
+ * `/socket.io`) ; en solo hors ligne, le moteur exécuté dans la page (`local/`).
  */
 import {
-  CLIENT_EVENT,
-  SERVER_EVENT,
   type CellCoord,
   type ChatView,
   type ClientMessage,
+  type GameMap,
   type GameView,
+  type MapId,
   type OrderErrorCode,
   type PendingOrderView,
   type RoomView,
   type ServerMessage,
 } from '@rip/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { io, type Socket } from 'socket.io-client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { localTransport, type LocalTransport } from '../local/localTransport.ts';
+import { loadLocalSession, saveLocalSession } from '../local/localStore.ts';
+import { socketTransport, type Transport } from './transport.ts';
 import {
   forgetGame,
   loadGames,
@@ -74,13 +77,63 @@ export interface RoomClient {
   readonly games: readonly SavedGame[];
   /** Reprend une partie gardée. */
   readonly resumeGame: (game: SavedGame) => void;
+  /** Commandes du solo hors ligne, `null` en ligne. */
+  readonly local: LocalControls | null;
 }
+
+export interface LocalControls {
+  readonly paused: boolean;
+  readonly pause: () => void;
+  readonly resume: () => void;
+  /** « Finir le tour » : le tour se résout tout de suite. */
+  readonly skip: () => void;
+  /** Retour à l'accueil, partie gardée pour plus tard. */
+  readonly suspend: () => void;
+}
+
+/** Jeu en ligne, ou solo hors ligne dans la page. */
+export type ClientMode =
+  | { readonly kind: 'online' }
+  | {
+      readonly kind: 'local';
+      readonly map: GameMap;
+      /** Identifiant de la carte (`MapId`), index du registre du serveur local. */
+      readonly mapId: MapId;
+      /** Premier message d'une nouvelle partie (`createSolo`) ; `null` pour reprendre. */
+      readonly first: ClientMessage | null;
+      /** Fin du solo hors ligne (quitté, fini, sauvegarde illisible) : retour en ligne. */
+      readonly onExit: () => void;
+    };
+
+/** Où garder la session : l'onglet en ligne, l'appareil en solo hors ligne. */
+interface SessionKeeper {
+  load(): { roomId: string; token: string } | null;
+  save(session: { roomId: string; token: string } | null): void;
+  /** Lien du salon dans l'adresse et « Mes parties » (en ligne seulement). */
+  readonly shared: boolean;
+}
+
+const onlineSessions: SessionKeeper = { load: loadSession, save: saveSession, shared: true };
+const localSessions: SessionKeeper = {
+  load: () => loadLocalSession(localStorage),
+  save: (session) => {
+    saveLocalSession(localStorage, session);
+  },
+  shared: false,
+};
 
 let noticeId = 0;
 let chatId = 0;
 
-export function useRoomClient(): RoomClient {
-  const socketRef = useRef<Socket | null>(null);
+export function useRoomClient(mode: ClientMode = { kind: 'online' }): RoomClient {
+  const transportRef = useRef<Transport | null>(null);
+  const localRef = useRef<LocalTransport | null>(null);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const sessions = mode.kind === 'local' ? localSessions : onlineSessions;
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const [status, setStatus] = useState<RoomClient['status']>('connecting');
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [room, setRoom] = useState<RoomView | null>(null);
@@ -98,65 +151,58 @@ export function useRoomClient(): RoomClient {
   }, []);
 
   const resume = useCallback(() => {
-    const session = loadSession();
+    const session = sessions.load();
     if (session) {
       setReplaced(false);
-      socketRef.current?.emit(CLIENT_EVENT, { type: 'resume', ...session });
+      transportRef.current?.send({ type: 'resume', ...session });
     }
-  }, []);
+  }, [sessions]);
 
   const resumeGame = useCallback((game: SavedGame) => {
     saveSession({ roomId: game.roomId, token: game.token });
-    socketRef.current?.emit(CLIENT_EVENT, {
-      type: 'resume',
-      roomId: game.roomId,
-      token: game.token,
-    });
+    transportRef.current?.send({ type: 'resume', roomId: game.roomId, token: game.token });
   }, []);
 
   useEffect(() => {
-    const socket = io({ transports: ['websocket', 'polling'] });
-    socketRef.current = socket;
+    const current = modeRef.current;
+    const local = current.kind === 'local';
+    /** Fin du solo hors ligne : sauvegarde effacée, retour au jeu en ligne. */
+    const exitLocal = () => {
+      const transport = localRef.current;
+      localRef.current = null;
+      void (transport?.discard() ?? Promise.resolve()).then(() => {
+        if (modeRef.current.kind === 'local') modeRef.current.onExit();
+      });
+    };
     /** Oublie la partie de l'onglet ; `drop` : aussi dans « Mes parties ». */
     const forget = (drop: boolean) => {
-      const session = loadSession();
-      if (drop && session) forgetGame(session.roomId);
+      const session = sessions.load();
+      if (sessions.shared && drop && session) forgetGame(session.roomId);
       setGames(loadGames());
-      saveSession(null);
-      setRoomInUrl(null);
+      sessions.save(null);
+      if (sessions.shared) setRoomInUrl(null);
       setPlayerId(null);
       setRoom(null);
       setGame(null);
       setYourHq(null);
       setPlacement(null);
       setChats([]);
+      if (local) exitLocal();
     };
-    socket.on('connect', () => {
-      setStatus('online');
-      // Rechargement de la page ou coupure réseau : on reprend sa place.
-      const session = loadSession();
-      if (session) socket.emit(CLIENT_EVENT, { type: 'resume', ...session });
-    });
-    socket.on('disconnect', () => {
-      setStatus('offline');
-    });
-    socket.on('connect_error', () => {
-      setStatus('offline');
-    });
-    socket.on(SERVER_EVENT, (message: ServerMessage) => {
+    const onMessage = (message: ServerMessage) => {
       const now = performance.now();
       switch (message.type) {
         case 'session':
-          saveSession({ roomId: message.roomId, token: message.token });
-          setRoomInUrl(message.roomId);
+          sessions.save({ roomId: message.roomId, token: message.token });
+          if (sessions.shared) setRoomInUrl(message.roomId);
           setPlayerId(message.playerId);
           setReplaced(false);
           break;
         case 'room': {
           setRoom(message.room);
-          const session = loadSession();
+          const session = sessions.load();
           const me = message.room.players.find((p) => p.id === message.room.you);
-          if (session?.roomId === message.room.id && me) {
+          if (sessions.shared && session?.roomId === message.room.id && me) {
             rememberGame({
               ...session,
               name: me.name,
@@ -211,16 +257,88 @@ export function useRoomClient(): RoomClient {
           }
           break;
       }
-    });
-    return () => {
-      socket.disconnect();
-      socketRef.current = null;
     };
-  }, [say]);
+    const events = {
+      connect: () => {
+        setStatus('online');
+        // Rechargement de la page ou coupure réseau : on reprend sa place.
+        const session = sessions.load();
+        if (session) transport.send({ type: 'resume', ...session });
+        else if (current.kind === 'local' && current.first) transport.send(current.first);
+        else if (local) exitLocal();
+      },
+      disconnect: () => {
+        setStatus('offline');
+      },
+      message: onMessage,
+    };
+    let transport: Transport;
+    if (current.kind === 'local') {
+      const created = localTransport(events, {
+        map: current.map,
+        mapId: current.mapId,
+        storage: localStorage,
+        onPaused: setPaused,
+        onStoreError: () => {
+          say('Sauvegarde impossible : le stockage du navigateur est plein ou refusé.');
+        },
+      });
+      localRef.current = created;
+      transport = created;
+    } else {
+      transport = socketTransport(events);
+    }
+    transportRef.current = transport;
+    // Solo hors ligne : la partie s'arrête quand l'onglet est caché, et l'heure est gardée.
+    let autoPaused = false;
+    const onVisibility = () => {
+      const controls = localRef.current;
+      if (!controls) return;
+      if (document.hidden && !pausedRef.current) {
+        autoPaused = true;
+        controls.pause();
+      } else if (!document.hidden && autoPaused) {
+        autoPaused = false;
+        controls.resume();
+      }
+    };
+    const onPageHide = () => {
+      localRef.current?.save();
+    };
+    if (local) {
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('pagehide', onPageHide);
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      transport.close();
+      transportRef.current = null;
+      localRef.current = null;
+    };
+  }, [say, sessions]);
 
   const send = useCallback((message: ClientMessage) => {
-    socketRef.current?.emit(CLIENT_EVENT, message);
+    transportRef.current?.send(message);
   }, []);
+
+  const local = useMemo<LocalControls | null>(
+    () =>
+      mode.kind === 'local'
+        ? {
+            paused,
+            pause: () => localRef.current?.pause(),
+            resume: () => localRef.current?.resume(),
+            skip: () => localRef.current?.skip(),
+            suspend: () => {
+              localRef.current?.suspend();
+              localRef.current = null;
+              mode.onExit();
+            },
+          }
+        : null,
+    [mode, paused],
+  );
 
   return {
     status,
@@ -237,6 +355,7 @@ export function useRoomClient(): RoomClient {
     resume,
     games,
     resumeGame,
+    local,
   };
 }
 

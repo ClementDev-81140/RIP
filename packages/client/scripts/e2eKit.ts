@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { Browser, Page } from 'playwright';
-import { createServer, type ViteDevServer } from 'vite';
+import { createServer, preview, type ViteDevServer } from 'vite';
 
 const clientDir = fileURLToPath(new URL('..', import.meta.url));
 const serverEntry = fileURLToPath(new URL('../../server/src/index.ts', import.meta.url));
@@ -71,6 +71,36 @@ export async function startStack(env: Record<string, string>): Promise<Stack> {
   const base = vite.resolvedUrls?.local[0];
   if (base === undefined) throw new Error('Adresse du serveur Vite introuvable.');
   return { base, server, vite };
+}
+
+/** Le client Vite seul, sans serveur de jeu (solo hors ligne) : `/socket.io` ne répond pas. */
+export async function startClientOnly(): Promise<{
+  base: string;
+  vite: { close(): Promise<void> };
+}> {
+  const vitePort = await freePort();
+  if (process.env.E2E_BUILD) {
+    // Le client construit (`pnpm build`), servi tel quel : vérifie le chargement à la demande.
+    const server = await preview({
+      root: clientDir,
+      logLevel: 'silent',
+      preview: { port: vitePort, strictPort: true, host: '127.0.0.1' },
+    });
+    const base = server.resolvedUrls?.local[0];
+    if (base === undefined) throw new Error('Adresse du serveur Vite introuvable.');
+    return { base, vite: server };
+  }
+  // Port fermé : le relais `/socket.io` échoue, comme sans serveur (erreurs du relais tues).
+  process.env.RIP_SERVER_URL = `http://127.0.0.1:${String(await freePort())}`;
+  const vite = await createServer({
+    root: clientDir,
+    logLevel: 'silent',
+    server: { port: vitePort, strictPort: true, host: '127.0.0.1' },
+  });
+  await vite.listen();
+  const base = vite.resolvedUrls?.local[0];
+  if (base === undefined) throw new Error('Adresse du serveur Vite introuvable.');
+  return { base, vite };
 }
 
 export async function stopStack(stack: Stack | null) {

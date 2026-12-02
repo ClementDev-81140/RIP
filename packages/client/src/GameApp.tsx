@@ -18,7 +18,7 @@ import {
   type Posture,
   type SimMap,
 } from '@rip/shared';
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   battalionAt,
   battalionBlocks,
@@ -94,7 +94,14 @@ import {
   notificationsWanted,
   setNotificationsWanted,
 } from './net/notify.ts';
-import { useRoomClient, useSecondsLeft, type RoomClient } from './net/useRoomClient.ts';
+import {
+  useRoomClient,
+  useSecondsLeft,
+  type ClientMode,
+  type LocalControls,
+  type RoomClient,
+} from './net/useRoomClient.ts';
+import { clearLocalSave, hasLocalSave } from './local/localStore.ts';
 import { NO_MARKERS } from './scene/markers.ts';
 import { MapScene } from './scene/MapScene.ts';
 import { EndScreen } from './screens/EndScreen.tsx';
@@ -174,8 +181,55 @@ const VALIDATED = new Set<ClientMessage['type']>([
   'trade',
 ]);
 
+/** Cet onglet joue le solo hors ligne (gardé au rechargement de la page). */
+const OFFLINE_TAB_KEY = 'rip.offline';
+
+/**
+ * Jeu en ligne ou solo hors ligne (relecture de M10). Changer de l'un à l'autre remonte tout le
+ * client, transport compris : rien de l'un ne reste dans l'autre.
+ */
 export function GameApp() {
-  const client = useRoomClient();
+  const [local, setLocal] = useState<{ first: ClientMessage | null; key: number } | null>(() =>
+    sessionStorage.getItem(OFFLINE_TAB_KEY) !== null && hasLocalSave(localStorage)
+      ? { first: null, key: 0 }
+      : null,
+  );
+  const startLocal = useCallback((first: ClientMessage | null) => {
+    // Nouvelle partie : elle remplace la sauvegarde (le joueur l'a confirmé).
+    if (first !== null) clearLocalSave(localStorage);
+    sessionStorage.setItem(OFFLINE_TAB_KEY, '1');
+    setLocal((previous) => ({ first, key: (previous?.key ?? 0) + 1 }));
+  }, []);
+  const exitLocal = useCallback(() => {
+    sessionStorage.removeItem(OFFLINE_TAB_KEY);
+    setLocal(null);
+  }, []);
+  // Solo hors ligne : carte fixe (Vaour), comme importée d'avant le jalon M10-bis.
+  const offlineMap = MAP_BUNDLES[HOME_MAP].map;
+  const mode = useMemo<ClientMode>(
+    () =>
+      local
+        ? { kind: 'local', map: offlineMap, mapId: HOME_MAP, first: local.first, onExit: exitLocal }
+        : { kind: 'online' },
+    [local, exitLocal, offlineMap],
+  );
+  return (
+    <GameScreen
+      key={local ? `local-${String(local.key)}` : 'online'}
+      clientMode={mode}
+      onLocal={startLocal}
+    />
+  );
+}
+
+function GameScreen({
+  clientMode,
+  onLocal,
+}: {
+  clientMode: ClientMode;
+  onLocal: (first: ClientMessage | null) => void;
+}) {
+  const client = useRoomClient(clientMode);
   const { room, game } = client;
   // Carte du salon (jalon M10-bis) ; à l'accueil, celle du GDD. La scène est remontée au changement.
   const { map, buildings } = MAP_BUNDLES[room?.map ?? HOME_MAP];
@@ -700,8 +754,10 @@ export function GameApp() {
     if (sceneReady) sceneRef.current?.setPings(phase === 'playing' ? pings : []);
   }, [sceneReady, pings, phase]);
 
-  const phaseSeconds = useSecondsLeft(client.phaseEndsAt);
-  const turnSeconds = useSecondsLeft(game?.nextTurnAt ?? null);
+  // Solo hors ligne en pause : plus de compte à rebours.
+  const paused = client.local?.paused ?? false;
+  const phaseSeconds = useSecondsLeft(paused ? null : client.phaseEndsAt);
+  const turnSeconds = useSecondsLeft(paused ? null : (game?.nextTurnAt ?? null));
   const nextTurnWhen =
     game?.clock.nextTurnAt != null ? whenText(game.clock.nextTurnAt, game.clock.now) : null;
 
@@ -767,6 +823,8 @@ export function GameApp() {
             onSettings={() => {
               setSettingsOpen(true);
             }}
+            offlineSave={hasLocalSave(localStorage)}
+            onOffline={onLocal}
           />
         ) : phase === 'lobby' ? (
           <Lobby room={room} send={send} />
@@ -793,9 +851,11 @@ export function GameApp() {
                 money: game.view.own?.money ?? 0,
                 secondsLeft: phase === 'playing' ? turnSeconds : null,
                 clock:
-                  phase === 'playing'
-                    ? turnClock(mode, turnSeconds, game.clock.nextTurnAt, game.clock.now)
-                    : null,
+                  phase !== 'playing'
+                    ? null
+                    : paused
+                      ? 'pause'
+                      : turnClock(mode, turnSeconds, game.clock.nextTurnAt, game.clock.now),
                 ...(game.view.own
                   ? {
                       engaged: game.view.own.engaged,
@@ -979,6 +1039,7 @@ export function GameApp() {
               {menuOpen && (
                 <GameMenu
                   send={send}
+                  local={client.local}
                   onSettings={() => {
                     setMenuOpen(false);
                     setSettingsOpen(true);
@@ -1176,6 +1237,7 @@ export function GameApp() {
                 send={send}
               />
             )}
+            {client.local && phase === 'playing' && <LocalBar controls={client.local} />}
           </>
         ) : null}
 
@@ -1404,10 +1466,13 @@ function Scoreboard({ client, colors }: { client: RoomClient; colors: readonly n
 
 function GameMenu({
   send,
+  local,
   onSettings,
   onClose,
 }: {
   send: (message: ClientMessage) => void;
+  /** Solo hors ligne : la partie peut être gardée pour plus tard. */
+  local: LocalControls | null;
   onSettings: () => void;
   onClose: () => void;
 }) {
@@ -1416,19 +1481,58 @@ function GameMenu({
       <Button className="mb-2 w-full" data-testid="settings-open" onClick={onSettings}>
         Réglages
       </Button>
-      <NotifyToggle />
+      {local ? (
+        <Button className="mb-2 w-full" data-testid="offline-suspend" onClick={local.suspend}>
+          Garder et revenir à l’accueil
+        </Button>
+      ) : (
+        <NotifyToggle />
+      )}
       <Button
         className="w-full"
+        data-testid="leave"
         onClick={() => {
+          if (local && !window.confirm('Abandonner la partie ? Sa sauvegarde sera effacée.')) {
+            return;
+          }
           send({ type: 'leaveRoom' });
         }}
       >
-        Quitter la partie
+        {local ? 'Abandonner la partie' : 'Quitter la partie'}
       </Button>
       <Button className="mt-2 w-full" onClick={onClose}>
         Fermer
       </Button>
     </HudPanel>
+  );
+}
+
+/**
+ * Solo hors ligne : pause et « Finir le tour » (DÉFAUT Q87), en haut au centre. La partie se met
+ * aussi en pause quand l'onglet est caché.
+ */
+function LocalBar({ controls }: { controls: LocalControls }) {
+  return (
+    <div
+      className="pointer-events-auto absolute top-[18px] left-1/2 flex -translate-x-1/2 gap-2"
+      data-testid="offline-bar"
+    >
+      <Button
+        className="!px-3 !py-2 !text-[13px]"
+        aria-pressed={controls.paused}
+        data-testid="offline-pause"
+        onClick={controls.paused ? controls.resume : controls.pause}
+      >
+        {controls.paused ? 'Reprendre' : 'Pause'}
+      </Button>
+      <Button
+        className="!px-3 !py-2 !text-[13px]"
+        data-testid="offline-skip"
+        onClick={controls.skip}
+      >
+        Finir le tour
+      </Button>
+    </div>
   );
 }
 

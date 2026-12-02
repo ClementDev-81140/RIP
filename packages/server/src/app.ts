@@ -39,7 +39,8 @@ export async function buildApp(options: AppOptions = {}): Promise<App> {
     seed: options.seed,
     store: options.store,
     log: (event, details) => {
-      if (event === 'storeError') app.log.error({ event, ...details }, event);
+      if (event === 'storeError' || event === 'internalError')
+        app.log.error({ event, ...details }, event);
       else app.log.info({ event, ...details }, event);
     },
   });

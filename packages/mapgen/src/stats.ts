@@ -104,7 +104,7 @@ export function formatMapStats(
     'Lieux :',
     ...Object.entries(stats.placesByType).map(([t, n]) => `  ${t} : ${String(n)}`),
     `Ponts : ${String(stats.bridges)}`,
-    'Routes (longueur OpenStreetMap dans l’emprise / cellules × 25 m) :',
+    'Routes (longueur OpenStreetMap dans l’emprise / cellules × taille de cellule) :',
     ...Object.entries(stats.roadCellMetersByClass).map(
       ([c, meters]) =>
         `  ${c} : ${(osmRoadMeters[c as RoadClass] / 1000).toFixed(1)} km / ${(meters / 1000).toFixed(1)} km`,
@@ -116,13 +116,13 @@ export function formatMapStats(
 }
 
 /** Liste des lieux de la carte, avec leur origine OpenStreetMap et leur groupe de bâtiments. */
-export function formatPlaceList(raw: RawData): string {
+export function formatPlaceList(raw: RawData, keyPlaceOsmId: number): string {
   const projection = createLocalProjection(raw.metadata.center);
   const toMeters = (point: { lat: number; lon: number }) => projection.toMeters(point);
   const places = classifyPlaces(
     raw.osm.elements,
     buildingCenters(raw.buildings.elements).map(toMeters),
-    raw.metadata.center.osmId,
+    keyPlaceOsmId,
     raw.metadata.grid,
     toMeters,
   );
@@ -130,7 +130,7 @@ export function formatPlaceList(raw: RawData): string {
     'Liste des lieux (type, place OSM, bâtiments du groupe, cellule) :',
     ...places.map(
       (p) =>
-        `  ${p.name} : ${p.type}, place=${p.osmPlace}, ${String(p.buildings)} bâtiment(s), (${String(p.cell.x)}, ${String(p.cell.y)})`,
+        `  ${p.name} : ${p.type}, place=${p.osmPlace}, nœud ${String(p.osmId)}, ${String(p.buildings)} bâtiment(s), (${String(p.cell.x)}, ${String(p.cell.y)})`,
     ),
   ].join('\n');
 }

@@ -1,7 +1,21 @@
-/** Salle d'attente : joueurs et couleurs, lien à partager, lancement par le créateur. */
-import { gameConfig, type ClientMessage, type RoomView } from '@rip/shared';
+/**
+ * Salle d'attente : options de la partie (vues de tous, changées par le créateur jusqu'au
+ * lancement), joueurs et couleurs (chacun choisit la sienne parmi les libres), lien à partager,
+ * lancement par le créateur.
+ */
+import { gameConfig, mapCapacity, type ClientMessage, type RoomView } from '@rip/shared';
 import { useState } from 'react';
+import { mapBlocked, playerCounts, takenColors, turnLabel } from '../game/optionsView.ts';
+import { advisedPlayersText, mapName, mapSizeText } from '../maps.ts';
 import { roomLink } from '../net/session.ts';
+import {
+  ColorPicker,
+  MapPicker,
+  MapThumbnail,
+  OptionLabel,
+  PlayerCountPicker,
+  TurnPicker,
+} from './GameOptions.tsx';
 import { Button, Logo, Panel, Swatch, Title, caps } from './ui.tsx';
 
 export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMessage) => void }) {
@@ -9,6 +23,11 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
   const link = roomLink(room.id);
   const isCreator = room.creator === room.you;
   const enough = room.players.length >= gameConfig.players.min;
+  const self = room.players.find((p) => p.id === room.you);
+  const options = { map: room.map, maxPlayers: room.maxPlayers, turnSeconds: room.turnSeconds };
+  const change = (next: Partial<typeof options>) => {
+    send({ type: 'setRoomOptions', ...options, ...next });
+  };
 
   const copy = () => {
     void navigator.clipboard.writeText(link).then(() => {
@@ -18,17 +37,87 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
 
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-[var(--menu-backdrop)] p-4">
-      <Panel label="Salle d’attente" className="w-[480px] max-w-full">
+      <Panel label="Salle d’attente" className="max-h-full w-[520px] max-w-full overflow-y-auto">
         <div className="mb-4 flex items-center gap-4">
           <Logo className="h-[64px] w-[64px]" />
           <div>
             <Title>Salle d’attente</Title>
             <p className="-mt-2 text-[13px] text-[var(--hud-muted-text)]">
-              {room.players.length} / {gameConfig.players.max} joueurs · salon privé ·{' '}
+              {room.players.length} / {room.maxPlayers} joueurs · salon privé ·{' '}
               {room.mode === 'async' ? 'asynchrone' : 'temps réel'}
             </p>
           </div>
         </div>
+
+        <div
+          className="mb-5 flex items-center gap-3 rounded-[9px] bg-[var(--hud-button)] p-2"
+          data-testid="room-options"
+          data-map={room.map}
+          data-max-players={room.maxPlayers}
+          data-turn-seconds={room.turnSeconds}
+        >
+          <MapThumbnail map={room.map} size={64} />
+          <div className="text-[13px] leading-5">
+            <p className="text-[15px]">{mapName(room.map)}</p>
+            <p className="text-[var(--hud-muted-text)]">
+              {mapSizeText(room.map)} · {advisedPlayersText(room.map)} conseillés
+            </p>
+            <p className="text-[var(--hud-muted-text)]">
+              {room.mode === 'async'
+                ? 'Un tour à chaque heure pile, de 9 h à 22 h'
+                : `Un tour toutes les ${turnLabel(room.turnSeconds)}`}
+            </p>
+          </div>
+        </div>
+
+        {isCreator && (
+          <details className="mb-5" data-testid="room-options-edit">
+            <summary className={`${caps} cursor-pointer text-[12px] text-[var(--hud-muted-text)]`}>
+              Changer les options
+            </summary>
+            <OptionLabel>Carte</OptionLabel>
+            <MapPicker
+              value={room.map}
+              blocked={(map) => mapBlocked(map, room.players.length)}
+              onChange={(map) => {
+                change({ map, maxPlayers: mapCapacity(map) });
+              }}
+              testId="lobby-map"
+            />
+            <OptionLabel>Joueurs au plus</OptionLabel>
+            <PlayerCountPicker
+              value={room.maxPlayers}
+              counts={playerCounts(room.map).filter((n) => n >= room.players.length)}
+              onChange={(maxPlayers) => {
+                change({ maxPlayers });
+              }}
+              testId="lobby-max-players"
+            />
+            <OptionLabel>Durée du tour</OptionLabel>
+            <TurnPicker
+              mode={room.mode}
+              value={room.turnSeconds}
+              onChange={(turnSeconds) => {
+                change({ turnSeconds });
+              }}
+              testId="lobby-turn"
+            />
+          </details>
+        )}
+
+        {self && (
+          <div className="mb-5">
+            <OptionLabel>Ta couleur</OptionLabel>
+            <ColorPicker
+              value={self.color}
+              taken={takenColors(room)}
+              onChange={(color) => {
+                send({ type: 'setColor', color });
+              }}
+              testId="lobby-color"
+            />
+          </div>
+        )}
 
         <p className={`${caps} text-[12px] text-[var(--hud-muted-text)]`}>Lien à partager</p>
         <div className="mt-1 mb-5 flex gap-2">
@@ -50,7 +139,9 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
               key={player.id}
               className="flex items-center gap-3 rounded-[9px] bg-[var(--hud-button)] px-3 py-2"
             >
-              <Swatch color={player.color} dim={!player.connected} />
+              <span data-testid="player-color" data-color={player.color} className="contents">
+                <Swatch color={player.color} dim={!player.connected} />
+              </span>
               <span className="flex-1 text-[15px]">
                 {player.name}
                 {player.id === room.you && (
@@ -75,7 +166,7 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
             data-testid="lobby-alone"
           >
             Envoie le lien à tes amis : la partie peut commencer dès qu’un 2ᵉ joueur arrive, et
-            jusqu’à {gameConfig.players.max} joueurs.
+            jusqu’à {room.maxPlayers} joueurs.
           </p>
         )}
 

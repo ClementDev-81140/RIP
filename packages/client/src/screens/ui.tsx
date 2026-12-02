@@ -3,6 +3,8 @@
  * foncé arrondis, capitales espacées, bouton principal blanc cassé, accent magenta discret.
  */
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { gameConfig } from '@rip/shared';
+import { realtimeHint } from '../game/optionsView.ts';
 import logoUrl from '../../../../docs/refs/branding/logo.svg';
 import { patternTile, playerPattern } from '../scene/patterns.ts';
 import { useSettings } from '../settings.ts';
@@ -210,9 +212,12 @@ export const MODE_OPTIONS = [
   { value: 'async', label: 'Asynchrone' },
 ] as const;
 
-/** Une ligne d'explication du mode choisi (GDD § Horloge et modes de jeu). */
+/**
+ * Une ligne d'explication du mode choisi (GDD § Horloge et modes de jeu). Le temps réel est dit à
+ * la durée par défaut ; l'écran de création le redit à la durée choisie (`realtimeHint`).
+ */
 export const MODE_HINTS = {
-  realtime: 'Un tour toutes les 30 secondes : une partie en 18 minutes, tout le monde connecté.',
+  realtime: realtimeHint(gameConfig.clock.realtime.turnSeconds),
   async:
     'Un tour à chaque heure pile, de 9 h à 22 h (heure de Paris) : une partie en deux jours et demi. Tes ordres attendent le tour, même déconnecté.',
 } as const;

@@ -15,11 +15,20 @@ import {
   type ServerMessage,
 } from '@rip/shared';
 import { ManualClock, scaledClock } from '../clock.ts';
-import { loadMap } from '../map.ts';
+import { loadMaps } from '../map.ts';
 import { RoomManager } from '../rooms.ts';
 import type { GameStore } from '../store.ts';
 
-export const map = loadMap();
+/** Toutes les cartes, chargées une fois pour tous les tests ; `map` : Vaour, celle par défaut. */
+export const maps = loadMaps();
+export const map = maps.vaour;
+/** Options d'un salon créé sans rien choisir : Vaour, 8 joueurs, 30 s, première couleur. */
+export const DEFAULT_ROOM = {
+  map: 'vaour',
+  maxPlayers: gameConfig.players.max,
+  turnSeconds: gameConfig.clock.realtime.turnSeconds,
+  color: 0,
+} as const;
 export const TURN_MS = gameConfig.clock.realtime.turnSeconds * 1000;
 export const PLACEMENT_MS = gameConfig.server.placementSeconds * 1000;
 export const MIN_HQ_DISTANCE = gameConfig.start.minHqDistanceMeters / gameConfig.map.cellSizeMeters;
@@ -60,7 +69,7 @@ export class Harness {
     this.mode = options.mode ?? 'realtime';
     this.clock = options.clock ?? new ManualClock(options.start ?? 0);
     this.rooms = new RoomManager({
-      map,
+      maps,
       clock: options.scale ? scaledClock(this.clock, options.scale) : this.clock,
       store: options.store,
       seed: () => seed,
@@ -110,7 +119,7 @@ export class Harness {
   /** Salon de deux joueurs : A le crée, B le rejoint. */
   lobby(): { a: string; b: string; roomId: string } {
     const a = this.connect();
-    this.send(a, { type: 'createRoom', name: 'Ana', mode: this.mode });
+    this.send(a, { type: 'createRoom', name: 'Ana', mode: this.mode, ...DEFAULT_ROOM });
     const roomId = this.room(a).id;
     const b = this.connect();
     this.send(b, { type: 'joinRoom', roomId, name: 'Bruno' });

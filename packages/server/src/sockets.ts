@@ -10,15 +10,15 @@ import {
   parseClientMessage,
   type ServerErrorCode,
   type ServerMessage,
-  type SimMap,
 } from '@rip/shared';
 import { Server } from 'socket.io';
 import type { Clock } from './clock.ts';
+import type { MapRegistry } from './map.ts';
 import { RoomManager, type RoomManagerOptions } from './rooms.ts';
 import { TokenBucket, originAllowed } from './security.ts';
 
 export interface SocketOptions {
-  readonly map: SimMap;
+  readonly maps: MapRegistry;
   readonly clock: Clock;
   readonly allowedOrigins: readonly string[];
   readonly timeScale?: number | undefined;
@@ -57,7 +57,7 @@ export function attachSockets(
   });
 
   const rooms = new RoomManager({
-    map: options.map,
+    maps: options.maps,
     clock: options.clock,
     timeScale: options.timeScale,
     placementTimeScale: options.placementTimeScale,

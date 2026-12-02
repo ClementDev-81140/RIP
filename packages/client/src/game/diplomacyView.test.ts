@@ -276,6 +276,21 @@ describe('journal public et alertes', () => {
         names,
       ),
     ).toBe('Cy prend le QG de Bo.');
+    // Le lieu clé de la carte, par son nom (Vaour, Saint-Antonin-Noble-Val, Pont du Renard).
+    expect(
+      eventText(
+        {
+          kind: 'placeCaptured',
+          turn: 5,
+          cell: 45,
+          placeType: 'vaour',
+          by: 2,
+          from: 0,
+          hqOf: -1,
+        },
+        names,
+      ),
+    ).toBe('Cy prend Bellevue à Ana.');
     expect(
       eventText(
         { kind: 'thresholdAlert', turn: 5, player: 3, level: 0.95, threshold: 0.75 },
@@ -372,7 +387,12 @@ describe('messages et fin de partie', () => {
     expect(outcomeTitle(outcome, 2, names)).toBe('Victoire !');
     expect(outcomeTitle(outcome, 0, names)).toBe('Victoire de Cy');
     expect(outcomeTitle({ ...outcome, winner: -1, reason: 'draw' }, 0, names)).toBe('Match nul');
-    expect(rankingDetail(entry)).toBe(`24,4${PCT}% · 1 QG · 2 villages · Vaour`);
+    expect(rankingDetail(entry, 'Vaour')).toBe(`24,4${PCT}% · 1 QG · 2 villages · Vaour`);
+    // Sur une autre carte, son lieu clé (Q89) ; sans nom, « lieu clé ».
+    expect(rankingDetail(entry, 'Pont du Renard')).toBe(
+      `24,4${PCT}% · 1 QG · 2 villages · Pont du Renard`,
+    );
+    expect(rankingDetail(entry)).toBe(`24,4${PCT}% · 1 QG · 2 villages · lieu clé`);
     expect(rankingDetail({ ...entry, villages: 0, vaour: 0, eliminatedTurn: 9 })).toBe(
       `24,4${PCT}% · 1 QG · 0 village · éliminé au tour 9`,
     );

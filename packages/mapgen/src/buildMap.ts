@@ -65,7 +65,17 @@ const WATER_TYPE_BY_WATERWAY: Readonly<Record<string, WaterType>> = {
 
 export interface MapInputs {
   readonly grid: Grid;
-  readonly center: { readonly lat: number; readonly lon: number; readonly osmId: number };
+  /** Nom de la carte et description de sa projection (`meta`). */
+  readonly name: string;
+  readonly projection: string;
+  readonly center: {
+    readonly lat: number;
+    readonly lon: number;
+    readonly osmId: number;
+    readonly osmType?: 'way';
+  };
+  /** Nœud OpenStreetMap du lieu clé (type `vaour`). */
+  readonly keyPlaceOsmId: number;
   readonly elements: readonly OsmElement[];
   /** Centres des bâtiments OpenStreetMap de l'emprise. */
   readonly buildings: readonly { readonly lat: number; readonly lon: number }[];
@@ -197,7 +207,7 @@ export function buildMap(inputs: MapInputs): GameMap {
     places: classifyPlaces(
       inputs.elements,
       inputs.buildings.map((point) => projection.toMeters(point)),
-      center.osmId,
+      inputs.keyPlaceOsmId,
       grid,
       (point) => projection.toMeters(point),
     ).map(({ name, type, cell, osmId }) => ({ name, type, cell, osmId })),
@@ -205,7 +215,7 @@ export function buildMap(inputs: MapInputs): GameMap {
       .sort((a, b) => a - b)
       .map((index): CellCoord => ({ x: index % width, y: Math.floor(index / width) })),
     meta: {
-      name: 'Vaour',
+      name: inputs.name,
       center,
       bbox: {
         south: round6(bbox.south),
@@ -213,7 +223,7 @@ export function buildMap(inputs: MapInputs): GameMap {
         north: round6(bbox.north),
         east: round6(bbox.east),
       },
-      projection: 'Équirectangulaire locale centrée sur le nœud place de Vaour',
+      projection: inputs.projection,
       sources: sources(inputs),
     },
   };

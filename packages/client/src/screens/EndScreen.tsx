@@ -1,6 +1,6 @@
 /**
  * Fin de partie (jalon M8, GDD § Victoire et fin de partie) : vainqueur, raison de la victoire et
- * classement (territoire, QG tenus, villages, Vaour ; éliminés derrière). La carte reste visible
+ * classement (territoire, QG tenus, villages, lieu clé de la carte ; éliminés derrière). La carte reste visible
  * derrière, sans brouillard.
  */
 import { useState } from 'react';
@@ -19,11 +19,14 @@ export function EndScreen({
   view,
   room,
   names,
+  keyPlace,
   send,
 }: {
   view: GameView;
   room: RoomView;
   names: DiplomacyNames;
+  /** Nom du lieu clé de la carte, dernier critère du classement (Q50, Q89). */
+  keyPlace: string;
   send: (message: ClientMessage) => void;
 }) {
   const outcome = view.outcome;
@@ -77,7 +80,9 @@ export function EndScreen({
                       {player?.name ?? entry.playerId}
                       {entry.playerId === room.you && <span className="opacity-70"> (toi)</span>}
                     </span>
-                    <span className="block text-[11px] opacity-75">{rankingDetail(entry)}</span>
+                    <span className="block text-[11px] opacity-75">
+                      {rankingDetail(entry, keyPlace)}
+                    </span>
                   </span>
                   <span className="text-[15px] tabular-nums">
                     {percent.format(entry.territoryShare)}

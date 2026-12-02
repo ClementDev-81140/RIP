@@ -131,6 +131,23 @@ describe('validateGameMap', () => {
     expect(validateGameMap({ ...map, places: [vaour, { ...mas, type: 'vaour' }] })).not.toEqual([]);
     const offCenter = { ...map, places: [{ ...vaour, cell: { x: 0, y: 0 } }, mas] };
     expect(validateGameMap(offCenter)).toEqual(['Vaour est à 7.1 cellules du centre de la carte.']);
+    const notCenterNode = { ...map, places: [{ ...vaour, osmId: 3 }, mas] };
+    expect(validateGameMap(notCenterNode)).toEqual([
+      "Le lieu clé « Vaour » n'est pas le nœud du centre de la carte.",
+    ]);
+  });
+
+  it('accepte un lieu clé loin du centre sur une carte centrée sur le centroïde d’une forêt (DÉFAUT Q89)', () => {
+    const map = fixture();
+    const [vaour, mas] = map.places;
+    if (!vaour || !mas) throw new Error('fixture');
+    const forest = {
+      ...map,
+      meta: { ...map.meta, center: { lat: 44, lon: 1.8, osmId: 99, osmType: 'way' as const } },
+      places: [{ ...vaour, osmId: 5, cell: { x: 0, y: 0 } }, mas],
+    };
+    expect(validateGameMap(forest)).toEqual([]);
+    expect(validateGameMap({ ...forest, places: [mas] })).not.toEqual([]);
   });
 
   it('exige que chaque pont soit du terrain pont sur une rivière ou un ruisseau', () => {

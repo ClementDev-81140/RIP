@@ -1,21 +1,29 @@
-/** Partie solo (jalon M9) : mode, puis 1 à 7 bots, chacun avec sa personnalité et sa difficulté. */
+/**
+ * Partie solo (jalon M9) : mode, carte, durée du tour et couleur (jalon M10-bis), puis 1 bot à la
+ * capacité de la carte moins un (7 sur Vaour, 3 sur les cartes de 2 km), chacun avec sa
+ * personnalité et sa difficulté. Les bots prennent les couleurs libres.
+ */
 import {
   BOT_DIFFICULTIES,
   BOT_PERSONALITIES,
+  DEFAULT_MAP_ID,
+  gameConfig,
   type BotProfile,
   type ClientMessage,
   type GameMode,
+  type MapId,
 } from '@rip/shared';
 import { useState } from 'react';
 import {
   DEFAULT_BOTS,
   DIFFICULTY_NAMES,
-  MAX_BOTS,
   PERSONALITY_HINTS,
   PERSONALITY_NAMES,
   nextBot,
 } from '../game/asyncView.ts';
-import { Button, MODE_HINTS, MODE_OPTIONS, Panel, Segmented, Title, caps } from './ui.tsx';
+import { maxBots } from '../game/optionsView.ts';
+import { ColorPicker, MapPicker, OptionLabel, TurnPicker } from './GameOptions.tsx';
+import { Button, MODE_OPTIONS, Panel, Segmented, Title, caps } from './ui.tsx';
 
 const select =
   'min-w-0 rounded-[8px] border border-[var(--menu-field-border)] bg-[var(--menu-field)] px-2 py-2 text-[14px] text-[var(--hud-text)]';
@@ -33,7 +41,11 @@ export function SoloSetup({
   onBack: () => void;
 }) {
   const [mode, setMode] = useState<GameMode>('realtime');
+  const [map, setMap] = useState<MapId>(DEFAULT_MAP_ID);
+  const [turnSeconds, setTurnSeconds] = useState<number>(gameConfig.clock.realtime.turnSeconds);
+  const [color, setColor] = useState(0);
   const [bots, setBots] = useState<readonly BotProfile[]>(DEFAULT_BOTS);
+  const botLimit = maxBots(map);
   const update = (index: number, change: Partial<BotProfile>) => {
     setBots((list) => list.map((bot, i) => (i === index ? { ...bot, ...change } : bot)));
   };
@@ -54,12 +66,26 @@ export function SoloSetup({
           onChange={setMode}
           testId="solo-mode"
         />
-        <p className="mt-2 mb-5 text-[13px] leading-5 text-[var(--hud-button-text)]">
-          {MODE_HINTS[mode]}
+        <OptionLabel>Carte</OptionLabel>
+        <MapPicker
+          value={map}
+          onChange={(next) => {
+            setMap(next);
+            // Une carte plus petite accueille moins de bots : les derniers partent.
+            setBots((list) => list.slice(0, maxBots(next)));
+          }}
+          testId="solo-map"
+        />
+        <OptionLabel>Durée du tour</OptionLabel>
+        <TurnPicker mode={mode} value={turnSeconds} onChange={setTurnSeconds} testId="solo-turn" />
+        <OptionLabel>Ta couleur</OptionLabel>
+        <ColorPicker value={color} onChange={setColor} testId="solo-color" />
+        <p className="mt-2 mb-5 text-[12px] leading-4 text-[var(--hud-muted-text)]">
+          Les bots prennent les couleurs libres.
         </p>
 
         <p className={`${caps} mb-2 text-[12px] text-[var(--hud-muted-text)]`}>
-          Adversaires ({bots.length} / {MAX_BOTS})
+          Adversaires ({bots.length} / {botLimit})
         </p>
         <ul className="mb-3 space-y-2" data-testid="solo-bots">
           {bots.map((bot, i) => (
@@ -118,7 +144,7 @@ export function SoloSetup({
         </ul>
         <Button
           className="w-full"
-          disabled={bots.length >= MAX_BOTS}
+          disabled={bots.length >= botLimit}
           data-testid="solo-add"
           onClick={() => {
             setBots((list) => [...list, nextBot(list)]);
@@ -138,7 +164,7 @@ export function SoloSetup({
             disabled={!ready}
             data-testid="solo-start"
             onClick={() => {
-              send({ type: 'createSolo', name, mode, bots });
+              send({ type: 'createSolo', name, mode, bots, map, turnSeconds, color });
             }}
           >
             Lancer la partie

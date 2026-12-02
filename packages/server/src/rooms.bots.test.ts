@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { ManualClock } from './clock.ts';
 import { localTime } from './schedule.ts';
 import { MemoryGameStore } from './store.ts';
-import { Harness, HQ_A, TURN_MS } from './testing/harness.ts';
+import { DEFAULT_ROOM, Harness, HQ_A, TURN_MS } from './testing/harness.ts';
 
 const THREE_BOTS: BotProfile[] = [
   { personality: 'warmonger', difficulty: 'hard' },
@@ -18,7 +18,15 @@ const THREE_BOTS: BotProfile[] = [
 /** Salon solo : le joueur pose son QG et le valide, la partie commence. */
 function solo(h: Harness, bots = THREE_BOTS, mode: 'realtime' | 'async' = 'realtime') {
   const a = h.connect();
-  h.send(a, { type: 'createSolo', name: 'Ana', mode, bots });
+  h.send(a, {
+    type: 'createSolo',
+    name: 'Ana',
+    mode,
+    bots,
+    map: DEFAULT_ROOM.map,
+    turnSeconds: DEFAULT_ROOM.turnSeconds,
+    color: DEFAULT_ROOM.color,
+  });
   const roomId = h.room(a).id;
   return { a, roomId };
 }

@@ -69,8 +69,16 @@ export interface MapSource {
 
 export interface MapMeta {
   readonly name: string;
-  /** Point d'origine de la projection locale, au centre de la carte. */
-  readonly center: { readonly lat: number; readonly lon: number; readonly osmId: number };
+  /**
+   * Point d'origine de la projection locale, au centre de la carte : un nœud OpenStreetMap
+   * (`osmId`), ou le centroïde d'un chemin fermé quand `osmType` vaut `way` (jalon M10-bis).
+   */
+  readonly center: {
+    readonly lat: number;
+    readonly lon: number;
+    readonly osmId: number;
+    readonly osmType?: 'way';
+  };
   readonly bbox: {
     readonly south: number;
     readonly west: number;

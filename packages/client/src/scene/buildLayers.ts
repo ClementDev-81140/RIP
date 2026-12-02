@@ -422,7 +422,10 @@ export interface PlaceLabel {
   readonly node: Container;
 }
 
-/** Noms de lieux : capitales espacées à contour sombre ; Vaour dans une pastille ; lieux-dits en petit cercle. */
+/**
+ * Noms de lieux : capitales espacées à contour sombre ; le lieu clé (type `vaour` : Vaour,
+ * Saint-Antonin-Noble-Val, Pont du Renard) dans une pastille ; lieux-dits en petit cercle.
+ */
 export function buildPlaceLabels(map: GameMap): PlaceLabel[] {
   const style = theme.labels;
   return map.places.map((place) => {

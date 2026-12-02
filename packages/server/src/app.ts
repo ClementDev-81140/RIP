@@ -1,15 +1,15 @@
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
-import type { SimMap } from '@rip/shared';
 import { systemClock, type Clock } from './clock.ts';
 import { DEFAULT_ALLOWED_ORIGINS, parseAllowedOrigins } from './security.ts';
 import { attachSockets } from './sockets.ts';
+import type { MapRegistry } from './map.ts';
 import type { RoomManager } from './rooms.ts';
 import type { GameStore } from './store.ts';
 
 export interface AppOptions {
   readonly fastify?: FastifyServerOptions;
-  /** Carte de simulation : sans carte, pas de salons (seulement GET /health). */
-  readonly map?: SimMap;
+  /** Cartes de simulation (jalon M10-bis) : sans elles, pas de salons (seulement GET /health). */
+  readonly maps?: MapRegistry;
   readonly clock?: Clock;
   readonly allowedOrigins?: readonly string[];
   readonly timeScale?: number;
@@ -29,9 +29,9 @@ export async function buildApp(options: AppOptions = {}): Promise<App> {
 
   app.get('/health', () => ({ status: 'ok' }));
 
-  if (!options.map) return { app, rooms: null };
+  if (!options.maps) return { app, rooms: null };
   const { io, rooms } = attachSockets(app.server, {
-    map: options.map,
+    maps: options.maps,
     clock: options.clock ?? systemClock(),
     allowedOrigins: options.allowedOrigins ?? parseAllowedOrigins(DEFAULT_ALLOWED_ORIGINS),
     timeScale: options.timeScale,

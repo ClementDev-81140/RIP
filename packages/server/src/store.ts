@@ -3,7 +3,8 @@
  * changements dans un `GameStore` et relit tout au démarrage. Deux implémentations : en mémoire
  * (tests, CI, développement sans base) et PostgreSQL par Prisma (`prismaStore.ts`, production).
  *
- * Ce qui est gardé : le salon et ses joueurs (empreinte du jeton seulement, jamais le jeton), les
+ * Ce qui est gardé : le salon, ses options (carte, joueurs au plus, durée du tour) et ses joueurs
+ * avec leur couleur (empreinte du jeton seulement, jamais le jeton), les
  * ordres en attente, l'état de partie sérialisé après chaque tour (de quoi reprendre et rejouer)
  * avec les ordres résolus, et le journal public.
  */
@@ -13,6 +14,7 @@ import type {
   CombatReport,
   GameMode,
   GameState,
+  MapId,
   Order,
   OrderErrorCode,
   PlayerId,
@@ -24,6 +26,8 @@ import type {
 export interface StoredPlayer {
   readonly id: PlayerId;
   readonly name: string;
+  /** Couleur choisie (0 à 7, jalon M10-bis). */
+  readonly color: number;
   /** Empreinte SHA-256 du jeton de session, en hexadécimal ; `null` après un départ. */
   readonly tokenDigest: string | null;
   readonly hq: number | null;
@@ -47,6 +51,10 @@ export interface StoredRoom {
   readonly id: string;
   readonly seed: number;
   readonly mode: GameMode;
+  /** Options de partie (jalon M10-bis) : carte, joueurs au plus, durée d'un tour en temps réel. */
+  readonly map: MapId;
+  readonly maxPlayers: number;
+  readonly turnSeconds: number;
   readonly phase: RoomPhase;
   readonly creator: PlayerId;
   readonly nextPlayerNumber: number;

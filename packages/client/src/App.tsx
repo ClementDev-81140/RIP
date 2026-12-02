@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
-import type { BuildingLayer, GameMap } from '@rip/shared';
-import vaourBuildings from '../../mapgen/maps/vaour-buildings.json';
-import vaourMap from '../../mapgen/maps/vaour.json';
+import { isMapId } from '@rip/shared';
+import { HOME_MAP, MAP_BUNDLES } from './maps.ts';
 import { Hud } from './hud/Hud.tsx';
 import { MapScene } from './scene/MapScene.ts';
 import { hudCssVariables } from './theme.ts';
@@ -11,8 +10,11 @@ import { GameApp } from './GameApp.tsx';
 const params = new URLSearchParams(window.location.search);
 /** `?demo` : démonstration du rendu (jalon M3), utilisée par les captures. */
 const demo = params.has('demo');
-/** `?vue=complete` ouvre la carte entière (vue stratégique), sinon la vue de jeu sur Vaour. */
+/** `?vue=complete` ouvre la carte entière (vue stratégique), sinon la vue de jeu sur le lieu clé. */
 const initialView = params.get('vue') === 'complete' ? 'strategic' : 'game';
+/** `?demo&carte=saint-antonin` : la démonstration sur une autre carte que Vaour (jalon M10-bis). */
+const demoMap = params.get('carte');
+const demoBundle = MAP_BUNDLES[isMapId(demoMap) ? demoMap : HOME_MAP];
 
 export function App() {
   return demo ? <DemoApp /> : <GameApp />;
@@ -28,8 +30,8 @@ function DemoApp() {
     let cancelled = false;
     void scene
       .mount(element, {
-        map: vaourMap as GameMap,
-        buildings: vaourBuildings as unknown as BuildingLayer,
+        map: demoBundle.map,
+        buildings: demoBundle.buildings,
         initialView,
         demo: true,
       })

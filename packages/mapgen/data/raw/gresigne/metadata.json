@@ -1,0 +1,33 @@
+{
+  "retrievedAt": "2026-12-01T07:12:03.259Z",
+  "grid": {
+    "width": 80,
+    "height": 80,
+    "cellSizeMeters": 25
+  },
+  "center": {
+    "lat": 44.0273368,
+    "lon": 1.7528357,
+    "osmId": 355261764,
+    "osmType": "way"
+  },
+  "overpass": {
+    "endpoints": [
+      "https://overpass-api.de/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    ],
+    "placeQuery": "[out:json][timeout:90];area[\"ISO3166-2\"=\"FR-81\"]->.tarn;way[\"boundary\"=\"forest\"][\"name\"=\"Forêt domaniale de la Grésigne\"](area.tarn);out geom;",
+    "featuresQuery": "[out:json][timeout:180];\nis_in(44.0273368,1.7528357)->.containing;\n(\n  way[\"highway\"](44.016095,1.737201,44.038578,1.768470);\n  way[\"landuse\"=\"forest\"](44.016095,1.737201,44.038578,1.768470);\n  relation[\"landuse\"=\"forest\"](44.016095,1.737201,44.038578,1.768470);\n  way[\"natural\"=\"wood\"](44.016095,1.737201,44.038578,1.768470);\n  relation[\"natural\"=\"wood\"](44.016095,1.737201,44.038578,1.768470);\n  way[\"waterway\"](44.016095,1.737201,44.038578,1.768470);\n  node[\"place\"](44.016095,1.737201,44.038578,1.768470);\n  way(pivot.containing)[\"landuse\"=\"forest\"];\n  relation(pivot.containing)[\"landuse\"=\"forest\"];\n  way(pivot.containing)[\"natural\"=\"wood\"];\n  relation(pivot.containing)[\"natural\"=\"wood\"];\n);\nout geom;",
+    "buildingsQuery": "[out:json][timeout:180][bbox:44.016095,1.737201,44.038578,1.768470];\n(\n  node[\"building\"];\n  way[\"building\"];\n  relation[\"building\"];\n);\nout center;"
+  },
+  "elevation": {
+    "endpoint": "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json",
+    "resource": "ign_rge_alti_wld",
+    "sampling": "centre de chaque cellule, ligne par ligne depuis le nord-ouest",
+    "batchSize": 5000
+  },
+  "buildingFootprints": {
+    "retrievedAt": "2026-12-01T07:12:50.106Z",
+    "query": "[out:json][timeout:180];way(id:…);out geom; — les 7 chemins de overpass-buildings.json"
+  }
+}

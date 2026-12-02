@@ -5,6 +5,16 @@ export { createRng } from './rng.ts';
 export type { Rng } from './rng.ts';
 export { deepFreeze } from './deepFreeze.ts';
 export {
+  DEFAULT_MAP_ID,
+  MAP_IDS,
+  isMapId,
+  isPlayerColor,
+  isTurnSeconds,
+  mapCapacity,
+  mapSideKm,
+} from './maps.ts';
+export type { MapId } from './maps.ts';
+export {
   EMPTY_CELL_CODE,
   MAP_PLACE_TYPES,
   MAP_SCHEMA_VERSION,

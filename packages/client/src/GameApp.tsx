@@ -10,7 +10,6 @@ import {
   prepareMap,
   victoryThreshold,
   visibleCells,
-  type BuildingLayer,
   type CellCoord,
   type ClientMessage,
   type GameMap,
@@ -20,8 +19,6 @@ import {
   type SimMap,
 } from '@rip/shared';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import vaourBuildings from '../../mapgen/maps/vaour-buildings.json';
-import vaourMap from '../../mapgen/maps/vaour.json';
 import {
   battalionAt,
   battalionBlocks,
@@ -107,9 +104,8 @@ import { Lobby } from './screens/Lobby.tsx';
 import { Placement } from './screens/Placement.tsx';
 import { Button, Panel, Swatch, caps, playerCss } from './screens/ui.tsx';
 import { hudCssVariables, theme } from './theme.ts';
+import { HOME_MAP, MAP_BUNDLES, keyPlaceName } from './maps.ts';
 
-const map = vaourMap as GameMap;
-const buildings = vaourBuildings as unknown as BuildingLayer;
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 0 });
 const sharePercent = new Intl.NumberFormat('fr-FR', {
   style: 'percent',
@@ -127,32 +123,36 @@ const GHOST_TURNS = 3;
 /** Durée d'affichage d'un ping sur la carte (millisecondes). */
 const PING_MS = theme.pings.lifetimeSeconds * 1000;
 
-let simMapCache: SimMap | null = null;
-/** Carte de simulation (altitude pour la vision), préparée une fois à la demande. */
-const simMap = (): SimMap => (simMapCache ??= prepareMap(map));
-
-/** Nom de chaque lieu de la carte, par cellule. */
-const PLACE_NAMES = new Map(
-  map.places.map((place) => [place.cell.y * map.width + place.cell.x, place.name]),
-);
-const placeName = (cell: number) =>
-  PLACE_NAMES.get(cell) ?? `(${String(cell % map.width)}, ${String(Math.floor(cell / map.width))})`;
-
-/** Nom d'un camp : le lieu le plus proche (« camp près de Vaour »). */
-const campName = (cell: number) => {
-  const x = cell % map.width;
-  const y = Math.floor(cell / map.width);
-  let best: string | null = null;
-  let distance = Infinity;
-  for (const place of map.places) {
-    const d = Math.hypot(place.cell.x - x, place.cell.y - y);
-    if (d < distance) {
-      distance = d;
-      best = place.name;
+/**
+ * Outils liés à la carte du salon (jalon M10-bis) : carte de simulation (altitude pour la vision),
+ * préparée une fois à la demande, et noms des lieux.
+ */
+function mapTools(map: GameMap) {
+  let prepared: SimMap | null = null;
+  const simMap = (): SimMap => (prepared ??= prepareMap(map));
+  /** Nom de chaque lieu de la carte, par cellule. */
+  const names = new Map(
+    map.places.map((place) => [place.cell.y * map.width + place.cell.x, place.name]),
+  );
+  const placeName = (cell: number) =>
+    names.get(cell) ?? `(${String(cell % map.width)}, ${String(Math.floor(cell / map.width))})`;
+  /** Nom d'un camp : le lieu le plus proche (« camp près de Vaour »). */
+  const campName = (cell: number) => {
+    const x = cell % map.width;
+    const y = Math.floor(cell / map.width);
+    let best: string | null = null;
+    let distance = Infinity;
+    for (const place of map.places) {
+      const d = Math.hypot(place.cell.x - x, place.cell.y - y);
+      if (d < distance) {
+        distance = d;
+        best = place.name;
+      }
     }
-  }
-  return best === null ? placeName(cell) : `près de ${best}`;
-};
+    return best === null ? placeName(cell) : `près de ${best}`;
+  };
+  return { simMap, placeName, campName };
+}
 
 /** Ordres de partie et validation du placement : son de validation (jalon M10). */
 const VALIDATED = new Set<ClientMessage['type']>([
@@ -177,6 +177,9 @@ const VALIDATED = new Set<ClientMessage['type']>([
 export function GameApp() {
   const client = useRoomClient();
   const { room, game } = client;
+  // Carte du salon (jalon M10-bis) ; à l'accueil, celle du GDD. La scène est remontée au changement.
+  const { map, buildings } = MAP_BUNDLES[room?.map ?? HOME_MAP];
+  const { simMap, placeName, campName } = useMemo(() => mapTools(map), [map]);
   const settings = useSettings();
   const send = (message: ClientMessage) => {
     if (VALIDATED.has(message.type)) playSound('validate');
@@ -412,13 +415,15 @@ export function GameApp() {
       element.dataset.ready = 'true';
       setSceneReady(true);
     });
+    element.dataset.map = map.meta.name;
     return () => {
       cancelled = true;
       delete element.dataset.ready;
       sceneRef.current = null;
+      setSceneReady(false);
       scene.destroy();
     };
-  }, []);
+  }, [map, buildings]);
 
   // Réglages d'affichage (jalon M10) : motifs daltoniens, caméra inclinée, taille des noms.
   useEffect(() => {
@@ -450,7 +455,7 @@ export function GameApp() {
   const colors = useMemo(() => (game && room ? playerColors(game.view, room) : []), [game, room]);
   const owners = useMemo(
     () => (game ? sceneOwners(game.view, colors, map.width * map.height) : null),
-    [game, colors],
+    [game, colors, map],
   );
 
   useEffect(() => {
@@ -472,7 +477,7 @@ export function GameApp() {
   // Propriétaires bruts (indice de joueur + 1) : garnisons qui voient, pour le brouillard.
   const rawOwners = useMemo(
     () => (game ? decodeRuns(game.view.ownerRuns, map.width * map.height) : null),
-    [game],
+    [game, map],
   );
 
   // Repères de combat du dernier tour (mêlées, sièges).
@@ -502,7 +507,7 @@ export function GameApp() {
       game && selectedBattalion && selectedBattalion.men.engineers > 0
         ? bridgeTargets(simMap(), game.view, selectedBattalion)
         : [],
-    [game, selectedBattalion],
+    [game, selectedBattalion, simMap],
   );
   // Ce que le joueur sait du terrain pour un placement : sa vue et ses ordres en attente.
   const siteCtx = useMemo(
@@ -510,7 +515,7 @@ export function GameApp() {
       game && phase === 'playing'
         ? siteContext(game.view, rawOwners, simMap(), game.pending)
         : null,
-    [game, phase, rawOwners],
+    [game, phase, rawOwners, simMap],
   );
   const target = placement.target;
   const buildCells = useMemo(
@@ -671,7 +676,7 @@ export function GameApp() {
       },
       place: placeName,
     }),
-    [game, room],
+    [game, room, placeName],
   );
   const nameById = (id: string) => room?.players.find((p) => p.id === id)?.name ?? id;
   const swatches = useMemo(() => colors.map((c) => c - 1), [colors]);
@@ -1163,7 +1168,13 @@ export function GameApp() {
               />
             )}
             {phase === 'ended' && (
-              <EndScreen view={game.view} room={room} names={names} send={send} />
+              <EndScreen
+                view={game.view}
+                room={room}
+                names={names}
+                keyPlace={keyPlaceName(map)}
+                send={send}
+              />
             )}
           </>
         ) : null}
@@ -1334,6 +1345,7 @@ function Scoreboard({ client, colors }: { client: RoomClient; colors: readonly n
               key={player.id}
               className="flex items-center gap-2 text-[13px]"
               data-share={player.territoryShare}
+              data-color={(colors[i] ?? 1) - 1}
             >
               <Swatch color={(colors[i] ?? 1) - 1} dim={info ? !info.connected : false} />
               <span

@@ -14,7 +14,7 @@
  */
 import { buildApp } from './app.ts';
 import { scaledClock, systemClock } from './clock.ts';
-import { loadMap } from './map.ts';
+import { loadMaps } from './map.ts';
 import { PrismaGameStore } from './prismaStore.ts';
 import { parseAllowedOrigins } from './security.ts';
 
@@ -41,7 +41,7 @@ const origin = clockOrigin(process.env.RIP_CLOCK_ORIGIN);
 
 const { app } = await buildApp({
   fastify: { logger: true },
-  map: loadMap(),
+  maps: loadMaps(),
   allowedOrigins: parseAllowedOrigins(process.env.RIP_ALLOWED_ORIGINS),
   timeScale,
   placementTimeScale,

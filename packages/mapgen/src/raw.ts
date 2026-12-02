@@ -15,9 +15,19 @@ export const RAW_FILES = {
 export interface RawMetadata {
   readonly retrievedAt: string;
   readonly grid: Grid;
-  readonly center: { readonly lat: number; readonly lon: number; readonly osmId: number };
+  /**
+   * Centre de la grille : le nœud `place` de la carte, ou le centroïde d'un chemin fermé
+   * (`osmType: 'way'`, forêt de la Grésigne). Sans `osmType`, `osmId` est un nœud.
+   */
+  readonly center: {
+    readonly lat: number;
+    readonly lon: number;
+    readonly osmId: number;
+    readonly osmType?: 'way';
+  };
   readonly overpass: {
     readonly endpoints: readonly string[];
+    /** Requête du centre (nœud `place` ou polygone de la forêt). */
     readonly placeQuery: string;
     readonly featuresQuery: string;
     readonly buildingsQuery: string;

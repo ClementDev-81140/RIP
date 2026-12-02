@@ -58,13 +58,13 @@ const CLICK_TOLERANCE_PX = 6;
 export interface MapSceneOptions {
   readonly map: GameMap;
   readonly buildings: BuildingLayer;
-  /** Vue initiale : vue de jeu centrée sur Vaour (défaut) ou carte entière. */
+  /** Vue initiale : vue de jeu centrée sur le lieu clé (défaut ; Vaour sur Vaour) ou carte entière. */
   readonly initialView?: 'game' | 'strategic';
   /** Données de démonstration du jalon M3 (territoires, bataillons, ordres) : captures. */
   readonly demo?: boolean;
 }
 
-/** Hameaux et lieux-dits disparaissent en vue lointaine ; Vaour reste. */
+/** Hameaux et lieux-dits disparaissent en vue lointaine ; le lieu clé (Vaour sur Vaour) reste. */
 const visibleInLod = (label: PlaceLabel, lod: Lod) =>
   lod === 'game' || label.place.type === 'vaour';
 
@@ -384,7 +384,7 @@ export class MapScene {
     return { width: this.app.screen.width, height: this.app.screen.height };
   }
 
-  /** Vue de jeu centrée sur Vaour, ou carte entière. */
+  /** Vue de jeu centrée sur le lieu clé de la carte (type `vaour`), ou carte entière. */
   resetView(view: 'game' | 'strategic', map: GameMap): void {
     const U = theme.worldPxPerCell;
     const vaour = map.places.find((place) => place.type === 'vaour');

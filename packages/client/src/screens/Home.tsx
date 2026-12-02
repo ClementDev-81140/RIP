@@ -1,22 +1,28 @@
 /**
- * Accueil : reprendre une de ses parties, créer un salon (temps réel ou asynchrone), lancer une
- * partie solo contre des bots, ou rejoindre le salon d'un lien.
+ * Accueil : reprendre une de ses parties, créer un salon (temps réel ou asynchrone, avec ses
+ * options : carte, joueurs, durée du tour, couleur), lancer une partie solo contre des bots, ou
+ * rejoindre le salon d'un lien.
  */
-import { gameConfig, type ClientMessage, type GameMode } from '@rip/shared';
-import { useState } from 'react';
-import { loadName, roomIdFromInput, saveName, type SavedGame } from '../net/session.ts';
-import { SoloSetup } from './SoloSetup.tsx';
 import {
-  Button,
-  Logo,
-  MODE_HINTS,
-  MODE_OPTIONS,
-  Panel,
-  Segmented,
-  TextField,
-  Title,
-  caps,
-} from './ui.tsx';
+  DEFAULT_MAP_ID,
+  gameConfig,
+  mapCapacity,
+  type ClientMessage,
+  type GameMode,
+  type MapId,
+} from '@rip/shared';
+import { useState } from 'react';
+import { playerCounts } from '../game/optionsView.ts';
+import { loadName, roomIdFromInput, saveName, type SavedGame } from '../net/session.ts';
+import {
+  ColorPicker,
+  MapPicker,
+  OptionLabel,
+  PlayerCountPicker,
+  TurnPicker,
+} from './GameOptions.tsx';
+import { SoloSetup } from './SoloSetup.tsx';
+import { Button, Logo, MODE_OPTIONS, Panel, Segmented, TextField, Title, caps } from './ui.tsx';
 
 const MODE_NAMES: Record<GameMode, string> = { realtime: 'Temps réel', async: 'Asynchrone' };
 const savedDate = new Intl.DateTimeFormat('fr-FR', {
@@ -46,6 +52,10 @@ export function Home({
   const [name, setName] = useState(loadName);
   const [link, setLink] = useState('');
   const [mode, setMode] = useState<GameMode>('realtime');
+  const [map, setMap] = useState<MapId>(DEFAULT_MAP_ID);
+  const [maxPlayers, setMaxPlayers] = useState(mapCapacity(DEFAULT_MAP_ID));
+  const [turnSeconds, setTurnSeconds] = useState<number>(gameConfig.clock.realtime.turnSeconds);
+  const [color, setColor] = useState(0);
   const [solo, setSolo] = useState(false);
   const cleanName = name.trim();
   const linkRoom = invitedRoom ?? roomIdFromInput(link);
@@ -53,7 +63,7 @@ export function Home({
 
   const create = () => {
     saveName(cleanName);
-    send({ type: 'createRoom', name: cleanName, mode });
+    send({ type: 'createRoom', name: cleanName, mode, map, maxPlayers, turnSeconds, color });
   };
   const join = () => {
     if (linkRoom === null) return;
@@ -79,7 +89,7 @@ export function Home({
 
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-[var(--menu-backdrop)] p-4">
-      <Panel label="Accueil" className="max-h-full w-[440px] max-w-full overflow-y-auto">
+      <Panel label="Accueil" className="max-h-full w-[480px] max-w-full overflow-y-auto">
         <div className="relative">
           <Logo className="mx-auto mb-4 h-[130px] w-[130px]" />
           {/* En haut, toujours visible : le panneau défile quand l'écran est bas. */}
@@ -92,7 +102,7 @@ export function Home({
           </Button>
         </div>
         <p className={`${caps} mb-5 text-center text-[12px] text-[var(--hud-muted-text)]`}>
-          Stratégie à plusieurs autour de Vaour
+          Stratégie à plusieurs sur de vraies cartes
         </p>
         <TextField
           label="Ton nom"
@@ -156,12 +166,30 @@ export function Home({
                 onChange={setMode}
                 testId="mode"
               />
-              <p className="mt-2 mb-3 text-[13px] leading-5 text-[var(--hud-button-text)]">
-                {MODE_HINTS[mode]}
-              </p>
+              <OptionLabel>Carte</OptionLabel>
+              <MapPicker
+                value={map}
+                onChange={(next) => {
+                  setMap(next);
+                  // Le nombre de joueurs suit la carte : sa capacité, le nombre conseillé.
+                  setMaxPlayers(mapCapacity(next));
+                }}
+                testId="map"
+              />
+              <OptionLabel>Joueurs au plus</OptionLabel>
+              <PlayerCountPicker
+                value={maxPlayers}
+                counts={playerCounts(map)}
+                onChange={setMaxPlayers}
+                testId="max-players"
+              />
+              <OptionLabel>Durée du tour</OptionLabel>
+              <TurnPicker mode={mode} value={turnSeconds} onChange={setTurnSeconds} testId="turn" />
+              <OptionLabel>Ta couleur</OptionLabel>
+              <ColorPicker value={color} onChange={setColor} testId="color" />
               <Button
                 primary
-                className="w-full"
+                className="mt-5 w-full"
                 disabled={!ready}
                 onClick={create}
                 data-testid="create"

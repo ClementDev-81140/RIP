@@ -101,16 +101,23 @@ export function validateGameMap(map: GameMap): string[] {
     }
   }
 
-  const vaours = map.places.filter((place) => place.type === 'vaour');
-  if (vaours.length !== 1) {
+  // Lieu clé (type `vaour`) : Vaour sur la carte de Vaour, le lieu choisi sur les autres cartes.
+  const keyPlaces = map.places.filter((place) => place.type === 'vaour');
+  const [keyPlace] = keyPlaces;
+  if (keyPlaces.length !== 1 || !keyPlace) {
     errors.push(
-      `La carte doit contenir exactement un lieu Vaour (trouvé : ${String(vaours.length)}).`,
+      `La carte doit contenir exactement un lieu clé (type vaour) (trouvé : ${String(keyPlaces.length)}).`,
     );
-  } else if (vaours[0]) {
-    const { cell } = vaours[0];
+  } else if (map.meta.center.osmType === undefined) {
+    // Carte centrée sur un nœud place (Vaour, Saint-Antonin-Noble-Val) : ce nœud est le lieu clé,
+    // au centre de la carte. Une carte centrée sur le centroïde d'une forêt n'a que l'exigence
+    // commune : un lieu clé dans la grille (DÉFAUT Q89).
+    const { cell } = keyPlace;
     const distance = Math.hypot(cell.x - (map.width - 1) / 2, cell.y - (map.height - 1) / 2);
-    if (distance >= gameConfig.map.vaourMaxCenterDistanceCells) {
-      errors.push(`Vaour est à ${distance.toFixed(1)} cellules du centre de la carte.`);
+    if (keyPlace.osmId !== map.meta.center.osmId) {
+      errors.push(`Le lieu clé « ${keyPlace.name} » n'est pas le nœud du centre de la carte.`);
+    } else if (distance >= gameConfig.map.vaourMaxCenterDistanceCells) {
+      errors.push(`${keyPlace.name} est à ${distance.toFixed(1)} cellules du centre de la carte.`);
     }
   }
 

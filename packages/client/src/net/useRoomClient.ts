@@ -9,6 +9,7 @@ import {
   type ClientMessage,
   type GameMap,
   type GameView,
+  type MapId,
   type OrderErrorCode,
   type PendingOrderView,
   type RoomView,

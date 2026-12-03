@@ -19,9 +19,10 @@ const keyPlaceOf = (map: GameMap) => map.places.find((place) => place.type === '
 
 /** Lieux nommés au moins (nombre relevé à la génération). */
 const MIN_NAMED_PLACES: Record<MapId, number> = { vaour: 16, 'saint-antonin': 17, gresigne: 1 };
-/** Positions de départ garanties par le damier (DÉFAUT Q90). La Grésigne (forêt dense, un seul
- * lieu nommé) ne supporte qu'une seule position de départ : le nombre réel, pas un idéal. */
-const SAFE_STARTS: Record<MapId, number> = { vaour: 8, 'saint-antonin': 8, gresigne: 1 };
+/** Positions de départ garanties par le damier (GDD v2 : 2 joueurs minimum jouables sur chaque
+ * carte). Le placement est indépendant des lieux nommés (un seul lieu sur la Grésigne ne limite
+ * pas le nombre de positions). */
+const SAFE_STARTS: Record<MapId, number> = { vaour: 4, 'saint-antonin': 4, gresigne: 4 };
 
 describe('les trois cartes', () => {
   for (const id of MAP_IDS) {

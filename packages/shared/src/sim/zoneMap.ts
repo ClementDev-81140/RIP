@@ -319,7 +319,14 @@ export function prepareZoneMap(map: GameMap, buildings?: BuildingLayer): SimZone
   };
 }
 
-/** Calcule les positions de départ (GDD v2 « Positions »). DÉFAUT Q106 pour les détails. */
+/** Calcule les positions de départ (GDD v2 « Positions »). DÉFAUT Q106 pour les détails.
+ *
+ * Les positions sont placées en anneau autour du centre de la carte, sur des zones franchissables
+ * de type autorisé, à égale distance et avec une séparation minimale entre elles. Elles ne
+ * dépendent **pas** des lieux nommés : une carte de forêt dense (un seul lieu) doit tout de même
+ * proposer plusieurs positions de départ (GDD v2 « Joueur jouable sur les trois cartes à 2 joueurs
+ * au moins »). Si le nombre visé ne peut être atteint, on réduit progressivement le nombre jusqu'au
+ * minimum garanti, puis on étale les positions restantes au mieux. */
 function computeStartPositions(args: {
   zoneWidth: number;
   zoneHeight: number;
@@ -328,71 +335,90 @@ function computeStartPositions(args: {
   places: readonly ZonePlace[];
   zoneSize: number;
 }): StartPosition[] {
-  const { zoneWidth, zoneHeight, zoneType, passable, places, zoneSize } = args;
+  const { zoneWidth, zoneHeight, zoneType, passable, zoneSize } = args;
   const allowed = gameConfig.v2.positions.allowedZoneTypes;
-  const minPlaceDist = gameConfig.v2.positions.minPlaceDistanceZones;
   const ratio = gameConfig.v2.positions.ringRadiusRatio;
+  const minSeparation = gameConfig.v2.positions.minPositionSeparationZones;
 
   const cx = (zoneWidth - 1) / 2;
   const cy = (zoneHeight - 1) / 2;
   const maxR = Math.min(cx, cy);
   const radius = Math.max(1, Math.round(maxR * ratio));
 
-  // Distance à un lieu pour chaque zone candidate.
-  const placeDist: (number | null)[] = Array.from({ length: zoneSize }, () => null as number | null);
-  for (const place of places) {
-    const pzx = place.zone % zoneWidth;
-    const pzy = Math.floor(place.zone / zoneWidth);
-    for (let z = 0; z < zoneSize; z++) {
-      const d = Math.abs((z % zoneWidth) - pzx) + Math.abs(Math.floor(z / zoneWidth) - pzy);
-      const cur = at(placeDist, z);
-      if (cur === null || d < cur) placeDist[z] = d;
-    }
-  }
-
-  // Candidats : franchissables, type autorisé, avec un lieu à portée.
+  // Candidats : franchissables, type autorisé. Indépendant des lieux nommés.
   const candidates: number[] = [];
   for (let z = 0; z < zoneSize; z++) {
     if (at(passable, z) !== 1) continue;
     if (!(allowed as readonly string[]).includes(at(zoneType, z))) continue;
-    const d = at(placeDist, z);
-    if (d === null || d > minPlaceDist) continue;
     candidates.push(z);
   }
+  if (candidates.length === 0) return [];
 
-  const count = 8;
-  const positions: StartPosition[] = [];
+  const targetCount = gameConfig.v2.positions.startCount;
+  const minGuaranteed = gameConfig.v2.positions.minStartCount;
+
+  // Place `targetCount` positions en anneau ; on réduit jusqu'à `minGuaranteed` si nécessaire.
+  for (let count = targetCount; count >= minGuaranteed; count--) {
+    const positions: StartPosition[] = [];
+    const taken: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (2 * Math.PI * i) / count - Math.PI / 2;
+      const targetX = cx + radius * Math.cos(angle);
+      const targetY = cy + radius * Math.sin(angle);
+      let best: number | null = null;
+      let bestScore = Infinity;
+      for (const z of candidates) {
+        if (taken.includes(z)) continue;
+        const zx = z % zoneWidth;
+        const zy = Math.floor(z / zoneWidth);
+        const score = Math.hypot(zx - targetX, zy - targetY);
+        if (score < bestScore) {
+          bestScore = score;
+          best = z;
+        }
+      }
+      if (best === null) break;
+      const tooClose = taken.some(
+        (t) =>
+          Math.abs((t % zoneWidth) - (best % zoneWidth)) +
+            Math.abs(Math.floor(t / zoneWidth) - Math.floor(best / zoneWidth)) < minSeparation,
+      );
+      if (tooClose) continue;
+      taken.push(best);
+      positions.push({
+        zone: best,
+        x: best % zoneWidth,
+        y: Math.floor(best / zoneWidth),
+      });
+    }
+    if (positions.length >= minGuaranteed) {
+      // Équité : on veut au moins `minGuaranteed` positions étalées ; on garde celles trouvées.
+      if (positions.length >= Math.min(count, minGuaranteed)) return positions;
+    }
+  }
+
+  // Dernier recours : étaler les `minGuaranteed` premières candidates par éloignement maximal.
   const taken: number[] = [];
-  const minSeparation = Math.max(2, Math.round(radius / 2));
-  for (let i = 0; i < count; i++) {
-    const angle = (2 * Math.PI * i) / count - Math.PI / 2;
-    const targetX = cx + radius * Math.cos(angle);
-    const targetY = cy + radius * Math.sin(angle);
-    let best: number | null = null;
-    let bestScore = Infinity;
-    for (const z of candidates) {
-      if (taken.includes(z)) continue;
-      const zx = z % zoneWidth;
-      const zy = Math.floor(z / zoneWidth);
-      const score = Math.hypot(zx - targetX, zy - targetY);
-      if (score < bestScore) {
-        bestScore = score;
-        best = z;
+  const positions: StartPosition[] = [];
+  const pool = [...candidates];
+  for (let i = 0; i < minGuaranteed && pool.length > 0; i++) {
+    let bestIdx = 0;
+    let bestMin = -1;
+    for (let j = 0; j < pool.length; j++) {
+      const z = pool[j] ?? 0;
+      let minD = Infinity;
+      for (const t of taken) {
+        const d = Math.abs((t % zoneWidth) - (z % zoneWidth)) + Math.abs(Math.floor(t / zoneWidth) - Math.floor(z / zoneWidth));
+        if (d < minD) minD = d;
+      }
+      if (minD > bestMin) {
+        bestMin = minD;
+        bestIdx = j;
       }
     }
-    if (best === null) break;
-    const tooClose = taken.some(
-      (t) =>
-        Math.abs((t % zoneWidth) - (best % zoneWidth)) +
-          Math.abs(Math.floor(t / zoneWidth) - Math.floor(best / zoneWidth)) < minSeparation,
-    );
-    if (tooClose) continue;
-    taken.push(best);
-    positions.push({
-      zone: best,
-      x: best % zoneWidth,
-      y: Math.floor(best / zoneWidth),
-    });
+    const z = pool.splice(bestIdx, 1)[0] ?? 0;
+    taken.push(z);
+    positions.push({ zone: z, x: z % zoneWidth, y: Math.floor(z / zoneWidth) });
   }
   return positions;
 }

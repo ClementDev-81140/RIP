@@ -1148,8 +1148,12 @@ export const gameConfig = deepFreeze({
        * comparables (GDD v2 « Positions »). DÉFAUT Q106.
        */
       ringRadiusRatio: 0.6,
-      /** Distance minimale à un lieu pour une position de départ, en zones (GDD v2 « Positions »). */
-      minPlaceDistanceZones: 4,
+      /** Nombre de positions de départ visé (GDD v2 « Positions »). */
+      startCount: 8,
+      /** Nombre minimum de positions garanti sur chaque carte (2 joueurs minimum jouables). */
+      minStartCount: 4,
+      /** Séparation minimale entre deux positions, en zones (GDD v2 « Positions »). */
+      minPositionSeparationZones: 3,
       /** Types de terrain acceptés pour une position (plaine ou route, GDD v2 « Positions »). */
       allowedZoneTypes: ['plain', 'road'] as const,
     },

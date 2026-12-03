@@ -2,7 +2,7 @@
 import { fetchRawData } from './fetch.ts';
 import { fetchBuildingFootprints } from './fetchFootprints.ts';
 import { readFile } from 'node:fs/promises';
-import { prepareMap, type GameMap } from '@rip/shared';
+import { prepareZoneMap, type GameMap } from '@rip/shared';
 import { generateMapFile } from './generate.ts';
 import {
   MAP_DEFINITIONS,
@@ -13,7 +13,7 @@ import {
   rawDirOf,
   type MapId,
 } from './maps.ts';
-import { compartments, hqCapacity, shares } from './report.ts';
+import { compartments, shares, startCapacity } from './report.ts';
 import { computeMapStats } from './stats.ts';
 
 const usage = `RIP : générateur de cartes (${MAP_IDS.join(', ')})
@@ -25,16 +25,13 @@ Usage :
                                                 à partir de data/raw/<carte>/ (sans réseau ; toutes les cartes par défaut)
   pnpm --filter mapgen report [carte]           mesures du rapport : parts, compartiments, capacité en QG (DÉFAUT Q90)`;
 
-/** Essais de placement pour la capacité en QG (DÉFAUT Q90). */
-const CAPACITY_RUNS = 2000;
-
 async function report(id: MapId): Promise<void> {
   const map = JSON.parse(await readFile(mapFileOf(id), 'utf8')) as GameMap;
-  const sim = prepareMap(map);
+  const sim = prepareZoneMap(map);
   const stats = computeMapStats(map);
   const part = shares(map);
   const zones = compartments(sim);
-  const capacity = hqCapacity(sim, CAPACITY_RUNS);
+  const capacity = startCapacity(sim);
   const percent = (value: number) => `${(value * 100).toFixed(1)} %`;
   const big = zones.sizes.filter((size) => size >= 60);
   console.log(
@@ -47,13 +44,8 @@ async function report(id: MapId): Promise<void> {
         .map(([t, n]) => `${t} ${String(n)}`)
         .join(', ')}), ponts ${String(stats.bridges)}`,
       `Lieu clé : ${map.places.find((p) => p.type === 'vaour')?.name ?? '?'}`,
-      `Zones franchissables : ${String(zones.sizes.length)} (dont ${String(big.length)} d’au moins 60 cellules : ${big.join(', ')}) ; la plus grande : ${percent((zones.sizes[0] ?? 0) / zones.passableCells)} des cellules franchissables`,
-      `Cellules où poser un QG : ${String(capacity.validCells)}`,
-      `QG posés au hasard un à un (${String(capacity.runs)} essais) : de ${String(capacity.min)} à ${String(capacity.max)} ; répartition ${Object.entries(
-        capacity.histogram,
-      )
-        .map(([n, runs]) => `${n} QG : ${String(runs)}`)
-        .join(', ')}`,
+      `Zones franchissables : ${String(zones.sizes.length)} (dont ${String(big.length)} d’au moins 60 zones : ${big.join(', ')}) ; la plus grande : ${percent((zones.sizes[0] ?? 0) / (zones.passableZones || 1))} des zones franchissables`,
+      `Positions de départ : ${String(capacity.starts)} ; distances ${String(capacity.minDistance)} à ${String(capacity.maxDistance)} zones`,
     ].join('\n'),
   );
 }

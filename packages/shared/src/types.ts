@@ -100,4 +100,4 @@ export const ZONE_STATES = ['neutral', 'owned', 'disputed'] as const;
 export type ZoneState = (typeof ZONE_STATES)[number];
 
 /** Composition d'un bataillon V2 : effectif par type (GDD v2 « Bataillons »). */
-export type CompositionV2 = Readonly<Record<BattalionType, number>>;
+export type Composition = Readonly<Record<BattalionType, number>>;

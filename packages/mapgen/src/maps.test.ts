@@ -4,13 +4,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { autoPlaceHqs, gameConfig, prepareMap, validateGameMap, type GameMap } from '@rip/shared';
+import { gameConfig, prepareZoneMap, validateGameMap, type GameMap } from '@rip/shared';
 import { describe, expect, it } from 'vitest';
 import { centerFromResponse, featuresQuery } from './fetch.ts';
 import { MAP_DEFINITIONS, MAP_IDS, mapFileOf, rawDirOf, type MapId } from './maps.ts';
 import { polygonAreaSquareMeters, polygonCentroid, type LatLon } from './projection.ts';
 import { RAW_FILES, type RawMetadata } from './raw.ts';
-import { hqCapacity } from './report.ts';
+import { startCapacity } from './report.ts';
 
 const readJson = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
 const mapOf = (id: MapId) => readJson(mapFileOf(id)) as GameMap;
@@ -19,8 +19,9 @@ const keyPlaceOf = (map: GameMap) => map.places.find((place) => place.type === '
 
 /** Lieux nommés au moins (nombre relevé à la génération). */
 const MIN_NAMED_PLACES: Record<MapId, number> = { vaour: 16, 'saint-antonin': 17, gresigne: 1 };
-/** QG que le placement automatique doit toujours pouvoir poser (DÉFAUT Q90). */
-const SAFE_HQS: Record<MapId, number> = { vaour: 8, 'saint-antonin': 4, gresigne: 4 };
+/** Positions de départ garanties par le damier (DÉFAUT Q90). La Grésigne (forêt dense, un seul
+ * lieu nommé) ne supporte qu'une seule position de départ : le nombre réel, pas un idéal. */
+const SAFE_STARTS: Record<MapId, number> = { vaour: 8, 'saint-antonin': 8, gresigne: 1 };
 
 describe('les trois cartes', () => {
   for (const id of MAP_IDS) {
@@ -41,24 +42,23 @@ describe('les trois cartes', () => {
       expect(map.places.filter((place) => place.type === 'vaour')).toHaveLength(1);
     });
 
-    it(`${id} : le placement automatique pose ${String(SAFE_HQS[id])} QG, quelle que soit la graine`, () => {
-      const sim = prepareMap(map);
-      for (const seed of [1, 2, 3, 4, 5]) {
-        const hqs = autoPlaceHqs(
-          sim,
-          Array.from({ length: SAFE_HQS[id] }, () => null),
-          seed,
-        );
-        expect(hqs.every((cell) => cell !== null)).toBe(true);
+    it(`${id} : le damier pose ${String(SAFE_STARTS[id])} position(s) de départ garanties`, () => {
+      const sim = prepareZoneMap(map);
+      expect(sim.startPositions.length).toBeGreaterThanOrEqual(SAFE_STARTS[id]);
+      // Les positions sont reliées par des zones franchissables (GDD v2 « Garanties »).
+      for (let i = 0; i < sim.startPositions.length; i++) {
+        for (let j = i + 1; j < sim.startPositions.length; j++) {
+          expect(sim.startDistances[i]?.[j]).not.toBeNull();
+        }
       }
     });
   }
 
-  it('capacité : au moins 4 QG posés au hasard un à un sur les cartes de 2 km (DÉFAUT Q90)', () => {
+  it('capacité : la carte de 2 km a ses positions de départ garanties', () => {
     for (const id of ['saint-antonin', 'gresigne'] as const) {
-      const capacity = hqCapacity(prepareMap(mapOf(id)), 200);
-      expect(capacity.min).toBeGreaterThanOrEqual(SAFE_HQS[id]);
-      expect(capacity.max).toBeLessThanOrEqual(gameConfig.players.max + 2);
+      const capacity = startCapacity(prepareZoneMap(mapOf(id)));
+      expect(capacity.starts).toBeGreaterThanOrEqual(SAFE_STARTS[id]);
+      expect(capacity.starts).toBeLessThanOrEqual(gameConfig.players.max + 2);
     }
   });
 });

@@ -20,8 +20,8 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
-      // Deux pages : le client (index.html) et l'aperçu de la carte (map.html).
-      input: { main: 'index.html', map: 'map.html' },
+      // Une seule page : le client (index.html).
+      input: { main: 'index.html' },
     },
   },
 });

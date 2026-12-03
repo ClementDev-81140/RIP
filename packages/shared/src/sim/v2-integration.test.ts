@@ -7,9 +7,9 @@ import { gameConfig } from '../gameConfig.ts';
 import type { PlayerId } from '../types.ts';
 import { fabricatedGameMap } from './testing/fabricatedMap.ts';
 import { prepareZoneMap } from './zoneMap.ts';
-import { createGameV2 } from './createGameV2.ts';
-import type { GameStateV2, OrderResultV2, OrderV2, SimZoneMap } from './stateV2.ts';
-import { advanceTurnV2, applyOrderV2 } from './simV2.ts';
+import { createGame } from './createGame.ts';
+import type { GameState, OrderResult, Order, SimZoneMap } from './state.ts';
+import { advanceTurn, applyOrder } from './sim.ts';
 
 /** Carte de 32 × 32 cellules de plaine (8 × 8 zones), avec un lieu clé au centre et deux villages. */
 function testMap(): SimZoneMap {
@@ -39,20 +39,20 @@ function must<T>(value: T | undefined | null, message: string): T {
 const MAP = testMap();
 
 /** Crée une partie à 2 joueurs sur les deux premières positions de départ. */
-function newGame(): GameStateV2 {
-  const result = createGameV2(MAP, [{ id: P1, startIndex: 0 }, { id: P2, startIndex: 4 }], 42);
+function newGame(): GameState {
+  const result = createGame(MAP, [{ id: P1, startIndex: 0 }, { id: P2, startIndex: 4 }], 42);
   if (!result.ok) throw new Error(`Création échouée : ${result.error.message}`);
   return result.state;
 }
 
 /** Extrait l'état après un ordre réussi, en s'assurant de la réussite. */
-function okState(result: OrderResultV2): GameStateV2 {
+function okState(result: OrderResult): GameState {
   if (!result.ok) throw new Error(`Ordre refusé : ${result.error.message}`);
   return result.state;
 }
 
 /** Ordre de recrutement d'infanterie sur la zone du QG du joueur 0. */
-function recruitOrder(state: GameStateV2): OrderV2 {
+function recruitOrder(state: GameState): Order {
   return {
     type: 'recruit',
     player: at(state.players, 0).id,
@@ -65,14 +65,14 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
   it(`[Économie] le recrutement déduit l'Argent et ajoute une recrue`, () => {
     const state = newGame();
     const moneyBefore = at(state.players, 0).money;
-    const after = okState(applyOrderV2(MAP, state, recruitOrder(state)));
+    const after = okState(applyOrder(MAP, state, recruitOrder(state)));
     expect(at(after.players, 0).money).toBeLessThan(moneyBefore);
     expect(after.recruits.some((r) => r.owner === 0)).toBe(true);
   });
 
   it(`[Économie] le recrutement sans Argent est refusé (noMoney)`, () => {
     const state = newGame();
-    const result = applyOrderV2(MAP, state, {
+    const result = applyOrder(MAP, state, {
       type: 'recruit',
       player: at(state.players, 0).id,
       men: { infantry: 1000, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 },
@@ -91,7 +91,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
     expect(freeZone).toBeGreaterThan(-1);
     const moneyBefore = at(state.players, 0).money;
     const after = okState(
-      applyOrderV2(MAP, state, {
+      applyOrder(MAP, state, {
         type: 'build',
         player: at(state.players, 0).id,
         building: 'farm',
@@ -104,7 +104,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
 
   it(`[Bâtiments] construire sur une zone ennemie est refusé (invalidBuildZone)`, () => {
     const state = newGame();
-    const result = applyOrderV2(MAP, state, {
+    const result = applyOrder(MAP, state, {
       type: 'build',
       player: at(state.players, 0).id,
       building: 'farm',
@@ -120,7 +120,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
     const first = must(battles[0], 'bataillon 0 absent');
     const second = must(battles[1], 'bataillon 1 absent');
     const current = okState(
-      applyOrderV2(MAP, state, {
+      applyOrder(MAP, state, {
         type: 'move',
         player: at(state.players, 0).id,
         battalion: second.id,
@@ -132,7 +132,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
     );
     const before = current.battalions.filter((b) => b.owner === 0).length;
     const after = okState(
-      applyOrderV2(MAP, current, {
+      applyOrder(MAP, current, {
         type: 'merge',
         player: at(current.players, 0).id,
         battalion: first.id,
@@ -144,7 +144,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
 
   it(`[Tour] un tour complet passe le numéro de tour et produit des événements`, () => {
     const state = newGame();
-    const orders: OrderV2[] = [
+    const orders: Order[] = [
       {
         type: 'move',
         player: at(state.players, 0).id,
@@ -155,7 +155,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
         fleeThreshold: 0.4,
       },
     ];
-    const result = advanceTurnV2(MAP, state, orders);
+    const result = advanceTurn(MAP, state, orders);
     expect(result.state.turn).toBe(state.turn + 1);
   });
 
@@ -165,7 +165,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
     // Simule des tours jusqu'à la fin de partie (limité par une borne de sécurité).
     while (current.outcome === null && guard < 200) {
       guard++;
-      const orders: OrderV2[] = [];
+      const orders: Order[] = [];
       for (let pi = 0; pi < current.players.length; pi++) {
         const player = at(current.players, pi);
         for (const b of current.battalions) {
@@ -181,7 +181,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
           });
         }
       }
-      const result = advanceTurnV2(MAP, current, orders);
+      const result = advanceTurn(MAP, current, orders);
       current = result.state;
     }
     // Soit la partie est finie, soit elle a atteint la borne de tours (acceptable).

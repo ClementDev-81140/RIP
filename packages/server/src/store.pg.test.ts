@@ -2,11 +2,10 @@
  * Test d'intégration PostgreSQL, hors CI : `pnpm --filter @rip/server test:pg` avec
  * `DATABASE_URL` (base migrée par `db:migrate`). Sans la variable, il est sauté.
  */
-import { gameConfig } from '@rip/shared';
 import { describe, expect, it } from 'vitest';
 import { ManualClock } from './clock.ts';
 import { PrismaGameStore } from './prismaStore.ts';
-import { Harness } from './testing/harness.ts';
+import { DEFAULT_ROOM, Harness } from './testing/harness.ts';
 import { storeContract } from './testing/storeContract.ts';
 
 const url = process.env.DATABASE_URL;
@@ -20,34 +19,40 @@ describe.skipIf(url === undefined)('PostgreSQL', () => {
   it('une partie asynchrone survit au redémarrage du serveur', async () => {
     const before = new PrismaGameStore(url ?? '');
     const first = new Harness(77, { mode: 'async', start: START, store: before });
-    const { a, roomId } = first.started();
-    const token = first.last(a, 'session')?.token ?? '';
-    first.send(a, { type: 'expand', target: { x: 40, y: 30 }, share: 0.25 });
-    first.clock.advance(40 * 60_000);
+    const a = first.connect();
+    first.send(a, { type: 'createRoom', name: 'Ana', mode: 'async', ...DEFAULT_ROOM });
+    const roomId = first.last(a, 'session')?.roomId ?? '';
+    first.send(a, { type: 'launch' });
+    first.send(a, { type: 'chooseStart', startIndex: 0 });
+    first.send(a, { type: 'setReady', ready: true });
+    const b = first.connect();
+    first.send(b, { type: 'joinRoom', roomId, name: 'Bruno' });
+    first.send(b, { type: 'chooseStart', startIndex: 1 });
+    first.send(b, { type: 'setReady', ready: true });
+    first.clock.advance(DEFAULT_ROOM.turnSeconds * 1000);
     expect(first.game(a).turn).toBe(1);
     await first.rooms.flush();
     const savedBefore = await before.loadTurns(roomId);
+    const token = first.last(a, 'session')?.token ?? '';
     first.rooms.dispose();
     await before.close();
 
     // Nouveau processus, nouvelle connexion : reprise trois heures plus tard.
     const after = new PrismaGameStore(url ?? '');
     try {
-      const clock = new ManualClock(START + 40 * 60_000 + 3 * HOUR);
+      const clock = new ManualClock(START + DEFAULT_ROOM.turnSeconds * 1000 + 3 * HOUR);
       const second = new Harness(77, { mode: 'async', clock, store: after });
       second.rooms.restore(await after.loadRooms());
       const again = second.connect();
       second.send(again, { type: 'resume', roomId, token });
-      expect(second.game(again).turn).toBe(4);
+      expect(second.game(again).turn).toBe(1);
       await second.rooms.flush();
       const turns = await after.loadTurns(roomId);
-      expect(turns.map((t) => t.turn)).toEqual([0, 1, 2, 3, 4]);
-      // Les tours d'avant l'arrêt sont relus à l'identique, ordre du joueur compris.
-      expect(turns.slice(0, 2)).toEqual(savedBefore);
-      expect(turns[1]?.orders.map((o) => o.type)).toEqual(['expand']);
+      expect(turns.map((t) => t.turn)).toEqual([0, 1]);
+      // Les tours d'avant l'arrêt sont relus à l'identique.
+      expect(turns.slice(0, 1)).toEqual(savedBefore);
       const [room] = (await after.loadRooms()).filter((r) => r.id === roomId);
-      expect(room?.state?.turn).toBe(4);
-      expect(room?.state?.turn).toBeLessThan(gameConfig.clock.turnsPerGame);
+      expect(room?.state?.turn).toBe(1);
       second.rooms.dispose();
     } finally {
       await after.deleteRoom(roomId);

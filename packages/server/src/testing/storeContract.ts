@@ -4,10 +4,9 @@
  */
 import {
   advanceTurn,
-  canPlaceHq,
-  cellCoord,
   createGame,
   type GameState,
+  type OrderErrorCode,
   type PlayerId,
   type PublicEvent,
 } from '@rip/shared';
@@ -15,22 +14,18 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { loadMap } from '../map.ts';
 import type { GameStore, StoredRoom } from '../store.ts';
 
-/** Grésigne, 4 joueurs, tours de 60 s, couleurs 5 et 2 : rien des valeurs par défaut (M10-bis). */
+/** Grésigne, 4 joueurs, tours de 60 s, couleurs 5 et 2 : rien des valeurs par défaut. */
 const map = loadMap('gresigne');
 
-function firstHqs(): { id: PlayerId; hq: { x: number; y: number } }[] {
-  const chosen: number[] = [];
-  for (let i = 10 * map.width + 10; i < map.size && chosen.length < 2; i += 7) {
-    if (canPlaceHq(map, cellCoord(map, i), chosen)) chosen.push(i);
-  }
-  return chosen.map((cell, i) => ({
-    id: `p${String(i + 1)}` as PlayerId,
-    hq: cellCoord(map, cell),
-  }));
-}
-
 function initialState(): GameState {
-  const created = createGame(map, firstHqs(), 42);
+  const created = createGame(
+    map,
+    [
+      { id: 'p1' as PlayerId, startIndex: 0 },
+      { id: 'p2' as PlayerId, startIndex: 1 },
+    ],
+    42,
+  );
   if (!created.ok) throw new Error('Mise en place impossible.');
   return created.state;
 }
@@ -52,7 +47,7 @@ const ROOM: Omit<StoredRoom, 'state'> = {
       name: 'Ana',
       color: 5,
       tokenDigest: 'ab'.repeat(32),
-      hq: 100,
+      startIndex: 0,
       ready: true,
       left: false,
       lastSeenAt: null,
@@ -63,14 +58,24 @@ const ROOM: Omit<StoredRoom, 'state'> = {
       name: 'Bruno',
       color: 2,
       tokenDigest: null,
-      hq: 200,
+      startIndex: 1,
       ready: true,
       left: true,
       lastSeenAt: Date.UTC(2026, 10, 30, 21, 0),
       bot: { personality: 'strategist', difficulty: 'hard' },
     },
   ],
-  pending: [{ type: 'expand', player: 'p1' as PlayerId, target: { x: 1, y: 2 }, share: 0.25 }],
+  pending: [
+    {
+      type: 'move',
+      player: 'p1' as PlayerId,
+      battalion: 0,
+      destination: 1,
+      waypoints: [],
+      arrivalPosture: 'hold',
+      fleeThreshold: 0.4,
+    },
+  ],
   lastTurn: null,
   pings: { p1: 2 },
   endedAt: null,
@@ -103,16 +108,14 @@ export function storeContract(name: string, make: () => GameStore): void {
 
     it('remplace joueurs et ordres à chaque écriture ; garde le dernier tour pour le rejeu', async () => {
       const lastTurn = {
-        tracks: [{ id: 1, owner: 0, cells: [5, 6, 7] }],
-        combats: [],
-        structureEvents: [],
-        rejected: { p1: ['notEnoughMoney' as const] },
+        battles: [],
+        rejected: { p1: ['noMoney' as OrderErrorCode] },
       };
       await store.saveRoom({
         ...ROOM,
         players: ROOM.players.slice(0, 1),
         pending: [],
-        lastTurn: lastTurn as unknown as StoredRoom['lastTurn'],
+        lastTurn: lastTurn,
         phase: 'ended',
         endedAt: Date.UTC(2026, 11, 2, 15, 0),
       });

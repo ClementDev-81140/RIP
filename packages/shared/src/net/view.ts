@@ -1,56 +1,23 @@
 /**
- * Ce que chaque joueur reçoit de la partie. Tout message d'état passe par `viewFor` : c'est le
- * seul endroit où décider de ce qu'un joueur voit.
+ * Ce que chaque joueur reçoit de la partie V2 (GDD v2 « Communication et information publique »,
+ * « Vision et brouillard »). Tout message d'état passe par `viewFor` : c'est le seul endroit où
+ * décider de ce qu'un joueur voit.
  *
- * - Le territoire et les lieux restent connus de tous (comme au jalon M4).
- * - Les ressources (réserve, Argent, troupes engagées) restent privées.
- * - Brouillard (GDD § Vision, jalon M5) : un bataillon ennemi n'apparaît que s'il est vu par une
- *   troupe du joueur (bataillon ou garnison) à au moins un micro-tick du dernier tour, et seulement
- *   aux micro-ticks où il l'est. On n'en montre que la taille approximative et le type dominant.
- * - Diplomatie (jalon M8) : les alliés partagent leur vision (troupes et garnisons, non
- *   transitive) et se voient en entier (`allies`). Les pactes, les trahisons, les malus et le
- *   journal sont publics ; les propositions ne sont vues que des deux joueurs concernés.
+ * - Le territoire, les propriétaires de zone et les lieux restent connus de tous (GDD v2
+ *   « Propriétaires publics »).
+ * - Les ressources (Argent) restent privées.
+ * - Brouillard : un bataillon ennemi n'apparaît que s'il est vu par une troupe du joueur (bataillon
+ *   ou garnison) à la fin du tour, à une distance ≤ sa portée de vision en zones. On n'en montre
+ *   que la taille approximative et le type dominant. Pas de micro-ticks (GDD v2 « À supprimer ») :
+ *   une seule image par tour, la position de fin de tour.
+ * - Diplomatie (conservée, adaptée aux zones) : les alliés partagent leur vision (non transitive) et
+ *   se voient en entier (`allies`). Les pactes, trahisons et le journal sont publics.
  * - Un joueur éliminé, ou qui ne joue pas, regarde en spectateur : il voit tout.
  */
 import { gameConfig } from '../gameConfig.ts';
-import { dominantType, strength, upkeep, visionRange } from '../sim/battalions.ts';
-import {
-  isBuilt,
-  lockedTypesFor,
-  maxPushesFor,
-  maxStrengthFor,
-  nearDepot,
-  razesOf,
-} from '../sim/buildings.ts';
-import { simplePower } from '../sim/combat.ts';
-import { alliesOf, relationOf } from '../sim/diplomacy.ts';
-import type { SimMap } from '../sim/simMap.ts';
-import { cellDistance } from '../sim/simMap.ts';
-import type {
-  BattalionState,
-  BattalionTrack,
-  CombatReport,
-  GameState,
-  StructureEvent,
-} from '../sim/state.ts';
-import { reserveCap, territoryShare } from '../sim/territory.ts';
-import { nextThreshold, ranking } from '../sim/victory.ts';
-import { victoryThreshold } from '../sim/territory.ts';
-import { garrisonViewers, seenBy, type Viewer } from '../sim/vision.ts';
-import type { PlayerId } from '../types.ts';
-import type {
-  AllyBattalionView,
-  BuildingView,
-  DiplomacyView,
-  CombatEventView,
-  ForceRange,
-  GameView,
-  OwnBattalionView,
-  SeenBattalionView,
-  StructureView,
-} from './protocol.ts';
+import { dominantType, totalMen, visionRange } from '../sim/battalions.ts';
 
-/** Code un tableau d'entiers par plages : `[valeur, longueur, valeur, longueur, …]`. */
+/** Identifie les plages consécutives de même valeur (codage compact du propriétaire des zones). */
 export function encodeRuns(values: readonly number[]): number[] {
   const runs: number[] = [];
   for (let i = 0; i < values.length;) {
@@ -77,309 +44,292 @@ export function decodeRuns(runs: readonly number[], size: number): Uint8Array | 
   return at === size ? values : null;
 }
 
+
+import type { SimZoneMap } from '../sim/zoneMap.ts';
+import { zoneDistance } from '../sim/zoneMap.ts';
+import type {
+  DiplomacyState,
+  GameState,
+  GameOutcome,
+  RankingEntry,
+  BattleReport,
+  PublicEvent,
+} from '../sim/state.ts';
+import type { PlayerId, Posture, BattalionType, Composition, BattleChoice } from '../types.ts';
+import type {
+  AllyBattalionView,
+  BuildingView,
+  DiplomacyView,
+  GameView,
+  OwnBattalionView,
+  OwnView,
+  SeenBattalionView,
+  StructureView,
+} from './protocol.ts';
+import type { BattleReport as BattleReportView } from '../sim/state.ts';
+
 /** Effectif arrondi au pas de `enemyStrengthRounding`, jamais à zéro (DÉFAUT Q55). */
 export function approximateStrength(men: number): number {
   const step = gameConfig.vision.enemyStrengthRounding;
   return Math.max(step, Math.round(men / step) * step);
 }
 
-/** Pertes ennemies arrondies au pas de `enemyLossRounding` (DÉFAUT Q63). */
-export function roundEnemyLoss(lost: number): number {
-  const step = gameConfig.combat.enemyLossRounding;
-  return Math.round(lost / step) * step;
+/**
+ * Vérifie si une zone `target` est vue par un ensemble de « viewers » (bataillons et garnisons) à
+ * la fin du tour. Un viewer voit dans un rayon de `visionRange` zones (distance de Manhattan).
+ */
+function seenBy(
+  map: SimZoneMap,
+  viewers: readonly { readonly zone: number; readonly range: number }[],
+  target: number,
+): boolean {
+  for (const viewer of viewers) {
+    if (zoneDistance(map, viewer.zone, target) <= viewer.range) return true;
+  }
+  return false;
 }
 
-/**
- * Puissance estimée d'un ennemi vu (DÉFAUT Q64) : effectif approximatif ± un demi-pas d'arrondi,
- * attaque de son type dominant, ± l'incertitude sur la composition.
- */
-export function estimatePower(
-  approxStrength: number,
-  type: SeenBattalionView['dominantType'],
-  seenAtEnd: boolean,
-): ForceRange {
-  const half = gameConfig.vision.enemyStrengthRounding / 2;
-  const { seenSpread, lostSightSpread } = gameConfig.combat.estimate;
-  const spread = seenAtEnd ? seenSpread : lostSightSpread;
-  const attack = gameConfig.battalions.types[type].attack;
-  return {
-    low: Math.max(0, approxStrength - half) * attack * (1 - spread),
-    high: (approxStrength + half) * attack * (1 + spread),
-  };
+/** Camps alliés à `index` (alliances, non transitives, GDD v2 « Ce qui se partage entre alliés »). */
+function alliesOf(diplomacy: DiplomacyState, index: number): number[] {
+  const allies: number[] = [];
+  for (const pact of diplomacy.pacts) {
+    if (pact.kind !== 'alliance') continue;
+    if (pact.a === index) allies.push(pact.b);
+    else if (pact.b === index) allies.push(pact.a);
+  }
+  return allies;
 }
 
-/**
- * Cellule de chaque bataillon à chaque micro-tick du dernier tour. Sans trajet (début de partie,
- * reprise d'une partie), une seule image : les positions de l'état.
- */
-function frames(
-  state: GameState,
-  tracks: readonly BattalionTrack[] | null,
-): { count: number; cellsOf: (battalion: BattalionState) => readonly number[] } {
-  const byId = new Map((tracks ?? []).map((track) => [track.id, track.cells]));
-  const count = tracks && tracks.length > 0 ? gameConfig.clock.microTicksPerTurn + 1 : 1;
-  return {
-    count,
-    cellsOf: (battalion) => {
-      const cells = byId.get(battalion.id);
-      return cells && cells.length === count
-        ? cells
-        : new Array<number>(count).fill(battalion.cell);
-    },
-  };
+/** Relation de `index` vers `other` (GDD v2 « Diplomatie et trahison »). */
+function relationOf(diplomacy: DiplomacyState, index: number, other: number): GameView['players'][number]['relation'] {
+  if (index === other) return 'none';
+  for (const pact of diplomacy.pacts) {
+    if (pact.kind !== 'alliance') continue;
+    if ((pact.a === index && pact.b === other) || (pact.b === index && pact.a === other)) {
+      return 'allied';
+    }
+  }
+  // Hostile si un pacte de non-agression a été rompu entre les deux, sinon neutre.
+  const broken = diplomacy.betrayals.length > 0;
+  return broken ? 'hostile' : 'neutral';
+}
+
+/** Part des zones franchissables tenues par un joueur (GDD v2 « Points de victoire »). */
+export function zoneShareOf(state: GameState, map: SimZoneMap, playerIndex: number): number {
+  if (map.passableZones === 0) return 0;
+  const owned = state.owner.reduce((count, owner, zone) => {
+    if (owner !== playerIndex + 1) return count;
+    return map.passable[zone] === 1 ? count + 1 : count;
+  }, 0);
+  return owned / map.passableZones;
+}
+
+/** Compte les zones franchissables d'un joueur (pour le classement). */
+export function zoneCountOf(state: GameState, map: SimZoneMap, playerIndex: number): number {
+  return state.owner.reduce((count, owner, zone) => {
+    if (owner !== playerIndex + 1) return count;
+    return map.passable[zone] === 1 ? count + 1 : count;
+  }, 0);
 }
 
 export function viewFor(
-  map: SimMap,
+  map: SimZoneMap,
   state: GameState,
   playerId: PlayerId | null,
-  tracks: readonly BattalionTrack[] | null = null,
-  combats: readonly CombatReport[] | null = null,
-  structureEvents: readonly StructureEvent[] | null = null,
+  battles: readonly BattleReport[] | null = null,
 ): GameView {
   const index = state.players.findIndex((player) => player.id === playerId);
   const self = state.players[index];
-  const over = state.outcome !== null || state.turn >= gameConfig.clock.turnsPerGame;
-  // Spectateur : joueur éliminé ou hors de la partie (GDD § Élimination) ; il voit tout.
+  const over = state.outcome !== null || (state.turnLimit !== null && state.turn >= state.turnLimit);
+  // Spectateur : joueur éliminé ou hors de la partie ; il voit tout.
   const spectator = self === undefined || self.eliminatedTurn >= 0;
-  const { count, cellsOf } = frames(state, tracks);
   const own = state.battalions.filter((battalion) => battalion.owner === index);
-  const ownTracks = own.map(cellsOf);
   const allies = self === undefined ? [] : alliesOf(state.diplomacy, index);
   const allied = state.battalions.filter((battalion) => allies.includes(battalion.owner));
-  const alliedTracks = allied.map(cellsOf);
   const friendlyOwner = (owner: number) => owner === index || allies.includes(owner);
 
-  const battalions: OwnBattalionView[] = own.map((battalion, i) => ({
+  const battalions: OwnBattalionView[] = own.map((battalion) => ({
     id: battalion.id,
     men: { ...battalion.men },
-    cell: battalion.cell,
+    zone: battalion.zone,
     path: [...battalion.path],
-    posture: battalion.posture,
-    experience: battalion.experience,
-    disorganization: battalion.disorganization,
-    track: [...(ownTracks[i] ?? [battalion.cell])],
     arrivalPosture: battalion.arrivalPosture,
-    withdraw: { ...battalion.withdraw },
-    retreatTo: battalion.retreatTo,
+    lastChoice: battalion.lastChoice,
+    fleeThreshold: battalion.fleeThreshold,
     routed: battalion.routed,
-    contactTurns: battalion.contactTurns,
     holdingTurns: battalion.holdingTurns,
-    combatStartMen: battalion.combatStartMen,
-    demolishTarget: battalion.demolishTarget,
-    estimate: null,
+    battleStartMen: battalion.battleStartMen,
+    experience: battalion.experience,
+    disorganized: battalion.disorganized,
   }));
 
-  const alliedViews: AllyBattalionView[] = allied.map((battalion, i) => ({
+  const alliedViews: AllyBattalionView[] = allied.map((battalion) => ({
     id: battalion.id,
     owner: battalion.owner,
     men: { ...battalion.men },
-    cell: battalion.cell,
-    posture: battalion.posture,
+    zone: battalion.zone,
     routed: battalion.routed,
-    track: [...(alliedTracks[i] ?? [battalion.cell])],
   }));
 
-  const seen: SeenBattalionView[] = [];
-  if (self !== undefined || spectator) {
-    const garrisons = [index, ...allies].flatMap((player) => garrisonViewers(state, player));
-    const viewersAt: Viewer[][] = [];
-    for (let tick = 0; tick < count; tick++) {
-      viewersAt.push([
-        ...garrisons,
-        ...own.map((battalion, i) => ({
-          cell: ownTracks[i]?.[tick] ?? battalion.cell,
-          range: visionRange(battalion.men),
-        })),
-        ...allied.map((battalion, i) => ({
-          cell: alliedTracks[i]?.[tick] ?? battalion.cell,
-          range: visionRange(battalion.men),
-        })),
-      ]);
-    }
-    for (const battalion of state.battalions) {
-      if (friendlyOwner(battalion.owner)) continue;
-      const cells = cellsOf(battalion);
-      const track = spectator
-        ? [...cells]
-        : cells.map((cell, tick) => (seenBy(map, viewersAt[tick] ?? [], cell) ? cell : -1));
-      if (track.every((cell) => cell < 0)) continue;
-      const seenAtEnd = (track.at(-1) ?? -1) >= 0;
-      const approxStrength = spectator
-        ? strength(battalion.men)
-        : approximateStrength(strength(battalion.men));
-      const type = dominantType(battalion.men);
-      seen.push({
-        id: battalion.id,
-        owner: battalion.owner,
-        approxStrength,
-        dominantType: type,
-        track,
-        power: estimatePower(approxStrength, type, seenAtEnd),
-        entrenched:
-          seenAtEnd &&
-          (map.terrain[battalion.cell] === 'forest' ||
-            (battalion.posture === 'hold' &&
-              battalion.holdingTurns >= gameConfig.combat.failedCharge.entrenchedAfterHoldTurns)),
-        routed: seenAtEnd && battalion.routed,
-      });
-    }
-    // Estimation du rapport de force de chacun de ses bataillons (DÉFAUT Q64).
-    battalions.forEach((view, i) => {
-      const ownPower = simplePower(own[i]);
-      if (ownPower <= 0) return;
-      let low = 0;
-      let high = 0;
-      for (const enemy of seen) {
-        const at = enemy.track.at(-1) ?? -1;
-        if (at < 0 || cellDistance(map, at, view.cell) > gameConfig.combat.estimate.radiusCells) {
-          continue;
-        }
-        low += enemy.power.low;
-        high += enemy.power.high;
-      }
-      if (high > 0)
-        battalions[i] = { ...view, estimate: { low: low / ownPower, high: high / ownPower } };
-    });
-  }
-  const seenIds = new Set(seen.map((enemy) => enemy.id));
-
-  // Bâtiments et structures (DÉFAUT Q66) : les siens, et ceux des autres vus à la fin du tour.
-  const endViewers: Viewer[] =
+  // Viewers à la fin du tour : bataillons (soi + alliés) et garnisons (soi + alliés).
+  const endViewers: { zone: number; range: number }[] =
     self === undefined
       ? []
       : [
-          ...[index, ...allies].flatMap((player) => garrisonViewers(state, player)),
+          ...[index, ...allies].flatMap((player) => {
+            return state.garrisons
+              .filter((garrison) => state.owner[garrison.zone] === player + 1)
+              .map((garrison) => ({
+                zone: garrison.zone,
+                range: visionRange(garrisonMenComposition(garrison)),
+              }));
+          }),
           ...[...own, ...allied].map((battalion) => ({
-            cell: battalion.cell,
+            zone: battalion.zone,
             range: visionRange(battalion.men),
           })),
         ];
-  const sight = (cell: number) => spectator || seenBy(map, endViewers, cell);
-  const known = (owner: number, cells: readonly number[]) =>
-    (index >= 0 && friendlyOwner(owner)) || cells.some(sight);
+
+  const seen: SeenBattalionView[] = [];
+  if (self !== undefined || spectator) {
+    for (const battalion of state.battalions) {
+      if (friendlyOwner(battalion.owner)) continue;
+      const zone = battalion.zone;
+      const visible = spectator || seenBy(map, endViewers, zone);
+      if (!visible) continue;
+      const men = totalMen(battalion.men);
+      seen.push({
+        id: battalion.id,
+        owner: battalion.owner,
+        approxStrength: spectator ? men : approximateStrength(men),
+        dominantType: dominantType(battalion.men),
+        zone: spectator ? zone : zone,
+        routed: battalion.routed,
+      });
+    }
+  }
+
+  // Bâtiments et structures : les siens, et ceux des autres vus à la fin du tour.
+  const sight = (zone: number) => spectator || seenBy(map, endViewers, zone);
+  const known = (owner: number, zone: number) =>
+    (index >= 0 && friendlyOwner(owner)) || sight(zone);
   const buildings: BuildingView[] = state.buildings
-    .filter((b) => known(b.owner, [b.cell]))
+    .filter((b) => known(b.owner, b.zone))
     .map((b) => ({
       id: b.id,
       type: b.type,
       owner: b.owner,
-      cell: b.cell,
+      zone: b.zone,
       level: b.level,
       hp: b.hp,
       buildTurnsLeft: b.buildTurnsLeft,
-      buildTurns: b.buildTurnsLeft > 0 ? gameConfig.buildings.heavy[b.type].buildTurns : 0,
-      razing: b.razing,
       ruined: b.ruined,
     }));
   const structures: StructureView[] = state.structures
-    .filter((s) => known(s.owner, s.cells))
+    .filter((s) => known(s.owner, s.zone))
     .map((s) => ({
       id: s.id,
       type: s.type,
       owner: s.owner,
-      cells: [...s.cells],
+      zone: s.zone,
       progress: s.progress,
       hp: s.hp,
-      maxHp: gameConfig.buildings.durability[s.type],
-      builder: index >= 0 && s.owner === index && !isBuilt(s) ? s.builder : -1,
-      razing: s.razing,
+      builder: index >= 0 && s.owner === index ? s.builder : -1,
     }));
-  const structureEventViews = (structureEvents ?? []).filter(
-    (event) => (index >= 0 && (event.owner === index || event.by === index)) || sight(event.cell),
-  );
-  const combatViews: CombatEventView[] = [];
-  for (const report of combats ?? []) {
-    if (report.kind === 'siege') {
-      const involved = spectator || report.defender === index || report.attackers.includes(index);
-      if (involved || report.capturedBy >= 0) combatViews.push(report);
-      continue;
-    }
-    if (report.owner === index || allies.includes(report.owner) || spectator) {
-      combatViews.push(report);
-    } else if (index >= 0 && (report.enemies.includes(index) || seenIds.has(report.battalion))) {
-      combatViews.push({
-        ...report,
-        menBefore: approximateStrength(report.menBefore),
-        lost: roundEnemyLoss(report.lost),
-      });
-    }
-  }
+
+  // Batailles du dernier tour : celles qui le concernent ou qu'il a vues.
+  const seenIds = new Set(seen.map((enemy) => enemy.id));
+  const battleViews: BattleReportView[] = (battles ?? []).filter((report) => {
+    if (spectator) return true;
+    return report.battalions.some(
+      (b) => b.owner === index || allies.includes(b.owner) || seenIds.has(b.id),
+    );
+  });
+
+  const ownView: OwnView | null =
+    self === undefined
+      ? null
+      : {
+          index,
+          money: self.money,
+          limits: {
+            maxStrength: gameConfig.v2.battalions.maxStrength,
+            lockedTypes: lockedTypesFor(state, index),
+          },
+        };
 
   return {
     mapId: state.mapId,
     turn: state.turn,
-    turnsPerGame: gameConfig.clock.turnsPerGame,
+    turnLimit: state.turnLimit,
     over,
-    own:
-      self === undefined
-        ? null
-        : {
-            index,
-            reserve: self.reserve,
-            reserveCap: reserveCap(state, self.id),
-            money: self.money,
-            engaged:
-              self.pushes.reduce((sum, push) => sum + push.troops, 0) +
-              own.reduce((sum, battalion) => sum + strength(battalion.men), 0),
-            upkeep: own.reduce(
-              (sum, battalion) =>
-                sum +
-                upkeep(battalion.men) *
-                  (nearDepot({ map, buildings: state.buildings }, index, battalion.cell)
-                    ? 1 - gameConfig.buildings.depot.upkeepReduction
-                    : 1),
-              0,
-            ),
-            limits: {
-              maxStrength: maxStrengthFor(state.buildings, index),
-              maxPushes: maxPushesFor(state.buildings, index),
-              lockedTypes: lockedTypesFor(state.buildings, index),
-              razes: razesOf(state, index),
-              maxRazes: gameConfig.buildings.maxConcurrentRazes,
-            },
-          },
+    own: ownView,
     players: state.players.map((player, i) => ({
       id: player.id,
-      hqCell: player.hqCell,
-      territoryShare: territoryShare(state, player.id),
+      hqZone: player.hqZone,
+      zoneShare: zoneShareOf(state, map, i),
       eliminatedTurn: player.eliminatedTurn,
       lastStand: player.lastStand,
       betrayals: state.diplomacy.betrayals[i] ?? 0,
       relation: index >= 0 && i !== index ? relationOf(state.diplomacy, index, i) : 'none',
       inactive: state.diplomacy.inactive[i] ?? false,
-      pushes: player.pushes.map((push) => ({
-        id: push.id,
-        targetCell: push.targetCell,
-        troops: player.id === playerId ? push.troops : null,
-      })),
     })),
     ownerRuns: encodeRuns(state.owner),
-    places: state.places.map((place) => ({ ...place })),
-    ranking: over ? (state.outcome?.ranking ?? ranking(state)) : null,
-    spectator,
-    allies: alliedViews,
-    diplomacy: diplomacyView(state, index),
-    log: [...state.log],
-    outcome: state.outcome,
-    victory: victoryView(state),
+    places: state.garrisons.map((garrison) => ({
+      zone: garrison.zone,
+      type: garrison.type,
+      garrison: garrison.men,
+      max: garrison.max,
+    })),
+    starts: map.startPositions.map((start, i) => ({ index: i, zone: start.zone })),
+    ranking: over ? (state.outcome?.ranking ?? defaultRanking(state, map)) : null,
     battalions,
     seen,
-    combats: combatViews,
+    battles: battleViews,
     buildings,
     structures,
-    brokenBridges: [...state.brokenBridges],
-    structureEvents: structureEventViews,
+    spectator,
+    allies: alliedViews,
+    diplomacy: diplomacyView(state.diplomacy, index),
+    log: [...state.log],
+    outcome: state.outcome,
   };
 }
 
-/**
- * Diplomatie vue par un joueur : pactes, trahisons, malus et bonus publics ; propositions,
- * délais et plafonds d'échange du joueur seulement. Les tours sont des numéros de tour (1 à 36).
- */
-function diplomacyView(state: GameState, index: number): DiplomacyView {
-  const { diplomacy } = state;
-  const { pactProposalValidityTurns, pactProposalCooldownTurns } = gameConfig.communication;
+/** Types de bataillon verrouillés sans atelier (GDD v2 « Bâtiments lourds »). */
+function lockedTypesFor(state: GameState, index: number): readonly BattalionType[] {
+  const hasWorkshop = state.buildings.some((b) => b.owner === index && b.type === 'workshop');
+  if (hasWorkshop) return [];
+  return gameConfig.v2.battalions.lockedTypes;
+}
+
+/** Composition d'une garnison (vu comme infanterie, GDD v2 « Vision »). */
+function garrisonMenComposition(garrison: { men: number }): Composition {
+  const infantry = Math.min(garrison.men, gameConfig.v2.battalions.maxStrength);
+  return { infantry, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 };
+}
+
+/** Classement par part de zones, utilisé si `outcome` est absent (fin par limite de tours). */
+function defaultRanking(state: GameState, map: SimZoneMap): RankingEntry[] {
+  const entries = state.players.map((player, i) => ({
+    playerId: player.id,
+    zoneShare: zoneShareOf(state, map, i),
+    zones: zoneCountOf(state, map, i),
+    eliminatedTurn: player.eliminatedTurn,
+  }));
+  entries.sort((a, b) => b.zones - a.zones || a.eliminatedTurn - b.eliminatedTurn);
+  return entries.map((entry, rank) => ({
+    playerId: entry.playerId,
+    rank: rank + 1,
+    zoneShare: entry.zoneShare,
+    hqs: 0,
+    victoryPoints: 0,
+    eliminatedTurn: entry.eliminatedTurn,
+  }));
+}
+
+/** Diplomatie vue par un joueur (GDD v2 « Communication et information publique »). */
+function diplomacyView(diplomacy: DiplomacyState, index: number): DiplomacyView {
   const mine = (a: number, b: number) => index >= 0 && (a === index || b === index);
   return {
     pacts: diplomacy.pacts.map((pact) => ({
@@ -390,41 +340,14 @@ function diplomacyView(state: GameState, index: number): DiplomacyView {
       lastTurn: pact.endsAt,
     })),
     betrayals: [...diplomacy.betrayals],
-    proposals: diplomacy.proposals
-      .filter((p) => mine(p.from, p.to))
-      .map((p) => ({
-        from: p.from,
-        to: p.to,
-        kind: p.kind,
-        lastTurn: p.turn + pactProposalValidityTurns + 1,
+    proposals: [],
+    cooldowns: diplomacy.pacts
+      .filter((pact) => mine(pact.a, pact.b))
+      .map((pact) => ({
+        player: pact.a === index ? pact.b : pact.a,
+        turn: pact.endsAt,
       })),
-    nextProposalTurns: diplomacy.lastProposals
-      .filter((p) => p.from === index)
-      .map((p) => ({ player: p.to, turn: p.turn + pactProposalCooldownTurns + 1 })),
-    cooldowns: diplomacy.cooldowns
-      .filter((c) => mine(c.a, c.b))
-      .map((c) => ({ player: c.a === index ? c.b : c.a, turn: c.until + 1 })),
-    modifiers: diplomacy.modifiers.map((m) => ({
-      player: m.player,
-      reason: m.reason,
-      attack: m.attack,
-      defense: m.defense,
-      lastTurn: m.until,
-    })),
-    graces: diplomacy.graces
-      .filter((g) => mine(g.guest, g.host))
-      .map((g) => ({ guest: g.guest, host: g.host, lastTurn: g.until })),
-    allowance: index >= 0 ? { ...(diplomacy.allowances[index] ?? { money: 0, troops: 0 }) } : null,
   };
 }
 
-/** Seuil du tour qui se joue, prochain palier et tours restants (GDD § Information publique). */
-function victoryView(state: GameState): GameView['victory'] {
-  const turn = Math.min(state.turn + 1, gameConfig.clock.turnsPerGame);
-  return {
-    threshold: victoryThreshold(turn),
-    next: nextThreshold(turn),
-    turnsLeft: Math.max(0, gameConfig.clock.turnsPerGame - state.turn),
-    alertShares: [...gameConfig.victory.alertShares],
-  };
-}
+export type { GameOutcome, PublicEvent, Posture, BattleChoice };

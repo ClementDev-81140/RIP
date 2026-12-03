@@ -1,57 +1,42 @@
+/**
+ * Application client V2 (GDD v2 « Rendu ») : connexion au serveur V2 et rendu du damier de zones.
+ * Le composant monte la scène de damier et la met à jour à chaque vue de partie reçue.
+ */
 import { useEffect, useRef } from 'react';
-import { isMapId } from '@rip/shared';
-import { HOME_MAP, MAP_BUNDLES } from './maps.ts';
-import { Hud } from './hud/Hud.tsx';
-import { MapScene } from './scene/MapScene.ts';
-import { hudCssVariables } from './theme.ts';
+import { ZoneScene } from './scene/ZoneScene.ts';
+import { loadMap } from './maps.ts';
+import { useRoomClient } from './net/useRoomClient.ts';
 
-import { GameApp } from './GameApp.tsx';
-
-const params = new URLSearchParams(window.location.search);
-/** `?demo` : démonstration du rendu (jalon M3), utilisée par les captures. */
-const demo = params.has('demo');
-/** `?vue=complete` ouvre la carte entière (vue stratégique), sinon la vue de jeu sur le lieu clé. */
-const initialView = params.get('vue') === 'complete' ? 'strategic' : 'game';
-/** `?demo&carte=saint-antonin` : la démonstration sur une autre carte que Vaour (jalon M10-bis). */
-const demoMap = params.get('carte');
-const demoBundle = MAP_BUNDLES[isMapId(demoMap) ? demoMap : HOME_MAP];
+/** Identifiant de la carte de départ (Vaour). */
+const HOME_MAP = 'vaour' as const;
 
 export function App() {
-  return demo ? <DemoApp /> : <GameApp />;
-}
-
-/** Rendu de démonstration : territoires, bataillons et HUD fictifs (fixtures M3). */
-function DemoApp() {
   const host = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<ZoneScene | null>(null);
+  const client = useRoomClient({ name: 'Joueur' });
+
+  // Monte la scène de damier une fois.
   useEffect(() => {
     const element = host.current;
     if (element === null) return;
-    const scene = new MapScene();
-    let cancelled = false;
-    void scene
-      .mount(element, {
-        map: demoBundle.map,
-        buildings: demoBundle.buildings,
-        initialView,
-        demo: true,
-      })
-      .then(() => {
-        // Repère pour le script de capture : la scène a rendu sa première image.
-        if (!cancelled) element.dataset.ready = 'true';
-      });
+    const scene = new ZoneScene({ map: loadMap(HOME_MAP) });
+    sceneRef.current = scene;
+    void scene.mount(element);
     return () => {
-      cancelled = true;
-      delete element.dataset.ready;
       scene.destroy();
+      sceneRef.current = null;
     };
   }, []);
+
+  // Met à jour la scène à chaque vue de partie reçue.
+  useEffect(() => {
+    if (client.game === null) return;
+    sceneRef.current?.setGameView(client.game.view);
+  }, [client.game]);
+
   return (
-    <main
-      className="relative h-screen w-screen overflow-hidden bg-anthracite"
-      style={hudCssVariables()}
-    >
+    <main className="relative h-screen w-screen overflow-hidden bg-anthracite">
       <div ref={host} className="absolute inset-0" data-testid="map" />
-      <Hud />
     </main>
   );
 }

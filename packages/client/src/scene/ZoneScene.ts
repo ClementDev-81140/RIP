@@ -5,7 +5,7 @@
  */
 import { Application, Container, Graphics, type Container as ContainerType } from 'pixi.js';
 import type {
-  GameViewV2,
+  GameView,
   SimZoneMap,
   ZoneType,
 } from '@rip/shared';
@@ -51,7 +51,7 @@ const LEGEND: Record<ZoneType, string> = {
   place: '#a07c44',
 };
 
-export class ZoneSceneV2 {
+export class ZoneScene {
   readonly app = new Application();
   private readonly world = new Container({ label: 'world' });
   private readonly zonesLayer = new Container({ label: 'zones' });
@@ -161,7 +161,7 @@ export class ZoneSceneV2 {
   }
 
   /** Met à jour les bataillons et le brouillard d'après une vue de partie V2. */
-  setGameView(view: GameViewV2): void {
+  setGameView(view: GameView): void {
     this.unitsLayer.removeChildren();
     const playerIndex = view.own?.index ?? 0;
     const draw = (zone: number, owner: number) => {
@@ -179,7 +179,7 @@ export class ZoneSceneV2 {
   }
 
   /** Brouillard de guerre : les zones non découvertes sont masquées. */
-  private buildFog(view: GameViewV2): void {
+  private buildFog(view: GameView): void {
     this.fogLayer.removeChildren();
     const seen = new Set<number>();
     for (const battalion of view.battalions) seen.add(battalion.zone);

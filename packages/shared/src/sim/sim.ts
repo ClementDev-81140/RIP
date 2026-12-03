@@ -1,38 +1,38 @@
 /**
  * Résolution de partie V2 (GDD v2 « Résolution d'un tour »).
  *
- * Fonctions pures et déterministes : `applyOrderV2` valide et applique un ordre, `advanceTurnV2`
+ * Fonctions pures et déterministes : `applyOrder` valide et applique un ordre, `advanceTurn`
  * résout un tour complet (chantiers, recrues, Argent, déplacement pas par pas, artillerie,
  * batailles par zone disputée, conquête au tour suivant, ravitaillement, victoire). Elles ne
  * modifient jamais l'état reçu : elles renvoient un nouvel état ou une erreur typée.
  */
 import { createRng } from '../rng.ts';
 import { gameConfig } from '../gameConfig.ts';
-import type { BattleChoice, CompositionV2, PlayerId } from '../types.ts';
+import type { BattleChoice, Composition, PlayerId } from '../types.ts';
 import {
   attackPower,
   defensePower,
-  dominantTypeV2,
+  dominantType,
   frontWidth,
   totalMen,
   terrainDefense,
   zoneMovementCost,
-} from './battalionsV2.ts';
-import { findPathV2 } from './pathfindingV2.ts';
+} from './battalions.ts';
+import { findPath } from './pathfinding.ts';
 import { forEachZoneNeighbor, type SimZoneMap } from './zoneMap.ts';
 import type {
 
-  BattleReportV2,
+  BattleReport,
   DisputedZone,
-  GameOutcomeV2,
-  GameStateV2,
-  MoveOrderV2,
-  OrderErrorCodeV2,
-  OrderErrorV2,
-  OrderResultV2,
-  OrderV2,
-  TurnResultV2,
-} from './stateV2.ts';
+  GameOutcome,
+  GameState,
+  MoveOrder,
+  OrderErrorCode,
+  OrderError,
+  OrderResult,
+  Order,
+  TurnResult,
+} from './state.ts';
 /** Accès sûr à un élément indexé (l'index est garanti valide par construction). */
 function at<T>(arr: { [index: number]: T }, index: number): T {
   return arr[index] as T;
@@ -40,7 +40,7 @@ function at<T>(arr: { [index: number]: T }, index: number): T {
 
 /** État mutable pour la résolution d'un tour. */
 interface Mutable {
-  state: GameStateV2;
+  state: GameState;
   owner: number[];
   zoneState: ('neutral' | 'owned' | 'disputed')[];
   cutTurns: number[];
@@ -63,25 +63,25 @@ interface Mutable {
     experience: number;
     disorganized: boolean;
   }[];
-  buildings: GameStateV2['buildings'];
-  structures: GameStateV2['structures'];
+  buildings: GameState['buildings'];
+  structures: GameState['structures'];
   garrisons: { zone: number; type: 'hamlet' | 'village' | 'town' | 'vaour' | 'hq'; men: number; max: number }[];
   disputed: DisputedZone[];
   players: { id: PlayerId; money: number; hqZone: number; lastStand: number; eliminatedTurn: number; startIndex: number }[];
   money: number[];
-  recruits: GameStateV2['recruits'];
-  moves: GameStateV2['moves'];
-  log: GameStateV2['log'];
+  recruits: GameState['recruits'];
+  moves: GameState['moves'];
+  log: GameState['log'];
   betrayals: number[];
   inactive: boolean[];
-  pacts: GameStateV2['diplomacy']['pacts'];
+  pacts: GameState['diplomacy']['pacts'];
   nextBattalionId: number;
   nextBuildingId: number;
   captured: { zone: number; by: number; from: number }[];
 }
 
 /** Construit un état mutable à partir de l'état immuable. */
-function toMutable(state: GameStateV2): Mutable {
+function toMutable(state: GameState): Mutable {
   return {
     state,
     owner: Array.from(state.owner),
@@ -107,14 +107,14 @@ function toMutable(state: GameStateV2): Mutable {
 }
 
 /** Rend un état mutable immuable. */
-function freeze(m: Mutable, overrides: Partial<GameStateV2> = {}): GameStateV2 {
+function freeze(m: Mutable, overrides: Partial<GameState> = {}): GameState {
   return {
     ...m.state,
     ...overrides,
     owner: m.owner,
     zoneState: m.zoneState,
     cutTurns: m.cutTurns,
-    battalions: m.battalions as unknown as GameStateV2['battalions'],
+    battalions: m.battalions as unknown as GameState['battalions'],
     buildings: m.buildings,
     structures: m.structures,
     garrisons: m.garrisons,
@@ -132,7 +132,7 @@ function freeze(m: Mutable, overrides: Partial<GameStateV2> = {}): GameStateV2 {
 }
 
 /** Erreur d'ordre générique. */
-const err = (code: OrderErrorCodeV2, message: string): OrderErrorV2 => ({ code, message });
+const err = (code: OrderErrorCode, message: string): OrderError => ({ code, message });
 
 /** Deux camps sont hostiles sauf s'ils ont une alliance en cours (GDD v2 « Diplomatie »). */
 function areHostile(m: Mutable, a: number, b: number): boolean {
@@ -141,9 +141,9 @@ function areHostile(m: Mutable, a: number, b: number): boolean {
 }
 
 /** Coût en Argent d'une composition. */
-function moneyCost(men: CompositionV2): number {
+function moneyCost(men: Composition): number {
   let cost = 0;
-  for (const type of Object.keys(men) as (keyof CompositionV2)[]) {
+  for (const type of Object.keys(men) as (keyof Composition)[]) {
     cost += men[type] * gameConfig.v2.battalions.types[type].moneyCost;
   }
   return cost;
@@ -153,11 +153,11 @@ function moneyCost(men: CompositionV2): number {
  * Valide et applique un ordre immédiat (GDD v2 « Les ordres »). Les ordres de déplacement sont
  * stockés pour être résolus au tour suivant ; les autres sont appliqués directement.
  */
-export function applyOrderV2(
+export function applyOrder(
   map: SimZoneMap,
-  state: GameStateV2,
-  order: OrderV2,
-): OrderResultV2 {
+  state: GameState,
+  order: Order,
+): OrderResult {
   if (state.outcome !== null) return { ok: false, error: err('gameOver', 'La partie est finie.') };
   if (state.mapId !== map.id) return { ok: false, error: err('wrongMap', 'Carte inexacte.') };
 
@@ -168,7 +168,7 @@ export function applyOrderV2(
   }
 
   const m = toMutable(state);
-  let result: OrderResultV2;
+  let result: OrderResult;
   switch (order.type) {
     case 'move':
       result = applyMoveOrder(map, m, order, playerIndex);
@@ -204,9 +204,9 @@ export function applyOrderV2(
 function applyMoveOrder(
   map: SimZoneMap,
   m: Mutable,
-  order: MoveOrderV2,
+  order: MoveOrder,
   playerIndex: number,
-): OrderResultV2 {
+): OrderResult {
   const battalion = m.battalions[order.battalion];
   if (battalion === undefined) return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
   if (battalion.owner !== playerIndex) return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
@@ -224,18 +224,18 @@ function applyMoveOrder(
   if (occupants.length >= gameConfig.v2.battalions.maxPerZone) {
     return { ok: false, error: err('tooManyPerZone', 'Trop de bataillons dans la zone.') };
   }
-  const type = dominantTypeV2(battalion.men as CompositionV2);
+  const type = dominantType(battalion.men as Composition);
   // Chemin à travers les points de passage, puis vers la destination.
   const fullPath: number[] = [];
   let cursor = battalion.zone;
   for (const wp of order.waypoints) {
     if (wp < 0 || wp >= map.size) return { ok: false, error: err('invalidDestination', 'Point hors carte.') };
-    const segment = findPathV2(map, cursor, wp, type);
+    const segment = findPath(map, cursor, wp, type);
     if (segment === null) return { ok: false, error: err('noPath', 'Pas de chemin.') };
     fullPath.push(...segment);
     cursor = wp;
   }
-  const last = findPathV2(map, cursor, order.destination, type);
+  const last = findPath(map, cursor, order.destination, type);
   if (last === null) return { ok: false, error: err('noPath', 'Pas de chemin.') };
   fullPath.push(...last);
   // Stocke le déplacement continu.
@@ -247,7 +247,7 @@ function applyMoveOrder(
   battalion.progress = 0;
   battalion.arrivalPosture = order.arrivalPosture;
   battalion.fleeThreshold = order.fleeThreshold;
-  battalion.battleStartMen = totalMen(battalion.men as CompositionV2);
+  battalion.battleStartMen = totalMen(battalion.men as Composition);
   battalion.holdingTurns = order.arrivalPosture === 'hold' ? battalion.holdingTurns : 0;
   return { ok: true, state: freeze(m) };
 }
@@ -255,9 +255,9 @@ function applyMoveOrder(
 /** Applique un ordre de recrutement : le bataillon apparaît au tour suivant (GDD v2 « Recruter »). */
 function applyRecruitOrder(
   m: Mutable,
-  order: { readonly type: 'recruit'; readonly player: PlayerId; readonly men: CompositionV2; readonly at: number },
+  order: { readonly type: 'recruit'; readonly player: PlayerId; readonly men: Composition; readonly at: number },
   playerIndex: number,
-): OrderResultV2 {
+): OrderResult {
   const cost = moneyCost(order.men);
   if (at(m.money, playerIndex) < cost) return { ok: false, error: err('noMoney', 'Argent insuffisant.') };
   // Verrouillage des types sans atelier (GDD v2 « Bâtiments lourds »).
@@ -283,7 +283,7 @@ function applyBattleChoiceOrder(
   m: Mutable,
   order: { readonly type: 'battleChoice'; readonly player: PlayerId; readonly battalion: number; readonly choice: BattleChoice },
   playerIndex: number,
-): OrderResultV2 {
+): OrderResult {
   const battalion = m.battalions[order.battalion];
   if (battalion === undefined) return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
   if (battalion.owner !== playerIndex) return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
@@ -297,7 +297,7 @@ function applyBuildOrder(
   m: Mutable,
   order: { readonly type: 'build'; readonly player: PlayerId; readonly building: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost'; readonly zone: number },
   playerIndex: number,
-): OrderResultV2 {
+): OrderResult {
   const cfg = gameConfig.v2.buildings.heavy[order.building];
   if (at(m.money, playerIndex) < cfg.cost) return { ok: false, error: err('noMoney', 'Argent insuffisant.') };
   if (m.owner[order.zone] !== playerIndex + 1) return { ok: false, error: err('invalidBuildZone', 'Zone non à soi.') };
@@ -328,13 +328,13 @@ function applyMergeOrder(
   m: Mutable,
   order: { readonly type: 'merge'; readonly player: PlayerId; readonly battalion: number; readonly into: number },
   playerIndex: number,
-): OrderResultV2 {
+): OrderResult {
   const a = m.battalions[order.battalion];
   const b = m.battalions[order.into];
   if (a === undefined || b === undefined) return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
   if (a.owner !== playerIndex || b.owner !== playerIndex) return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
   if (a.zone !== b.zone) return { ok: false, error: err('notSameZone', 'Bataillons sur des zones différentes.') };
-  for (const type of Object.keys(a.men) as (keyof CompositionV2)[]) {
+  for (const type of Object.keys(a.men) as (keyof Composition)[]) {
     b.men[type] = Math.min(gameConfig.v2.battalions.maxStrength, (b.men[type] ?? 0) + (a.men[type] ?? 0));
   }
   b.experience = b.experience * gameConfig.v2.conquest.mergeExperienceRetention;
@@ -355,21 +355,21 @@ function isInBattle(m: Mutable, battalionId: number): boolean {
 /**
  * Résolution d'un tour complet (GDD v2 « Résolution d'un tour »).
  */
-export function advanceTurnV2(
+export function advanceTurn(
   map: SimZoneMap,
-  state: GameStateV2,
-  orders: readonly OrderV2[],
-): TurnResultV2 {
+  state: GameState,
+  orders: readonly Order[],
+): TurnResult {
   if (state.outcome !== null) {
     return { state, rejected: [], battles: [], captured: [] };
   }
   const rng = createRng(state.rngState);
   const m = toMutable(state);
-  const rejected: { order: OrderV2; error: OrderErrorV2 }[] = [];
+  const rejected: { order: Order; error: OrderError }[] = [];
 
   // 1. Applique les ordres.
   for (const order of orders) {
-    const result = applyOrderV2(map, m.state, order);
+    const result = applyOrder(map, m.state, order);
     if (result.ok) {
       Object.assign(m, toMutable(result.state));
     } else {
@@ -475,7 +475,7 @@ function collectIncome(map: SimZoneMap, m: Mutable): void {
 function moveBattalions(map: SimZoneMap, m: Mutable): void {
   for (const b of m.battalions) {
     if (b.routed || b.path.length === 0) continue;
-    const type = dominantTypeV2(b.men as CompositionV2);
+    const type = dominantType(b.men as Composition);
     const pm = gameConfig.v2.battalions.types[type].movementPoints;
     let remaining = pm;
     while (b.path.length > 0 && remaining > 0) {
@@ -505,11 +505,11 @@ function resolveBattles(
   m: Mutable,
   rng: ReturnType<typeof createRng>,
   turn: number,
-): BattleReportV2[] {
-  const battles: BattleReportV2[] = [];
+): BattleReport[] {
+  const battles: BattleReport[] = [];
   const nextDisputed: DisputedZone[] = [];
   for (let z = 0; z < map.size; z++) {
-    const occupants = m.battalions.filter((b) => b.zone === z && totalMen(b.men as CompositionV2) > 0);
+    const occupants = m.battalions.filter((b) => b.zone === z && totalMen(b.men as Composition) > 0);
     const owners = new Set(occupants.map((b) => b.owner));
     const garrison = m.garrisons.find((g) => g.zone === z);
     const garrisonOwner = m.owner[z];
@@ -548,7 +548,7 @@ function resolveOneBattle(
   existing: DisputedZone | undefined,
   rng: ReturnType<typeof createRng>,
   turn: number,
-): BattleReportV2 {
+): BattleReport {
   const occupants = m.battalions.filter((b) => b.zone === zone);
   const garrison = m.garrisons.find((g) => g.zone === zone);
   const combattants = occupants.map((b) => ({
@@ -567,16 +567,16 @@ function resolveOneBattle(
     let powerSum = 0;
     for (const e of enemies) {
       const choiceMult = gameConfig.v2.battle.choices[e.choice].attack;
-      powerSum += attackPower(e.b.men as CompositionV2, choiceMult * (1 + c.b.experience));
+      powerSum += attackPower(e.b.men as Composition, choiceMult * (1 + c.b.experience));
     }
     const defenseMult =
       gameConfig.v2.battle.choices[c.choice].defense *
       c.terrainDef *
       (1 + c.ownerBonus) *
       (c.b.disorganized ? gameConfig.v2.conquest.disorganizedCombatMultiplier : 1);
-    const defense = defensePower(c.b.men as CompositionV2, defenseMult);
+    const defense = defensePower(c.b.men as Composition, defenseMult);
     const front = frontWidth(map, zone);
-    const engaged = Math.min(totalMen(c.b.men as CompositionV2), front);
+    const engaged = Math.min(totalMen(c.b.men as Composition), front);
     let losses = 0;
     if (powerSum > 0 && defense > 0) {
       losses = (gameConfig.v2.battle.lossCoefficient * powerSum) / defense;
@@ -586,28 +586,28 @@ function resolveOneBattle(
       }
     }
     applyLosses(c.b.men, losses);
-    const after = totalMen(c.b.men as CompositionV2);
+    const after = totalMen(c.b.men as Composition);
     const routed = c.b.battleStartMen > 0 && after < c.b.battleStartMen * gameConfig.v2.battle.routStrengthThreshold;
     if (routed) c.b.routed = true;
     reports.push({
       id: c.b.id,
       owner: c.owner,
       choice: c.choice,
-      menBefore: totalMen(c.b.men as CompositionV2) + losses,
+      menBefore: totalMen(c.b.men as Composition) + losses,
       menAfter: after,
       outcome: after <= 0 ? 'destroyed' : routed ? 'routed' : c.choice === 'flee' ? 'fled' : 'won',
     });
   }
 
-  let garrisonReport: BattleReportV2['garrison'] = null;
+  let garrisonReport: BattleReport['garrison'] = null;
   if (garrison !== undefined && garrison.men > 0 && combattants.length > 0) {
     let powerSum = 0;
     for (const c of combattants) {
       const choiceMult = gameConfig.v2.battle.choices[c.choice].attack;
-      powerSum += attackPower(c.b.men as CompositionV2, choiceMult);
+      powerSum += attackPower(c.b.men as Composition, choiceMult);
     }
     const garrisonDefense = defensePower(
-      { infantry: garrison.men } as CompositionV2,
+      { infantry: garrison.men } as Composition,
       gameConfig.v2.battle.choices.hold.defense * terrainDefense(map, zone),
     );
     let losses = 0;
@@ -621,7 +621,7 @@ function resolveOneBattle(
   }
 
   const remaining = combattants.filter(
-    (c) => totalMen(c.b.men as CompositionV2) > 0 && !c.b.routed,
+    (c) => totalMen(c.b.men as Composition) > 0 && !c.b.routed,
   );
   let capturedBy = -1;
   if (remaining.length === 1) capturedBy = at(remaining, 0).owner;
@@ -630,7 +630,7 @@ function resolveOneBattle(
 
 /** Applique des pertes à une composition (répartition proportionnelle par type). */
 function applyLosses(men: Record<string, number>, losses: number): void {
-  const total = totalMen(men as CompositionV2);
+  const total = totalMen(men as Composition);
   if (total <= 0 || losses <= 0) return;
   const loss = Math.min(losses, total);
   for (const type of Object.keys(men)) {
@@ -650,7 +650,7 @@ function applyConquest(map: SimZoneMap, m: Mutable): void {
   for (let z = 0; z < map.size; z++) {
     if (m.zoneState[z] === 'disputed') continue;
     const occupants = m.battalions.filter(
-      (b) => b.zone === z && totalMen(b.men as CompositionV2) > 0,
+      (b) => b.zone === z && totalMen(b.men as Composition) > 0,
     );
     if (occupants.length === 1 && m.owner[z] === 0 && m.zoneState[z] === 'neutral') {
       m.owner[z] = at(occupants, 0).owner + 1;
@@ -719,7 +719,7 @@ function zoneDistance(map: SimZoneMap, a: number, b: number): number {
 }
 
 /** Vérifie les quatre conditions de victoire (GDD v2 « Victoire et fin de partie »). */
-function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcomeV2 | null {
+function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | null {
   const numPlayers = m.players.length;
   // 1. Tous les QG.
   for (let p = 0; p < numPlayers; p++) {
@@ -775,7 +775,7 @@ function countZones(m: Mutable, playerId: PlayerId): number {
 function hasBattalion(m: Mutable, playerId: PlayerId): boolean {
   const idx = m.players.findIndex((p) => p.id === playerId);
   if (idx === -1) return false;
-  return m.battalions.some((b) => b.owner === idx && totalMen(b.men as CompositionV2) > 0);
+  return m.battalions.some((b) => b.owner === idx && totalMen(b.men as Composition) > 0);
 }
 
 function victoryPoints(m: Mutable, playerIndex: number): number {
@@ -794,7 +794,7 @@ function makeOutcome(
   playerIndex: number,
   reason: 'allHqs' | 'lastStanding' | 'domination' | 'victoryPoints',
   turn: number,
-): GameOutcomeV2 {
+): GameOutcome {
   const ranking = m.players.map((p, i) => ({
     playerId: p.id,
     rank: i + 1,

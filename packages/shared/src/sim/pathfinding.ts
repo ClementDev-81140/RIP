@@ -1,171 +1,112 @@
 /**
- * Itinéraire d'un bataillon (GDD « Types et coûts », DÉFAUT Q52) : A* sur la grille, 8 voisines,
- * coût d'un pas = longueur du pas ÷ vitesse du bataillon sur la cellule où il entre, en tours.
- * Un pas en diagonale exige que les deux cellules qu'il longe soient franchissables : on ne coupe
- * pas le coin d'une rivière.
+ * Chemin le moins cher en points de mouvement (GDD v2 « Déplacement par type et par terrain »,
+ * « Les ordres »). Le serveur calcule le chemin zone par zone ; un ordre continue d'un tour à
+ * l'autre jusqu'à l'arrivée. Le premier pas est toujours permis même s'il coûte plus que les PM
+ * du type (GDD v2 « Déplacement »).
  */
 import { gameConfig } from '../gameConfig.ts';
-import { speedOn, topSpeed } from './battalions.ts';
-import type { SimMap } from './simMap.ts';
-import type { Composition } from './state.ts';
-
-const DIRECTIONS = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
-] as const;
-
-/** Tas binaire minimal sur (priorité, cellule), départagé par la cellule pour rester déterministe. */
-class MinHeap {
-  private readonly keys: number[] = [];
-  private readonly cells: number[] = [];
-
-  get size(): number {
-    return this.cells.length;
-  }
-
-  private less(i: number, j: number): boolean {
-    const a = this.keys[i] ?? 0;
-    const b = this.keys[j] ?? 0;
-    return a < b || (a === b && (this.cells[i] ?? 0) < (this.cells[j] ?? 0));
-  }
-
-  private swap(i: number, j: number): void {
-    [this.keys[i], this.keys[j]] = [this.keys[j] ?? 0, this.keys[i] ?? 0];
-    [this.cells[i], this.cells[j]] = [this.cells[j] ?? 0, this.cells[i] ?? 0];
-  }
-
-  push(key: number, cell: number): void {
-    this.keys.push(key);
-    this.cells.push(cell);
-    let i = this.cells.length - 1;
-    while (i > 0) {
-      const parent = (i - 1) >> 1;
-      if (!this.less(i, parent)) break;
-      this.swap(i, parent);
-      i = parent;
-    }
-  }
-
-  pop(): number {
-    const top = this.cells[0] ?? -1;
-    const last = this.cells.length - 1;
-    this.swap(0, last);
-    this.keys.pop();
-    this.cells.pop();
-    let i = 0;
-    for (;;) {
-      const left = 2 * i + 1;
-      const right = left + 1;
-      let smallest = i;
-      if (left < this.cells.length && this.less(left, smallest)) smallest = left;
-      if (right < this.cells.length && this.less(right, smallest)) smallest = right;
-      if (smallest === i) break;
-      this.swap(i, smallest);
-      i = smallest;
-    }
-    return top;
-  }
+import type { BattalionType } from '../types.ts';
+import { zoneMovementCost } from './battalions.ts';
+import { forEachZoneNeighbor, type SimZoneMap } from './zoneMap.ts';
+/** Accès sûr à un élément indexé (l'index est garanti valide par construction). */
+function at<T>(arr: { [index: number]: T }, index: number): T {
+  return arr[index] as T;
 }
 
-/** Durée en tours d'un pas entre deux cellules voisines ; `null` si le pas est impossible. */
-export function stepTurns(map: SimMap, from: number, to: number, men: Composition): number | null {
-  const terrain = map.terrain[to];
-  if (terrain === undefined) return null;
-  const base = speedOn(men, terrain);
-  if (base === null) return null;
-  const speed = base * (map.speedFactor?.[to] ?? 1);
-  const dx = (to % map.width) - (from % map.width);
-  const dy = Math.floor(to / map.width) - Math.floor(from / map.width);
-  if (Math.abs(dx) > 1 || Math.abs(dy) > 1 || (dx === 0 && dy === 0)) return null;
-  if (dx !== 0 && dy !== 0) {
-    const sideA = map.terrain[from + dx];
-    const sideB = map.terrain[from + dy * map.width];
-    if (
-      sideA === undefined ||
-      sideB === undefined ||
-      speedOn(men, sideA) === null ||
-      speedOn(men, sideB) === null
-    ) {
-      return null;
+
+/** Points de mouvement d'un type (GDD v2 « Types, coûts et vitesses »). */
+const movementPointsOfType = (type: BattalionType): number =>
+  gameConfig.v2.battalions.types[type].movementPoints;
+
+/** L'artillerie ne passe que route, pont, plaine et lieu (GDD v2 « Déplacement »). */
+const artilleryPassable = (map: SimZoneMap, zone: number): boolean =>
+  (gameConfig.v2.movement.artilleryPassableClasses as readonly string[]).includes(
+    map.movementClass[zone] ?? 'plain',
+  );
+
+/** Coût en PM d'un pas entre deux zones voisines, pour un type. `null` si infranchissable. */
+export const stepCost = (
+  map: SimZoneMap,
+  from: number,
+  to: number,
+  type: BattalionType,
+): number | null => {
+  if (type === 'artillery' && !artilleryPassable(map, to)) return null;
+  return zoneMovementCost(map, to, type);
+};
+
+/**
+ * Calcule le chemin le moins cher (en PM) de `from` à `to`, zone par zone, sans diagonale.
+ * Renvoie la liste des zones à traverser (sans `from`, avec `to` en dernière position), ou `null`
+ * s'il n'y a pas de chemin. Le coût est le total des PM du type.
+ */
+export function findPath(
+  map: SimZoneMap,
+  from: number,
+  to: number,
+  type: BattalionType,
+): number[] | null {
+  if (from === to) return [];
+  const size = map.size;
+  const cost = new Array<number>(size).fill(Infinity);
+  const previous = new Array<number>(size).fill(-1);
+  cost[from] = 0;
+  // Dijkstra : on parcourt toutes les zones, en prenant la zone non visitée de coût minimal.
+  // La carte est petite (1 225 zones max), cette implémentation est suffisante et déterministe.
+  const visited = new Uint8Array(size);
+  for (let iteration = 0; iteration < size; iteration++) {
+    let current = -1;
+    let currentCost = Infinity;
+    for (let z = 0; z < size; z++) {
+      if (visited[z] === 0 && at(cost, z) < currentCost) {
+        current = z;
+        currentCost = at(cost, z);
+      }
     }
-    return gameConfig.battalions.movement.diagonalStepLength / speed;
+    if (current === -1 || currentCost === Infinity) break;
+    if (current === to) break;
+    visited[current] = 1;
+    forEachZoneNeighbor(map, current, (neighbor) => {
+      if (visited[neighbor] === 1) return;
+      const step = stepCost(map, current, neighbor, type);
+      if (step === null) return;
+      const newCost = currentCost + step;
+      if (newCost < at(cost, neighbor)) {
+        cost[neighbor] = newCost;
+        previous[neighbor] = current;
+      }
+    });
   }
-  return 1 / speed;
+  if (at(cost, to) === Infinity) return null;
+  // Reconstruit le chemin.
+  const path: number[] = [];
+  let node = to;
+  while (node !== from && node !== -1) {
+    path.unshift(node);
+    node = at(previous, node);
+  }
+  return node === from ? path : null;
 }
 
 /**
- * Chemin le plus rapide de `from` à `to` pour cette composition : liste des cellules traversées,
- * sans `from`, avec `to`. Liste vide si `from === to`, `null` si `to` est inaccessible.
+ * Nombre de tours nécessaires pour parcourir un chemin, selon les PM du type (GDD v2 « Les
+ * ordres »). Un seul pas est possible même s'il dépasse les PM ; on compte les zones traversées
+ * et on divise par les PM du type.
  */
-export function findPath(map: SimMap, from: number, to: number, men: Composition): number[] | null {
-  if (from === to) return [];
-  const target = map.terrain[to];
-  if (target === undefined || speedOn(men, target) === null) return null;
-  const top = topSpeed(men);
-  if (top <= 0) return null;
-  const diagonal = gameConfig.battalions.movement.diagonalStepLength;
-  const tx = to % map.width;
-  const ty = Math.floor(to / map.width);
-  const heuristic = (cell: number): number => {
-    const dx = Math.abs((cell % map.width) - tx);
-    const dy = Math.abs(Math.floor(cell / map.width) - ty);
-    return (Math.max(dx, dy) + (diagonal - 1) * Math.min(dx, dy)) / top;
-  };
-  const cost = new Float64Array(map.size).fill(Infinity);
-  const previous = new Int32Array(map.size).fill(-1);
-  const closed = new Uint8Array(map.size);
-  const open = new MinHeap();
-  cost[from] = 0;
-  open.push(heuristic(from), from);
-  while (open.size > 0) {
-    const cell = open.pop();
-    if (cell === to) break;
-    if (closed[cell] === 1) continue;
-    closed[cell] = 1;
-    const x = cell % map.width;
-    const y = Math.floor(cell / map.width);
-    for (const [dx, dy] of DIRECTIONS) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
-      const next = ny * map.width + nx;
-      if (closed[next] === 1) continue;
-      const step = stepTurns(map, cell, next, men);
-      if (step === null) continue;
-      const candidate = (cost[cell] ?? Infinity) + step;
-      if (candidate < (cost[next] ?? Infinity)) {
-        cost[next] = candidate;
-        previous[next] = cell;
-        open.push(candidate + heuristic(next), next);
-      }
-    }
-  }
-  if (previous[to] === -1) return null;
-  const path: number[] = [];
-  for (let cell = to; cell !== from; cell = previous[cell] ?? from) {
-    path.push(cell);
-  }
-  return path.reverse();
-}
-
-/** Durée totale d'un chemin en tours, depuis `from`. */
-export function pathTurns(
-  map: SimMap,
-  from: number,
+export const pathTurns = (
+  map: SimZoneMap,
   path: readonly number[],
-  men: Composition,
-): number {
+  type: BattalionType,
+): number => {
+  if (path.length === 0) return 0;
+  const pm = movementPointsOfType(type);
   let total = 0;
-  let at = from;
-  for (const cell of path) {
-    total += stepTurns(map, at, cell, men) ?? Infinity;
-    at = cell;
+  let previous = -1;
+  for (const zone of path) {
+    const c = stepCost(map, previous === -1 ? zone : previous, zone, type) ?? pm;
+    total += c;
+    previous = zone;
   }
-  return total;
-}
+  if (pm <= 0) return path.length;
+  return Math.max(1, Math.ceil(total / pm));
+};

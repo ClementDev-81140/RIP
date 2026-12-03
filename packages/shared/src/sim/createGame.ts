@@ -1,199 +1,183 @@
 /**
- * Création d'une partie (GDD « Départ, économie et expansion par clic », « Départ d'un joueur »).
+ * Création de partie V2 (GDD v2 « Joueurs, départ et placement », « Forces de départ »).
+ *
+ * Le placement n'est plus secret : les positions de départ sont prédéfinies et visibles de tous.
+ * Le joueur choisit une position libre (premier arrivé, premier servi) ou la tire au sort.
+ * Chaque joueur part avec 4 bataillons sur sa zone de QG, 200 Argent, le territoire du QG et ses
+ * 4 voisines, et une garnison de 200 hommes au QG.
  */
-import { gameConfig } from '../gameConfig.ts';
-import { initialDiplomacy } from './diplomacy.ts';
 import { createRng } from '../rng.ts';
-import type { CellCoord, PlayerId } from '../types.ts';
-import { cellDistance, cellIndex, forEachNeighbor, isInside, type SimMap } from './simMap.ts';
+import { gameConfig } from '../gameConfig.ts';
+import type { PlayerId, ZoneState } from '../types.ts';
+import { emptyComposition } from './battalions.ts';
+import { forEachZoneNeighbor, type SimZoneMap } from './zoneMap.ts';
 import {
-  GAME_STATE_VERSION,
-  type GameOptions,
-  type PlaceState,
-  type PlayerSetup,
+
+  GAME_STATE_VERSION_,
   type PlayerState,
   type SetupError,
   type SetupResult,
+  type GarrisonState,
 } from './state.ts';
-
-const fail = (code: SetupError['code'], message: string): SetupResult => ({
-  ok: false,
-  error: { code, message },
-});
-
-/**
- * Territoire de départ : les `territoryCells` cellules franchissables les plus proches du QG
- * (distance euclidienne), d'un seul tenant. Les lieux à garnison neutres en sont exclus : il faut
- * les capturer (DÉFAUT Q39).
- */
-export function startTerritory(
-  map: SimMap,
-  hq: number,
-  blocked: (index: number) => boolean,
-): number[] | null {
-  const target = gameConfig.start.territoryCells;
-  const taken = new Set<number>([hq]);
-  const frontier = new Set<number>();
-  const addNeighbors = (index: number) => {
-    forEachNeighbor(map, index, (n) => {
-      if (!taken.has(n) && !blocked(n)) frontier.add(n);
-    });
-  };
-  addNeighbors(hq);
-  const cells = [hq];
-  while (cells.length < target) {
-    let best = -1;
-    let bestDistance = Infinity;
-    for (const index of frontier) {
-      const distance = cellDistance(map, hq, index);
-      if (distance < bestDistance || (distance === bestDistance && index < best)) {
-        best = index;
-        bestDistance = distance;
-      }
-    }
-    if (best < 0) {
-      return null;
-    }
-    frontier.delete(best);
-    taken.add(best);
-    cells.push(best);
-    addNeighbors(best);
-  }
-  return cells;
-}
-
-/** Erreurs d'emplacement d'un QG, dans l'ordre où elles sont vérifiées. */
-export type HqSiteError = Extract<
-  SetupError['code'],
-  'hqOutsideMap' | 'hqImpassable' | 'hqOnPlace' | 'hqTooClose'
->;
-
-const HQ_ERROR_MESSAGES: Record<HqSiteError, (id: string) => string> = {
-  hqOutsideMap: (id) => `Le QG de ${id} est hors de la carte.`,
-  hqImpassable: (id) => `Le QG de ${id} est sur une cellule infranchissable.`,
-  hqOnPlace: (id) => `Le QG de ${id} est sur un lieu de la carte.`,
-  hqTooClose: (id) =>
-    `Le QG de ${id} est à moins de ${String(gameConfig.start.minHqDistanceMeters)} m d'un autre QG.`,
-};
-
-/**
- * Vérifie l'emplacement d'un QG : dans la carte, franchissable, hors d'un lieu de la carte et à
- * au moins `minHqDistanceMeters` de chacun des QG `otherHqCells` (GDD § Départ).
- */
-export function hqSiteError(
-  map: SimMap,
-  hq: CellCoord,
-  otherHqCells: readonly number[],
-): HqSiteError | null {
-  if (!isInside(map, hq)) return 'hqOutsideMap';
-  const cell = cellIndex(map, hq);
-  if (map.neutralCost[cell] === null) return 'hqImpassable';
-  if (map.isLocality[cell] === 1 || map.places.some((place) => place.cell === cell)) {
-    return 'hqOnPlace';
-  }
-  const minDistance = gameConfig.start.minHqDistanceMeters / gameConfig.map.cellSizeMeters;
-  if (otherHqCells.some((other) => cellDistance(map, cell, other) < minDistance)) {
-    return 'hqTooClose';
-  }
-  return null;
+/** Accès sûr à un élément indexé (l'index est garanti valide par construction). */
+function at<T>(arr: { [index: number]: T }, index: number): T {
+  return arr[index] as T;
 }
 
 /**
- * Crée une partie : valide les QG fournis par l'appelant, attribue le territoire de départ et
- * les ressources initiales. Fonction pure : aucune exception pour une donnée invalide.
+ * Crée l'état initial d'une partie V2. Lève une erreur typée (pas d'exception) pour une donnée
+ * de joueur invalide. Le placement des QG se fait sur les positions de départ prédéfinies.
  */
 export function createGame(
-  map: SimMap,
-  players: readonly PlayerSetup[],
+  map: SimZoneMap,
+  players: readonly { readonly id: PlayerId; readonly startIndex: number }[],
   seed: number,
-  options: GameOptions = { combatRandomness: gameConfig.randomness.enabledByDefault },
+  options: { readonly turnLimit: number | null; readonly combatRandomness: boolean } = {
+    turnLimit: null,
+    combatRandomness: gameConfig.v2.battle.randomness.enabledByDefault,
+  },
 ): SetupResult {
-  if (!Number.isInteger(seed)) {
-    return fail('invalidSeed', 'La graine doit être un entier.');
-  }
-  if (players.length < 1 || players.length > gameConfig.players.max) {
-    return fail(
-      'playerCount',
-      `Une partie compte de 1 à ${String(gameConfig.players.max)} joueurs.`,
-    );
-  }
-  const ids = new Set<PlayerId>(players.map((p) => p.id));
-  if (ids.size !== players.length) {
-    return fail('duplicatePlayer', 'Deux joueurs ont le même identifiant.');
+  const error = validateSetup(map, players, seed);
+  if (error !== null) {
+    return { ok: false, error };
   }
 
-  const placeCells = new Set(map.places.map((place) => place.cell));
-  const hqCells: number[] = [];
-  for (const player of players) {
-    const error = hqSiteError(map, player.hq, hqCells);
-    if (error !== null) {
-      return fail(error, HQ_ERROR_MESSAGES[error](player.id));
-    }
-    hqCells.push(cellIndex(map, player.hq));
-  }
+  const rng = createRng(seed);
+  const numPlayers = players.length;
 
+  // Propriétaire de chaque zone (0 neutre) et état de zone (GDD v2 « Conquête »).
   const owner = new Array<number>(map.size).fill(0);
-  for (const [i, player] of players.entries()) {
-    const hq = hqCells[i] ?? 0;
-    const cells = startTerritory(
-      map,
-      hq,
-      (index) => map.neutralCost[index] === null || placeCells.has(index) || owner[index] !== 0,
-    );
-    if (cells === null) {
-      return fail(
-        'hqTooEnclosed',
-        `Le QG de ${player.id} n'a pas ${String(gameConfig.start.territoryCells)} cellules accessibles autour de lui.`,
-      );
-    }
-    for (const cell of cells) {
-      owner[cell] = i + 1;
+  const zoneState: ZoneState[] = new Array<ZoneState>(map.size).fill('neutral');
+  const cutTurns = new Array<number>(map.size).fill(0);
+
+  // Attribution des propriétaires : joueur d'indice i -> i + 1. Territoire de départ = zone du
+  // QG et ses 4 voisines (GDD v2 « Forces de départ »).
+  const playersState: PlayerState[] = [];
+  for (let i = 0; i < players.length; i++) {
+    const hqZone = at(map.startPositions, at(players, i).startIndex).zone;
+    const ownerId = i + 1;
+    owner[hqZone] = ownerId;
+    zoneState[hqZone] = 'owned';
+    forEachZoneNeighbor(map, hqZone, (n) => {
+      if (owner[n] === 0) {
+        owner[n] = ownerId;
+        zoneState[n] = 'owned';
+      }
+    });
+    playersState.push({
+      id: at(players, i).id,
+      money: gameConfig.v2.battalions.start.money,
+      hqZone,
+      lastStand: -1,
+      eliminatedTurn: -1,
+      startIndex: at(players, i).startIndex,
+    });
+  }
+
+  // Bataillons de départ : la configuration décrit la composition d'un joueur (2 infanterie,
+  // 1 cavalerie, 1 éclaireurs). On la répète pour chacun sur sa zone de QG.
+  const allBattalions = [];
+  let id = 0;
+  for (let i = 0; i < players.length; i++) {
+    const hqZone = at(map.startPositions, at(players, i).startIndex).zone;
+    for (const entry of gameConfig.v2.battalions.start.battalions) {
+      const type = entry.type;
+      const men = emptyComposition();
+      men[type] = entry.men;
+      allBattalions.push({
+        id: id++,
+        owner: i,
+        men,
+        zone: hqZone,
+        path: [],
+        progress: 0,
+        movementLeft: 0,
+        arrivalPosture: null,
+        lastChoice: null,
+        defaultChoice: 'attack' as const,
+        fleeThreshold: gameConfig.v2.battle.defaultFleeLossShare,
+        routed: false,
+        holdingTurns: 0,
+        battleStartMen: entry.men,
+        pendingLoss: 0,
+        experience: 0,
+        disorganized: false,
+      });
     }
   }
 
-  const { garrison } = gameConfig.troops;
-  const places: PlaceState[] = [
-    ...map.places.map((place) => ({
-      cell: place.cell,
-      type: place.type,
-      garrison: garrison[place.type] * gameConfig.expansion.neutralPlaceGarrisonShare,
-    })),
-    ...hqCells.map((cell) => ({ cell, type: 'hq' as const, garrison: garrison.hq })),
-  ];
-  const playerStates: PlayerState[] = players.map((player, i) => ({
-    id: player.id,
-    reserve: gameConfig.start.reserveTroops,
-    money: gameConfig.start.money,
-    hqCell: hqCells[i] ?? 0,
-    pushes: [],
-    lastStand: -1,
-    eliminatedTurn: -1,
-  }));
+  // Garnisons des lieux (GDD v2 « Lieux et garnisons ») : chaque lieu a une milice.
+  const garrisons: GarrisonState[] = [];
+  for (const place of map.places) {
+    const max = gameConfig.v2.conquest.garrison[place.type];
+    garrisons.push({ zone: place.zone, type: place.type, men: max, max });
+  }
 
   return {
     ok: true,
     state: {
-      version: GAME_STATE_VERSION,
+      version: GAME_STATE_VERSION_,
       mapId: map.id,
-      controllableCells: map.controllableCells,
       turn: 0,
       seed,
-      rngState: createRng(seed).getState(),
-      players: playerStates,
+      rngState: rng.getState(),
+      players: playersState,
       owner,
-      cutTurns: new Array<number>(map.size).fill(0),
-      places,
-      nextPushId: 1,
-      battalions: [],
-      nextBattalionId: 1,
+      zoneState,
+      cutTurns,
+      battalions: allBattalions,
+      nextBattalionId: id,
       buildings: [],
+      nextBuildingId: 0,
       structures: [],
-      nextStructureId: 1,
-      brokenBridges: [],
-      options: { combatRandomness: options.combatRandomness },
-      diplomacy: initialDiplomacy(playerStates),
+      nextStructureId: 0,
+      garrisons,
+      disputed: [],
+      recruits: [],
+      moves: [],
+      diplomacy: {
+        pacts: [],
+        betrayals: new Array(numPlayers).fill(0),
+        inactive: new Array(numPlayers).fill(false),
+      },
       log: [],
       outcome: null,
+      turnLimit: options.turnLimit,
+      combatRandomness: options.combatRandomness,
     },
   };
+}
+
+/** Vérifie la configuration de la partie. Renvoie la première erreur, ou `null` si tout va bien. */
+function validateSetup(
+  map: SimZoneMap,
+  players: readonly { readonly id: PlayerId; readonly startIndex: number }[],
+  seed: number,
+): SetupError | null {
+  if (!Number.isInteger(seed) || seed < 0) {
+    return { code: 'invalidSeed', message: 'Graine invalide.' };
+  }
+  if (players.length < gameConfig.players.min || players.length > gameConfig.players.max) {
+    return {
+      code: 'playerCount',
+      message: `Nombre de joueurs hors limites (${String(players.length)}).`,
+    };
+  }
+  const seen = new Set<PlayerId>();
+  for (const player of players) {
+    if (seen.has(player.id)) {
+      return { code: 'duplicatePlayer', message: 'Joueur en double.' };
+    }
+    seen.add(player.id);
+  }
+  for (const player of players) {
+    if (map.startPositions[player.startIndex] === undefined) {
+      return { code: 'invalidStart', message: 'Position de départ inexistante.' };
+    }
+  }
+  // Capacité : le nombre de positions de départ doit suffire (GDD v2 « Positions »).
+  if (players.length > map.startPositions.length) {
+    return { code: 'capacity', message: 'Trop de joueurs pour les positions de départ.' };
+  }
+  return null;
 }

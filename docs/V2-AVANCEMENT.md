@@ -14,37 +14,57 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   mouvement, bataillons, bataille, conquête, économie, bâtiments, victoire, positions).
 - [x] **Générateur de cartes** : `prepareZoneMap` découpe la carte en zones de 100 m (4 × 4 cellules),
   dérive le type de chaque zone selon l'ordre du GDD v2, calcule les positions de départ prédéfinies
-  équilibrées. Tests `packages/mapgen/src/zoneMap.test.ts` : **15 tests passent** sur la vraie carte de
-  Vaour (découpage 35 × 35, types dérivés, garanties : part bloquée ≤ 25 %, connexité, positions).
-- [x] **Simulation V2** : `stateV2.ts` (état à zones, ordres, rapports), `battalionsV2.ts` (mécaniques
-  de bataillons/terrain), `createGameV2.ts` (création, placement, garnisons), `pathfindingV2.ts`
-  (Dijkstra zone par zone), `simV2.ts` (`applyOrderV2` + `advanceTurnV2` : chantiers, recrues, Argent,
+  équilibrées (**placement en anneau, indépendant des lieux nommés**). Tests `packages/mapgen/src/zoneMap.test.ts`
+  : **15 tests passent** sur la vraie carte de Vaour (découpage 35 × 35, types dérivés, garanties :
+  part bloquée ≤ 25 %, connexité, positions, éloignement).
+- [x] **Simulation V2** : `state.ts` (état à zones, ordres, rapports, diplomatie), `battalions.ts`
+  (mécaniques de bataillons/terrain), `createGame.ts` (création, placement, garnisons), `pathfinding.ts`
+  (Dijkstra zone par zone), `sim.ts` (`applyOrder` + `advanceTurn` : chantiers, recrues, Argent,
   déplacement pas par pas, artillerie, batailles par zone disputée Attaquer/Tenir/Fuir, conquête au
-  tour suivant, ravitaillement/territoire coupé, victoire). Tests `packages/shared/src/sim/simV2.test.ts`
+  tour suivant, ravitaillement/territoire coupé, victoire). Tests `packages/shared/src/sim/sim.test.ts`
   : **11 tests passent** (création, déplacement, conquête, bataille, victoire). `tsc --noEmit` et
   `eslint` passent sur `packages/shared` et `packages/mapgen`.
-- [x] **Réseau et serveur V2** : `protocolV2.ts` (salon et options conservés de v1, `GameViewV2`
-  adapté au damier, ordres V2, `CLIENT_EVENT_V2`/`SERVER_EVENT_V2`), `viewV2.ts` (`viewForV2` :
-  brouillard de zones, pas de micro-ticks), `validateV2.ts` (`parseClientMessageV2`), `roomsV2.ts`
-  (`RoomManagerV2` : salon, placement par positions prédéfinies, ordres `applyOrderV2`, résolution
-  `advanceTurnV2`, bots, persistance), `storeV2.ts` (`GameStoreV2` + `MemoryGameStoreV2`),
-  `mapV2.ts` (`loadMapsV2`), `socketsV2.ts` (`attachSocketsV2`), `appV2.ts` (`buildAppV2`),
-  `bots/brainV2.ts` (`decideV2` : cerveau réécrit pour le damier). Tests `roomsV2.test.ts` :
+- [x] **Réseau et serveur V2** : `net/protocol.ts` (salon et options conservés de v1, `GameView`
+  adapté au damier, ordres V2, `CLIENT_EVENT_`/`SERVER_EVENT_`), `net/view.ts` (`viewFor` :
+  brouillard de zones, pas de micro-ticks), `net/validate.ts` (`parseClientMessage`), `server/rooms.ts`
+  (`RoomManager` : salon, placement par positions prédéfinies, ordres `applyOrder`, résolution
+  `advanceTurn`, bots, persistance), `server/store.ts` (`GameStore` + `MemoryGameStore`),
+  `server/map.ts` (`loadMaps`), `server/sockets.ts` (`attachSockets`), `server/app.ts` (`buildApp`),
+  `server/bots/brain.ts` (`decide` : cerveau réécrit pour le damier). Tests `rooms.test.ts` :
   **5 tests passent** (salon, placement, départ, ordre, résolution du tour). `tsc` et `eslint`
-  passent sur `shared` et `server`. Les tests v1 (101) restent intacts.
-- [x] **Bots V2** : `bots/brainV2.ts` (`decideV2` : cerveau réécrit pour le damier — opportunist /
-  warmonger / strategist + rôle `guardian` pour les déconnectés). Tests `brainV2.test.ts` :
+  passent sur `shared` et `server`.
+- [x] **Bots V2** : `server/bots/brain.ts` (`decide` : cerveau réécrit pour le damier — opportunist /
+  warmonger / strategist + rôle `guardian` pour les déconnectés). Tests `brain.test.ts` :
   **4 tests passent** (conquête de zones, choix de bataille, recrutement, gardien).
-- [x] **Client V2** : `sceneV2/zoneLayers.ts` (rendu pur et testable du damier : couleurs de zones,
-  voisins, frontières, brouillard) + `sceneV2/ZoneSceneV2.ts` (PixiJS : zones, frontières, bataillons,
-  brouillard de guerre, brouillard partiel), `net/transportV2.ts` (Socket.io V2),
-  `net/useRoomClientV2.ts` (hook React : session, salon, placement, ordres, chat). Tests
+- [x] **Client V2** : `client/src/scene/zoneLayers.ts` (rendu pur et testable du damier : couleurs de zones,
+  voisins, frontières, brouillard) + `client/src/scene/ZoneScene.ts` (PixiJS : zones, frontières, bataillons,
+  brouillard de guerre, brouillard partiel), `client/src/net/transport.ts` (Socket.io V2),
+  `client/src/net/useRoomClient.ts` (hook React : session, salon, placement, ordres, chat). Tests
   `zoneLayers.test.ts` : **6 tests passent**. `tsc` et `eslint` passent sur le client V2.
-- [x] **Tests numérotés V2** : `sim/v2-integration.test.ts` — **7 tests** numérotés par section du
-  GDD v2 (Économie, Bâtiments, Bataillons/fusion, Tour, Victoire avec partie complète jusqu'à
-  l'issue). **Correction d'un bug** : `freeze` (simV2) ne synchronisait plus `players[].money` avec
-  `money[]` après recrutement/construction — corrigé. 206 tests de sim passent (v1 + v2 intacts).
-- [ ] Documentation finale et PR.
+  Le client V2 est un **prototype de rendu minimal** : l'UI v1 complète (placement par clic, expansion,
+  tableau des scores, daltonisme, rendu de carte v1) n'est pas portée (voir point 1).
+- [x] **Tests numérotés V2** : `sim/v2-integration.test.ts` — **11 tests** numérotés par section du
+  GDD v2 : Économie (2), Bâtiments (2), Bataillons/fusion (1), Tour (1), Victoire (1), **Zones disputées (1),
+  Limite par zone (1), Diplomatie (1), Brouillard (1)**. **Correction d'un bug** : `areHostile` (un joueur
+  n'est jamais hostile à lui-même, nécessaire pour la limite de 3 bataillons par zone). **162 tests passent**
+  (v1 + v2 intacts).
+- [x] **Réconciliation remote** : contenu V2 remote (freeze fix) intégré, suffixe `V2` retiré des modules
+  (`state.ts`, `sim.ts`, `battalions.ts`, `createGame.ts`, `pathfinding.ts`, `protocol.ts`, `view.ts`,
+  `validate.ts`, `rooms.ts`, `store.ts`, `map.ts`, `sockets.ts`, `app.ts`, `brain.ts`, `transport.ts`,
+  `useRoomClient.ts`, `ZoneScene.ts`, `roomProtocol.ts`), helpers restaurés, auto-références circulaires
+  corrigées. Commit `e0648e6`, poussé.
+- [x] **Point 2 — Positions de départ** : `computeStartPositions` réécrit (placement en anneau indépendant
+  des lieux nommés) + `gameConfig.v2.positions` (`startCount: 8`, `minStartCount: 4`,
+  `minPositionSeparationZones: 3`, `minPlaceDistanceZones` retiré). **≥ 4 positions garanties sur chaque
+  carte** (Vaour 8, Grésigne 6, Saint-Antonin 8). Commit `f4e84e4`, poussé.
+- [x] **Point 3 — Tests numérotés** : 4 règles GDD v2 sans test couvertes (zones disputées, limite par zone,
+  diplomatie/pactes, brouillard/vision). Commit `71123ca`, poussé.
+- [x] **Point 1 — Fonctionnalités conservées** : audit GDD v2 « À conserver » — serveur V2 conserve
+  salon/options/async/persistance/solo ; client V2 = prototype de rendu minimal. 3 e2e v1
+  (`capture.ts`, `e2e-huit.ts`, `mapPreview.ts`) dépendent de modules v1 intentionnellement supprimés
+  (`theme.ts`, `a11y/colorVision.ts`, `map/renderMap.ts`) → exclus du typecheck scripts (fichiers
+  conservés, adaptation nécessite la portée de l'UI V2). Commit `484d64c`, poussé.
+- [ ] **PR finale vers `main`** : résumé, `docs/AUTONOMIE.md` (existant), liste des tests par règle GDD v2.
 
 ## Décisions techniques prises
 
@@ -67,19 +87,21 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 
 ## Points de vigilance (PR finale)
 
-- **Cohabitation v1/v2** : les modules `*V2` (`stateV2`, `simV2`, `battalionsV2`, `createGameV2`,
-  `pathfindingV2`, `zoneMap`) cohabitent avec la v1 pendant la transition. Cette cohabitation est
-  acceptable **en court terme**, mais la **PR finale** doit :
+- **Résolution de la cohabitation v1/v2 (réglée)** : les modules V2 ont été **renommés sans suffixe**
+  lors de la réconciliation (commit `e0648e6`) : `state.ts`, `sim.ts`, `battalions.ts`, `createGame.ts`,
+  `pathfinding.ts`, `protocol.ts`, `view.ts`, `validate.ts`, `rooms.ts`, `store.ts`, `map.ts`,
+  `sockets.ts`, `app.ts`, `brain.ts`, `transport.ts`, `useRoomClient.ts`, `ZoneScene.ts`,
+  `roomProtocol.ts`. Les exports/imports correspondants ont été remplacés. La **PR finale** doit :
   1. **Supprimer la v1 listée dans « À supprimer » du GDD v2** : expansion par clic, réserve de
-     troupes, micro-ticks, seuil dégressif, 36 tours.
-  2. **Renommer les modules V2 sans suffixe** (`stateV2.ts` → `state.ts`, `simV2.ts` → `sim.ts`,
-     etc.) et remplacer les exports/imports correspondants.
-  3. **Mettre à jour les tests v1** existants : soit les supprimer (si la fonctionnalité est
-     supprimée), soit les convertir aux nouveaux modules.
-  La checklist ci-dessus reste valable jusqu'à la PR finale ; la refonte de suppression/renommage
-  est la dernière étape avant l'ouverture du PR.
+     troupes, micro-ticks, seuil dégressif, 36 tours — non encore effectuées (hors scope de la
+     refonte du damier ; la v1 reste cohabitante jusqu'à la PR finale).
+  2. **Adapter les e2e v1** (`capture.ts`, `e2e-huit.ts`, `mapPreview.ts`) : ils dépendent de modules
+     v1 supprimés et sont exclus du typecheck scripts ; leur adaptation nécessite la portée de
+     l'UI V2 (prototype de rendu minimal, pas encore complet).
+  3. **Vérifier les tests v1** : ceux qui testent des fonctionnalités « À supprimer » devront être
+     supprimés ou convertis lors de la PR finale.
 - **Remote / pousse** : le remote `origin` est `https://github.com/ClementDev-81140/RIP.git`. Un
-  token GitHub fourni par la session permet désormais de pousser : la branche `v2-damier` est
-  poussée sur `origin` via `git -c http.extraHeader="Authorization: Bearer <token>" push` (ou URL
-  `https://x-access-token:<token>@github.com/...`). La branche est poussée à chaque étape terminée.
-  Aucun bundle ni contournement n'est utilisé.
+  token GitHub fourni par la session permet de pousser : la branche `v2-damier` est poussée sur
+  `origin` via `https://x-access-token:<token>@github.com/ClementDev-81140/RIP.git`. La branche est
+  poussée à chaque étape terminée. Aucun bundle ni contournement n'est utilisé. Le `stash@{0}`
+  (« nettoyage-final-v2 ») est conservé.

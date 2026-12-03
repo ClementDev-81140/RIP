@@ -86,6 +86,7 @@ interface Mutable {
   betrayals: number[];
   inactive: boolean[];
   pacts: GameState['diplomacy']['pacts'];
+  betrayalPenalties: GameState['diplomacy']['betrayalPenalties'];
   nextBattalionId: number;
   nextBuildingId: number;
   captured: { zone: number; by: number; from: number }[];
@@ -118,6 +119,7 @@ function toMutable(state: GameState): Mutable {
     betrayals: [...state.diplomacy.betrayals],
     inactive: [...state.diplomacy.inactive],
     pacts: [...state.diplomacy.pacts],
+    betrayalPenalties: [...state.diplomacy.betrayalPenalties],
     nextBattalionId: state.nextBattalionId,
     nextBuildingId: state.nextBuildingId,
     captured: [],
@@ -145,6 +147,7 @@ function freeze(m: Mutable, overrides: Partial<GameState> = {}): GameState {
       pacts: m.pacts,
       betrayals: m.betrayals,
       inactive: m.inactive,
+      betrayalPenalties: m.betrayalPenalties,
     },
   };
 }
@@ -152,11 +155,11 @@ function freeze(m: Mutable, overrides: Partial<GameState> = {}): GameState {
 /** Erreur d'ordre générique. */
 const err = (code: OrderErrorCode, message: string): OrderError => ({ code, message });
 
-/** Deux camps sont hostiles sauf s'ils ont une alliance en cours (GDD v2 « Diplomatie »). */
+/** Deux camps sont hostiles sauf s'ils ont un pacte en cours (PNA ou alliance, GDD v2). */
 function areHostile(m: Mutable, a: number, b: number): boolean {
   if (a === b) return false;
   const pact = m.pacts.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
-  return !pact || pact.kind !== 'alliance';
+  return !pact;
 }
 
 /** Coût en Argent d'une composition. */
@@ -166,6 +169,98 @@ function moneyCost(men: Composition): number {
     cost += men[type] * gameConfig.v2.battalions.types[type].moneyCost;
   }
   return cost;
+}
+
+/**
+ * Applique un ordre de diplomatie (GDD v2 « Diplomatie et trahison »).
+ * - `propose` : signe un PNA ou une alliance (valable 3 tours), remplace un pacte existant.
+ * - `betray` : rupture brutale du pacte en cours, avec malus de trahison.
+ */
+function applyDiplomacyOrder(
+  m: Mutable,
+  order: {
+    readonly type: 'diplomacy';
+    readonly player: PlayerId;
+    readonly target: PlayerId;
+    readonly action: 'propose' | 'betray';
+    readonly kind?: 'nonAggression' | 'alliance';
+  },
+  playerIndex: number,
+): OrderResult {
+  const targetIndex = m.players.findIndex((p) => p.id === order.target);
+  if (targetIndex === -1)
+    return { ok: false, error: err('unknownPlayer', 'Joueur ciblé inconnu.') };
+  if (targetIndex === playerIndex)
+    return { ok: false, error: err('invalidChoice', 'On ne pacte pas avec soi-même.') };
+
+  const findPact = () =>
+    m.pacts.find(
+      (p) =>
+        (p.a === playerIndex && p.b === targetIndex) ||
+        (p.a === targetIndex && p.b === playerIndex),
+    );
+
+  if (order.action === 'betray') {
+    const pact = findPact();
+    if (pact === undefined)
+      return { ok: false, error: err('noPact', 'Pas de pacte en cours à trahir.') };
+    m.pacts = m.pacts.filter((p) => p !== pact);
+    m.betrayals[playerIndex] = (m.betrayals[playerIndex] ?? 0) + 1;
+    // Malus de trahison (GDD v2 « Sortir d'un pacte »).
+    const kind = pact.kind;
+    const attack = kind === 'alliance' ? -0.25 : -0.15;
+    const defense = kind === 'alliance' ? -0.25 : -0.15;
+    const victimDefense = 0.15;
+    const turns = kind === 'alliance' ? 3 : 2;
+    m.betrayalPenalties = [
+      ...m.betrayalPenalties.filter(
+        (bp) => !(bp.traitor === playerIndex && bp.victim === targetIndex),
+      ),
+      {
+        traitor: playerIndex,
+        victim: targetIndex,
+        turnsLeft: turns,
+        attack,
+        defense,
+        victimDefense,
+      },
+    ];
+    m.log = [
+      ...m.log,
+      {
+        kind: 'betrayal',
+        turn: m.state.turn,
+        traitor: playerIndex,
+        victim: targetIndex,
+      },
+    ];
+    return { ok: true, state: freeze(m) };
+  }
+
+  // propose : signer un pacte (PNA ou alliance, valable 3 tours).
+  const kind = order.kind ?? 'nonAggression';
+  const existing = findPact();
+  if (existing !== undefined) {
+    if (existing.kind === kind)
+      return { ok: false, error: err('alreadyPacted', 'Un pacte de ce type existe déjà.') };
+    // Changement de type : remplace le pacte existant.
+    m.pacts = m.pacts.filter((p) => p !== existing);
+  }
+  m.pacts = [
+    ...m.pacts,
+    { a: playerIndex, b: targetIndex, kind, since: m.state.turn, endsAt: m.state.turn + 3 },
+  ];
+  m.log = [
+    ...m.log,
+    {
+      kind: 'pactSigned',
+      turn: m.state.turn,
+      a: playerIndex,
+      b: targetIndex,
+      pact: kind,
+    },
+  ];
+  return { ok: true, state: freeze(m) };
 }
 
 /**
@@ -217,6 +312,9 @@ export function applyOrder(map: SimZoneMap, state: GameState, order: Order): Ord
         ok: false,
         error: err('invalidComposition', 'Détachement non implémenté dans cette étape.'),
       };
+      break;
+    case 'diplomacy':
+      result = applyDiplomacyOrder(m, order, playerIndex);
       break;
     default:
       result = { ok: false, error: err('invalidChoice', 'Ordre inconnu.') };
@@ -290,7 +388,16 @@ function applyRecruitOrder(
   },
   playerIndex: number,
 ): OrderResult {
-  const cost = moneyCost(order.men);
+  // Un camp réduit le prix de recrutement de 20 % (GDD v2 « Bâtiments lourds »).
+  const hasCamp = m.buildings.some(
+    (b) => b.owner === playerIndex && b.type === 'troopCamp' && b.buildTurnsLeft === 0,
+  );
+  const cost =
+    Math.round(
+      moneyCost(order.men) *
+        (hasCamp ? 1 - gameConfig.v2.buildings.heavy.troopCamp.recruitCostReduction : 1) *
+        100,
+    ) / 100;
   if (at(m.money, playerIndex) < cost)
     return { ok: false, error: err('noMoney', 'Argent insuffisant.') };
   // Verrouillage des types sans atelier (GDD v2 « Bâtiments lourds »).
@@ -440,10 +547,11 @@ export function advanceTurn(
     }
   }
 
-  // 2. Chantiers, recrues, Argent.
+  // 2. Chantiers, recrues, Argent, malus de trahison.
   advanceBuildings(m);
   advanceRecruits(m);
   collectIncome(map, m);
+  expireBetrayalPenalties(m);
 
   // 3. Déplacement pas par pas.
   moveBattalions(map, m);
@@ -451,9 +559,10 @@ export function advanceTurn(
   // 4-5. Batailles par zone disputée (l'artillerie tire dans la résolution).
   const battles = resolveBattles(map, m, rng, state.turn + 1);
 
-  // 6. Conquête au tour suivant, ravitaillement, victoire.
+  // 6. Conquête au tour suivant, ravitaillement, renforts, victoire.
   applyConquest(map, m);
   recomputeSupply(map, m);
+  applyReinforcements(map, m);
   const outcome = checkVictory(map, m, state.turn + 1);
 
   for (let i = 0; i < m.players.length; i++) {
@@ -641,16 +750,26 @@ function resolveOneBattle(
     const enemies = combattants.filter(
       (e) => e.owner !== c.owner && areHostile(m, e.owner, c.owner),
     );
+    // Malus de trahison : le traitre est affaibli, la victime est renforcée (GDD v2).
+    const traitorMalus = m.betrayalPenalties.find((bp) => bp.traitor === c.owner);
+    const victimBonus = m.betrayalPenalties.find((bp) => bp.victim === c.owner);
+    const cDefenseMult = 1 + (traitorMalus?.defense ?? 0) + (victimBonus?.victimDefense ?? 0);
     let powerSum = 0;
     for (const e of enemies) {
+      const eMalus = m.betrayalPenalties.find((bp) => bp.traitor === e.owner);
+      const eAttackMult = 1 + (eMalus?.attack ?? 0);
       const choiceMult = gameConfig.v2.battle.choices[e.choice].attack;
-      powerSum += attackPower(e.b.men as Composition, choiceMult * (1 + c.b.experience));
+      powerSum += attackPower(
+        e.b.men as Composition,
+        choiceMult * eAttackMult * (1 + c.b.experience),
+      );
     }
     const defenseMult =
       gameConfig.v2.battle.choices[c.choice].defense *
       c.terrainDef *
       (1 + c.ownerBonus) *
-      (c.b.disorganized ? gameConfig.v2.conquest.disorganizedCombatMultiplier : 1);
+      (c.b.disorganized ? gameConfig.v2.conquest.disorganizedCombatMultiplier : 1) *
+      cDefenseMult;
     const defense = defensePower(c.b.men as Composition, defenseMult);
     const front = frontWidth(map, zone);
     const engaged = Math.min(totalMen(c.b.men as Composition), front);
@@ -784,6 +903,43 @@ function recomputeSupply(map: SimZoneMap, m: Mutable): void {
         zoneDistance(map, b.zone, bd.zone) <= gameConfig.v2.conquest.depotSupplyRadiusZones,
     );
     b.disorganized = !onNetwork && !nearDepot;
+  }
+}
+
+/** Décroît les malus de trahison en fin de tour (GDD v2 « Sortir d'un pacte »). */
+function expireBetrayalPenalties(m: Mutable): void {
+  let next: typeof m.betrayalPenalties = [];
+  for (const bp of m.betrayalPenalties) {
+    const remaining = bp.turnsLeft - 1;
+    if (remaining > 0) next = next.concat([{ ...bp, turnsLeft: remaining }]);
+  }
+  m.betrayalPenalties = next;
+}
+
+/**
+ * Renforts de fin de tour (GDD v2 « Recrutement »).
+ * Chaque bataillon non dispersé (ravitaillé) gagne un renfort de 10 hommes
+ * (infanterie) en fin de tour, plafonné à la force maximale. Le renfort est
+ * limité aux bataillons près d'un camp (V10, zone du camp ou voisine).
+ */
+function applyReinforcements(map: SimZoneMap, m: Mutable): void {
+  const perReinforce = gameConfig.v2.conquest.reinforcementMenPerTurn;
+  for (const b of m.battalions) {
+    if ((b.men.infantry ?? 0) >= gameConfig.v2.battalions.maxStrength) continue;
+    if (b.disorganized) continue;
+    // Renfort : zone du camp actif (fini de construction) ou voisine immédiate (GDD v2).
+    const nearCamp = m.buildings.some(
+      (bd) =>
+        bd.owner === b.owner &&
+        bd.type === 'troopCamp' &&
+        bd.buildTurnsLeft === 0 &&
+        zoneDistance(map, b.zone, bd.zone) <= 1,
+    );
+    if (!nearCamp) continue;
+    b.men.infantry = Math.min(
+      gameConfig.v2.battalions.maxStrength,
+      (b.men.infantry ?? 0) + perReinforce,
+    );
   }
 }
 

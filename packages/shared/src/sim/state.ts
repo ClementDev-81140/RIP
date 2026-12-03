@@ -169,6 +169,19 @@ export interface DiplomacyState {
   readonly betrayals: readonly number[];
   /** Joueurs inactifs, joués par le bot gardien. */
   readonly inactive: readonly boolean[];
+  /**
+   * Malus de trahison actifs (GDD v2 « Sortir d'un pacte »).
+   * - Le traitre subit `attack` / `defense` (négatifs, en fraction).
+   * - La victime gagne `victimDefense` (positif, en fraction).
+   */
+  readonly betrayalPenalties: readonly {
+    readonly traitor: number;
+    readonly victim: number;
+    readonly turnsLeft: number;
+    readonly attack: number;
+    readonly defense: number;
+    readonly victimDefense: number;
+  }[];
 }
 
 /** Événement du journal public (GDD v2 « Communication et information publique »). */
@@ -354,6 +367,19 @@ export interface SplitOrder {
   readonly share: number;
 }
 
+/**
+ * Signe un pacte ou trahit (GDD v2 « Diplomatie et trahison »).
+ * - `propose` : propose un PNA ou une alliance à un joueur (valable 3 tours).
+ * - `betray` : rupture brutale d'un pacte en cours, avec malus.
+ */
+export interface DiplomacyOrder {
+  readonly type: 'diplomacy';
+  readonly player: PlayerId;
+  readonly target: PlayerId;
+  readonly action: 'propose' | 'betray';
+  readonly kind?: 'nonAggression' | 'alliance';
+}
+
 export type Order =
   | MoveOrder
   | RecruitOrder
@@ -362,7 +388,8 @@ export type Order =
   | BuildLightOrder
   | DemolishOrder
   | MergeOrder
-  | SplitOrder;
+  | SplitOrder
+  | DiplomacyOrder;
 
 export type OrderErrorCode =
   | 'wrongMap'
@@ -388,7 +415,10 @@ export type OrderErrorCode =
   | 'nothingToDemolish'
   | 'notSameZone'
   | 'notInBattle'
-  | 'invalidChoice';
+  | 'invalidChoice'
+  | 'noPact'
+  | 'alreadyPacted'
+  | 'pactCooldown';
 
 export interface OrderError {
   readonly code: OrderErrorCode;

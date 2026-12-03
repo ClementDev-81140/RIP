@@ -1035,6 +1035,15 @@ export class RoomManager {
         return { type: 'merge', battalion: order.battalion, into: order.into };
       case 'split':
         return { type: 'split', battalion: order.battalion, share: order.share };
+      case 'diplomacy':
+        if (order.action === 'betray') {
+          return { type: 'breakPact', with: order.target };
+        }
+        return {
+          type: 'proposePact',
+          to: order.target,
+          pact: order.kind ?? 'nonAggression',
+        };
     }
   }
 

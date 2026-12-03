@@ -8,6 +8,7 @@ import type { PlayerId } from '../types.ts';
 import { fabricatedGameMap } from './testing/fabricatedMap.ts';
 import { prepareZoneMap } from './zoneMap.ts';
 import { createGame } from './createGame.ts';
+import { totalMen } from './battalions.ts';
 import type { GameState, OrderResult, Order, SimZoneMap } from './state.ts';
 import { advanceTurn, applyOrder } from './sim.ts';
 import { viewFor } from '../net/view.ts';
@@ -268,5 +269,189 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
     // Le joueur 0 ne voit pas les bataillons du joueur 1 hors de sa zone de vision.
     const enemySeen = view.seen.filter((b) => b.owner === 1);
     expect(enemySeen).toHaveLength(0);
+  });
+
+  it(`[Renforts] un bataillon ravitaillé près d'un camp actif gagne 10 hommes par tour (V10)`, () => {
+    const state = newGame();
+    const hq = at(state.players, 0).hqZone;
+    // Recrute un petit bataillon (10 hommes) sur le QG, puis construit un camp sur la zone du QG.
+    const recruited = okState(
+      applyOrder(MAP, state, {
+        type: 'recruit',
+        player: at(state.players, 0).id,
+        men: { infantry: 10, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 },
+        at: hq,
+      }),
+    );
+    const withCamp = okState(
+      applyOrder(MAP, recruited, {
+        type: 'build',
+        player: at(state.players, 0).id,
+        building: 'troopCamp',
+        zone: hq,
+      }),
+    );
+    // 3 tours de construction : le camp est actif et la recrue a reçu un renfort (20 hommes).
+    let built = withCamp;
+    for (let i = 0; i < 3; i++) {
+      built = advanceTurn(MAP, built, []).state;
+    }
+    // Le bataillon recrutée est sur le QG, près du camp actif, non dispersé.
+    const battalion = must(
+      built.battalions.find((b) => b.owner === 0 && totalMen(b.men) === 20),
+      'bataillon recrutée absent',
+    );
+    const before = battalion.men.infantry;
+    // Un tour supplémentaire : renforts de 10 hommes.
+    const after = advanceTurn(MAP, built, []).state;
+    const updated = must(
+      after.battalions.find((b) => b.id === battalion.id),
+      'bataillon absent',
+    );
+    expect(updated.men.infantry).toBe(before + 10);
+  });
+
+  it(`[Renforts] un bataillon hors réseau (désorganisé) ne reçoit pas de renfort`, () => {
+    const state = newGame();
+    const hq = at(state.players, 0).hqZone;
+    // Recrute un petit bataillon, puis construit un camp sur la zone du QG.
+    const recruited = okState(
+      applyOrder(MAP, state, {
+        type: 'recruit',
+        player: at(state.players, 0).id,
+        men: { infantry: 10, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 },
+        at: hq,
+      }),
+    );
+    const withCamp = okState(
+      applyOrder(MAP, recruited, {
+        type: 'build',
+        player: at(state.players, 0).id,
+        building: 'troopCamp',
+        zone: hq,
+      }),
+    );
+    // 3 tours de construction : le camp est actif et la recrue a reçu un renfort (20 hommes).
+    let built = withCamp;
+    for (let i = 0; i < 3; i++) {
+      built = advanceTurn(MAP, built, []).state;
+    }
+    // Place le bataillon sur une zone neutre hors réseau : recomputeSupply le désorganise.
+    const battalion = must(
+      built.battalions.find((b) => b.owner === 0 && totalMen(b.men) === 20),
+      'bataillon recrutée absent',
+    );
+    const offNetwork: GameState = {
+      ...built,
+      battalions: built.battalions.map((b) => (b.id === battalion.id ? { ...b, zone: 40 } : b)),
+    };
+    const before = battalion.men.infantry;
+    const after = advanceTurn(MAP, offNetwork, []).state;
+    const updated = must(
+      after.battalions.find((b) => b.id === battalion.id),
+      'bataillon absent',
+    );
+    // Le bataillon est désorganisé (hors réseau) et ne reçoit pas de renfort.
+    expect(updated.disorganized).toBe(true);
+    expect(updated.men.infantry).toBe(before);
+  });
+
+  it(`[Trahison] rompre brutalement une alliance applique un malus et un événement`, () => {
+    const state = newGame();
+    const allied = okState(
+      applyOrder(MAP, state, {
+        type: 'diplomacy',
+        player: at(state.players, 0).id,
+        target: at(state.players, 1).id,
+        action: 'propose',
+        kind: 'alliance',
+      }),
+    );
+    expect(allied.diplomacy.pacts.some((p) => p.kind === 'alliance')).toBe(true);
+    // Trahison : rupture brutale.
+    const betrayed = okState(
+      applyOrder(MAP, allied, {
+        type: 'diplomacy',
+        player: at(state.players, 0).id,
+        target: at(state.players, 1).id,
+        action: 'betray',
+      }),
+    );
+    // Le pacte est supprimé.
+    expect(betrayed.diplomacy.pacts.length).toBe(0);
+    // Compteur de trahisons incrémenté.
+    expect(betrayed.diplomacy.betrayals[0]).toBe(1);
+    // Malus actif : −25 % attaque/défense, 3 tours (alliance).
+    const penalty = betrayed.diplomacy.betrayalPenalties.find((p) => p.traitor === 0);
+    expect(penalty?.attack).toBe(-0.25);
+    expect(penalty?.turnsLeft).toBe(3);
+    // Événement public « betrayal » dans le journal.
+    expect(betrayed.log.some((e) => e.kind === 'betrayal' && e.traitor === 0)).toBe(true);
+  });
+
+  it(`[Trahison] trahir sans pacte est refusé (noPact)`, () => {
+    const state = newGame();
+    const result = applyOrder(MAP, state, {
+      type: 'diplomacy',
+      player: at(state.players, 0).id,
+      target: at(state.players, 1).id,
+      action: 'betray',
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('noPact');
+  });
+
+  it(`[Génie] sans atelier, le recrutement d'artillerie est verrouillé (typeLocked)`, () => {
+    const state = newGame();
+    const result = applyOrder(MAP, state, {
+      type: 'recruit',
+      player: at(state.players, 0).id,
+      men: { infantry: 0, cavalry: 0, scouts: 0, engineers: 0, artillery: 10 },
+      at: at(state.players, 0).hqZone,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('typeLocked');
+  });
+
+  it(`[Bâtiments] un camp réduit le prix de recrutement de 20 %`, () => {
+    const state = newGame();
+    const hq = at(state.players, 0).hqZone;
+    const baseMen = { infantry: 10, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 };
+    // Sans camp : coût de référence.
+    const moneyBeforeBase = at(state.players, 0).money;
+    const baseResult = applyOrder(MAP, state, {
+      type: 'recruit',
+      player: at(state.players, 0).id,
+      men: { ...baseMen },
+      at: hq,
+    });
+    const baseCost =
+      moneyBeforeBase -
+      (baseResult.ok ? at(baseResult.state.players, 0).money : at(state.players, 0).money);
+    // Construit un camp (actif après 3 tours).
+    const camp = okState(
+      applyOrder(MAP, state, {
+        type: 'build',
+        player: at(state.players, 0).id,
+        building: 'troopCamp',
+        zone: hq,
+      }),
+    );
+    let built = camp;
+    for (let i = 0; i < 3; i++) {
+      built = advanceTurn(MAP, built, []).state;
+    }
+    const moneyBeforeCamp = at(built.players, 0).money;
+    const campResult = applyOrder(MAP, built, {
+      type: 'recruit',
+      player: at(state.players, 0).id,
+      men: { ...baseMen },
+      at: hq,
+    });
+    const campCost =
+      moneyBeforeCamp -
+      (campResult.ok ? at(campResult.state.players, 0).money : at(built.players, 0).money);
+    // Le camp fait payer 20 % de moins.
+    expect(campCost).toBeCloseTo(baseCost * 0.8, 1);
   });
 });

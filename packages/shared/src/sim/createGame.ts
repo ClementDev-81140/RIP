@@ -138,6 +138,7 @@ export function createGame(
         pacts: [],
         betrayals: new Array(numPlayers).fill(0),
         inactive: new Array(numPlayers).fill(false),
+        betrayalPenalties: [],
       },
       log: [],
       outcome: null,

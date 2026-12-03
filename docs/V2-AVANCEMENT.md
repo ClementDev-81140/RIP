@@ -40,7 +40,11 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   brouillard de guerre, brouillard partiel), `net/transportV2.ts` (Socket.io V2),
   `net/useRoomClientV2.ts` (hook React : session, salon, placement, ordres, chat). Tests
   `zoneLayers.test.ts` : **6 tests passent**. `tsc` et `eslint` passent sur le client V2.
-- [ ] Tests numérotés + captures + documentation.
+- [x] **Tests numérotés V2** : `sim/v2-integration.test.ts` — **7 tests** numérotés par section du
+  GDD v2 (Économie, Bâtiments, Bataillons/fusion, Tour, Victoire avec partie complète jusqu'à
+  l'issue). **Correction d'un bug** : `freeze` (simV2) ne synchronisait plus `players[].money` avec
+  `money[]` après recrutement/construction — corrigé. 206 tests de sim passent (v1 + v2 intacts).
+- [ ] Documentation finale et PR.
 
 ## Décisions techniques prises
 
@@ -74,7 +78,8 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
      supprimée), soit les convertir aux nouveaux modules.
   La checklist ci-dessus reste valable jusqu'à la PR finale ; la refonte de suppression/renommage
   est la dernière étape avant l'ouverture du PR.
-- **Remote / pousse** : le remote `origin` est `https://github.com/ClementDev-81140/RIP.git`. La
-  pousse échoue actuellement **faute d'identifiants GitHub dans la session** (`terminal prompts
-  disabled`). Le travail continue en local avec commits fréquents ; la branche est poussée à chaque
-  étape terminée dès que l'accès GitHub est disponible. Aucun bundle ni contournement n'est utilisé.
+- **Remote / pousse** : le remote `origin` est `https://github.com/ClementDev-81140/RIP.git`. Un
+  token GitHub fourni par la session permet désormais de pousser : la branche `v2-damier` est
+  poussée sur `origin` via `git -c http.extraHeader="Authorization: Bearer <token>" push` (ou URL
+  `https://x-access-token:<token>@github.com/...`). La branche est poussée à chaque étape terminée.
+  Aucun bundle ni contournement n'est utilisé.

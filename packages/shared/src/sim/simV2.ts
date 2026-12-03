@@ -119,7 +119,7 @@ function freeze(m: Mutable, overrides: Partial<GameStateV2> = {}): GameStateV2 {
     structures: m.structures,
     garrisons: m.garrisons,
     disputed: m.disputed,
-    players: m.players,
+    players: m.players.map((p, i) => ({ ...p, money: at(m.money, i) })),
     recruits: m.recruits,
     moves: m.moves,
     log: m.log,

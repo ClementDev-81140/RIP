@@ -358,7 +358,8 @@ function computeStartPositions(args: {
   const minGuaranteed = gameConfig.v2.positions.minStartCount;
 
   // Place `targetCount` positions en anneau ; on réduit jusqu'à `minGuaranteed` si nécessaire.
-  for (let count = targetCount; count >= minGuaranteed; count--) {
+  const counts = Array.from({ length: targetCount - minGuaranteed + 1 }, (_, i) => targetCount - i);
+  for (const count of counts) {
     const positions: StartPosition[] = [];
     const taken: number[] = [];
     for (let i = 0; i < count; i++) {

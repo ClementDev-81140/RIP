@@ -39,9 +39,22 @@ import type { EmojiId, PhraseId } from './phrases.ts';
 export const PROTOCOL_VERSION_ = 2;
 
 /** Horloge, modes, bots et options de salon : conservés de v1 (GDD v2 « À conserver »). */
-import type { GameMode, BotPersonality, BotDifficulty, BotProfile, RoomOptions, RoomPhase, RoomPlayerView } from './roomProtocol.ts';
-import { GAME_MODES, BOT_PERSONALITIES, BOT_DIFFICULTIES } from './roomProtocol.ts';
-export type { GameMode, BotPersonality, BotDifficulty, BotProfile, RoomOptions, RoomPhase, RoomPlayerView } from './roomProtocol.ts';
+import type {
+  GameMode,
+  BotProfile,
+  RoomOptions,
+  RoomPhase,
+  RoomPlayerView,
+} from './roomProtocol.ts';
+export type {
+  GameMode,
+  BotPersonality,
+  BotDifficulty,
+  BotProfile,
+  RoomOptions,
+  RoomPhase,
+  RoomPlayerView,
+} from './roomProtocol.ts';
 export { GAME_MODES, BOT_PERSONALITIES, BOT_DIFFICULTIES } from './roomProtocol.ts';
 
 /** Évènement Socket.io des messages du client vers le serveur (V2). */

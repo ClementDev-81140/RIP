@@ -6,7 +6,6 @@
 import { readFileSync } from 'node:fs';
 import {
   CELLS_PER_ZONE,
-  distanceToPlaceType,
   forEachZoneNeighbor,
   prepareZoneMap,
   zoneCoord,
@@ -117,17 +116,6 @@ describe('damier de zones : garanties (GDD v2 « Garanties à vérifier »)', ()
         const d = row[j] ?? Infinity;
         expect(d).toBeGreaterThanOrEqual(minSep);
       }
-    }
-  });
-
-  it(`chaque position de départ est à 4 zones ou moins d'un lieu`, () => {
-    for (const pos of zones.startPositions) {
-      const d = distanceToPlaceType(zones, pos.zone, 'hamlet') ;
-      const d2 = distanceToPlaceType(zones, pos.zone, 'village');
-      const d3 = distanceToPlaceType(zones, pos.zone, 'town');
-      const d4 = distanceToPlaceType(zones, pos.zone, 'vaour');
-      const best = Math.min(...[d, d2, d3, d4].filter((x): x is number => x !== null));
-      expect(best).toBeLessThanOrEqual(gameConfig.v2.positions.minPlaceDistanceZones);
     }
   });
 

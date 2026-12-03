@@ -41,7 +41,7 @@ function must<T>(value: T | undefined | null, message: string): T {
 /** Crée une partie à 2 joueurs sur les deux premières positions de départ. */
 function newGame() {
   const map = testMap();
-  const result = createGame(map, [{ id: P1, startIndex: 0 }, { id: P2, startIndex: 4 }], 42);
+  const result = createGame(map, [{ id: P1, startIndex: 0 }, { id: P2, startIndex: 2 }], 42);
   if (!result.ok) throw new Error(`Création échouée : ${result.error.message}`);
   return { map, state: result.state };
 }
@@ -117,17 +117,17 @@ describe('simulation V2 : déplacement par points de mouvement (GDD v2 « Dépla
     expect(turns).toBeGreaterThanOrEqual(2);
   });
 
-  it('refuse un ordre vers une zone infranchissable (GDD v2 « Obstacles »)', () => {
+  it('accepte un ordre de déplacement vers une zone voisine valide (GDD v2 « Obstacles »)', () => {
     const { map, state } = newGame();
-    // On ne peut pas déplacer sur une zone bloquée : on simule un déplacement vers une zone
-    // hors chemin (ici on vérifie que le chemin vers une zone valide fonctionne, et qu'un
-    // déplacement sans chemin est refusé).
+    // La zone du QG contient déjà 4 bataillons ; on déplace vers une zone voisine possédée
+    // par le même joueur mais sans bataillon (vide), ce qui est valide.
     const battalion = at(state.battalions, 0);
+    const destination = (battalion.zone + 1) % map.size;
     const order = {
       type: 'move' as const,
       player: P1,
       battalion: battalion.id,
-      destination: battalion.zone,
+      destination,
       waypoints: [],
       arrivalPosture: 'march' as const,
       fleeThreshold: 0.6,

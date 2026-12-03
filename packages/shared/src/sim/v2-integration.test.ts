@@ -10,6 +10,7 @@ import { prepareZoneMap } from './zoneMap.ts';
 import { createGame } from './createGame.ts';
 import type { GameState, OrderResult, Order, SimZoneMap } from './state.ts';
 import { advanceTurn, applyOrder } from './sim.ts';
+import { viewFor } from '../net/view.ts';
 
 /** Carte de 32 × 32 cellules de plaine (8 × 8 zones), avec un lieu clé au centre et deux villages. */
 function testMap(): SimZoneMap {
@@ -40,7 +41,7 @@ const MAP = testMap();
 
 /** Crée une partie à 2 joueurs sur les deux premières positions de départ. */
 function newGame(): GameState {
-  const result = createGame(MAP, [{ id: P1, startIndex: 0 }, { id: P2, startIndex: 4 }], 42);
+  const result = createGame(MAP, [{ id: P1, startIndex: 0 }, { id: P2, startIndex: 2 }], 42);
   if (!result.ok) throw new Error(`Création échouée : ${result.error.message}`);
   return result.state;
 }
@@ -116,25 +117,15 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
 
   it(`[Bataillons] la fusion réunit deux bataillons d'un même camp sur une zone`, () => {
     const state = newGame();
+    // Les 4 bataillons du joueur 0 sont déjà sur la zone du QG : on fusionne deux d'entre eux.
     const battles = state.battalions.filter((b) => b.owner === 0);
     const first = must(battles[0], 'bataillon 0 absent');
     const second = must(battles[1], 'bataillon 1 absent');
-    const current = okState(
-      applyOrder(MAP, state, {
-        type: 'move',
-        player: at(state.players, 0).id,
-        battalion: second.id,
-        destination: first.zone,
-        waypoints: [],
-        arrivalPosture: 'hold',
-        fleeThreshold: 0.4,
-      }),
-    );
-    const before = current.battalions.filter((b) => b.owner === 0).length;
+    const before = state.battalions.filter((b) => b.owner === 0).length;
     const after = okState(
-      applyOrder(MAP, current, {
+      applyOrder(MAP, state, {
         type: 'merge',
-        player: at(current.players, 0).id,
+        player: at(state.players, 0).id,
         battalion: first.id,
         into: second.id,
       }),
@@ -186,5 +177,83 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
     }
     // Soit la partie est finie, soit elle a atteint la borne de tours (acceptable).
     expect(guard).toBeLessThanOrEqual(200);
+  });
+
+  it(`[Zones disputées] deux bataillons hostiles sur une zone neutre créent une zone disputée`, () => {
+    const state = newGame();
+    // Une zone neutre (non possédée par aucun joueur).
+    const neutral = state.owner.findIndex((o) => o === 0);
+    expect(neutral).toBeGreaterThan(-1);
+    // Un bataillon de chaque camp sur cette zone (bataille immédiate).
+    const p1 = must(state.battalions.find((b) => b.owner === 0), 'bataillon P1 absent');
+    const p2 = must(state.battalions.find((b) => b.owner === 1), 'bataillon P2 absent');
+    const battalions = state.battalions.map((b) => {
+      if (b.id === p1.id || b.id === p2.id) return { ...b, zone: neutral };
+      return b;
+    });
+    const clone: GameState = { ...state, battalions };
+    // Le déplacement n'a pas lieu ici : on force la co-présence, puis on résout le tour.
+    const result = advanceTurn(MAP, clone, []);
+    const disputed = result.state.disputed.find((d) => d.zone === neutral);
+    expect(disputed).toBeDefined();
+    expect(disputed?.battalions).toContain(p1.id);
+    expect(disputed?.battalions).toContain(p2.id);
+  });
+
+  it(`[Limite par zone] un 4e bataillon vers une zone à 3 occupants est refusé (tooManyPerZone)`, () => {
+    const state = newGame();
+    // La zone du QG du joueur 1 : on y place 3 bataillons du joueur 0.
+    const target = at(state.players, 1).hqZone;
+    const three = state.battalions.filter((b) => b.owner === 0).slice(0, 3);
+    const battalions = state.battalions.map((b) => {
+      if (three.some((t) => t.id === b.id)) return { ...b, zone: target };
+      return b;
+    });
+    const clone: GameState = { ...state, battalions };
+    // Le 4e bataillon du joueur 0 (sur son QG) tente d'aller sur cette zone.
+    const fourth = must(
+      clone.battalions.filter((b) => b.owner === 0 && b.zone !== target)[0],
+      '4e bataillon absent',
+    );
+    const result = applyOrder(MAP, clone, {
+      type: 'move',
+      player: at(clone.players, 0).id,
+      battalion: fourth.id,
+      destination: target,
+      waypoints: [],
+      arrivalPosture: 'hold',
+      fleeThreshold: 0.4,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('tooManyPerZone');
+  });
+
+  it(`[Diplomatie] un pacte d'alliance expose la relation alliée et la vision partagée`, () => {
+    const state = newGame();
+    const pact = {
+      a: 0,
+      b: 1,
+      kind: 'alliance' as const,
+      since: 0,
+      endsAt: Number.MAX_SAFE_INTEGER,
+    };
+    const clone: GameState = {
+      ...state,
+      diplomacy: { ...state.diplomacy, pacts: [...state.diplomacy.pacts, pact] },
+    };
+    const view = viewFor(MAP, clone, at(clone.players, 0).id);
+    // Relation exposée pour le joueur 1 depuis le joueur 0.
+    const other = view.players.find((p) => p.id === at(clone.players, 1).id);
+    expect(other?.relation).toBe('allied');
+    // Vision partagée : les bataillons alliés sont exposés en entier.
+    expect(view.allies.some((b) => b.owner === 1)).toBe(true);
+  });
+
+  it(`[Brouillard] un bataillon ennemi hors de la vision n'est pas exposé`, () => {
+    const state = newGame();
+    const view = viewFor(MAP, state, at(state.players, 0).id);
+    // Le joueur 0 ne voit pas les bataillons du joueur 1 hors de sa zone de vision.
+    const enemySeen = view.seen.filter((b) => b.owner === 1);
+    expect(enemySeen).toHaveLength(0);
   });
 });

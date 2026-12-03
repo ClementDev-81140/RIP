@@ -136,6 +136,7 @@ const err = (code: OrderErrorCode, message: string): OrderError => ({ code, mess
 
 /** Deux camps sont hostiles sauf s'ils ont une alliance en cours (GDD v2 « Diplomatie »). */
 function areHostile(m: Mutable, a: number, b: number): boolean {
+  if (a === b) return false;
   const pact = m.pacts.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
   return !pact || pact.kind !== 'alliance';
 }

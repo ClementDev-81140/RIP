@@ -12,7 +12,6 @@ import type { PlayerId, ZoneState } from '../types.ts';
 import { emptyComposition } from './battalions.ts';
 import { forEachZoneNeighbor, type SimZoneMap } from './zoneMap.ts';
 import {
-
   GAME_STATE_VERSION_,
   type PlayerState,
   type SetupError,

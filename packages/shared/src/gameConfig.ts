@@ -1057,18 +1057,35 @@ export const gameConfig = deepFreeze({
       sameTypeCostMultiplier: 1.5,
       /** Bâtiments lourds (GDD v2 « Bâtiments lourds »). */
       heavy: {
-        market: { cost: 120, buildTurns: 3, moneyPerTurn: 8, moneyPerLinkedMarket: 2, maxLinkedMarketBonus: 6 },
+        market: {
+          cost: 120,
+          buildTurns: 3,
+          moneyPerTurn: 8,
+          moneyPerLinkedMarket: 2,
+          maxLinkedMarketBonus: 6,
+        },
         farm: { cost: 70, buildTurns: 2, moneyPerTurn: 4 },
         depot: { cost: 100, buildTurns: 3 },
         troopCamp: { cost: 150, buildTurns: 3, recruitCostReduction: 0.2 },
         workshop: { cost: 220, buildTurns: 4 },
-        commandPost: { cost: 200, buildTurns: 4, attackDefenseBonus: 0.1, visionBonus: 1, maxCount: 2 },
+        commandPost: {
+          cost: 200,
+          buildTurns: 4,
+          attackDefenseBonus: 0.1,
+          visionBonus: 1,
+          maxCount: 2,
+        },
       } as const,
       /** Structures légères (GDD v2 « Structures légères »). */
       light: {
         fortifiedPost: { cost: 90, buildTurns: 2, defenseMultiplier: 1.5, radiusZones: 1 },
         roadblock: { cost: 40, buildTurns: 1, entryCostMultiplier: 2.5 },
-        woodenWall: { cost: 60, buildTurns: 2, siegeDefenseMultiplier: 1.4, artilleryDamageMultiplier: 2 },
+        woodenWall: {
+          cost: 60,
+          buildTurns: 2,
+          siegeDefenseMultiplier: 1.4,
+          artilleryDamageMultiplier: 2,
+        },
         bridge: { cost: 120, buildTurns: 3 },
       } as const,
       /** Solidité des structures (GDD v2 « Solidité »). */

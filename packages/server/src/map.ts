@@ -3,13 +3,7 @@
  * zones par `prepareZoneMap` ; chaque salon joue sa propre `SimZoneMap`.
  */
 import { readFileSync } from 'node:fs';
-import {
-  MAP_IDS,
-  prepareZoneMap,
-  type GameMap,
-  type MapId,
-  type SimZoneMap,
-} from '@rip/shared';
+import { MAP_IDS, prepareZoneMap, type GameMap, type MapId, type SimZoneMap } from '@rip/shared';
 
 /** Cartes de simulation V2 par identifiant : chaque salon joue la sienne. */
 export type MapRegistry = Readonly<Record<MapId, SimZoneMap>>;
@@ -25,8 +19,5 @@ export function loadMap(id: MapId = 'vaour'): SimZoneMap {
 
 /** Toutes les cartes jouables V2, chargées et vérifiées une fois au démarrage. */
 export function loadMaps(): MapRegistry {
-  return Object.fromEntries(MAP_IDS.map((id) => [id, loadMap(id)])) as Record<
-    MapId,
-    SimZoneMap
-  >;
+  return Object.fromEntries(MAP_IDS.map((id) => [id, loadMap(id)])) as Record<MapId, SimZoneMap>;
 }

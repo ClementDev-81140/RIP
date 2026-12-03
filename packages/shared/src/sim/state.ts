@@ -72,13 +72,7 @@ export interface BattalionState {
  */
 export interface BuildingState {
   readonly id: number;
-  readonly type:
-    | 'market'
-    | 'farm'
-    | 'depot'
-    | 'troopCamp'
-    | 'workshop'
-    | 'commandPost';
+  readonly type: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost';
   readonly owner: number;
   readonly zone: number;
   readonly level: number;
@@ -179,13 +173,41 @@ export interface DiplomacyState {
 
 /** Événement du journal public (GDD v2 « Communication et information publique »). */
 export type PublicEvent =
-  | { readonly kind: 'placeCaptured'; readonly turn: number; readonly zone: number; readonly by: number; readonly from: number }
-  | { readonly kind: 'pactSigned'; readonly turn: number; readonly a: number; readonly b: number; readonly pact: 'nonAggression' | 'alliance' }
-  | { readonly kind: 'betrayal'; readonly turn: number; readonly traitor: number; readonly victim: number }
-  | { readonly kind: 'thresholdAlert'; readonly turn: number; readonly player: number; readonly level: number; readonly threshold: number }
+  | {
+      readonly kind: 'placeCaptured';
+      readonly turn: number;
+      readonly zone: number;
+      readonly by: number;
+      readonly from: number;
+    }
+  | {
+      readonly kind: 'pactSigned';
+      readonly turn: number;
+      readonly a: number;
+      readonly b: number;
+      readonly pact: 'nonAggression' | 'alliance';
+    }
+  | {
+      readonly kind: 'betrayal';
+      readonly turn: number;
+      readonly traitor: number;
+      readonly victim: number;
+    }
+  | {
+      readonly kind: 'thresholdAlert';
+      readonly turn: number;
+      readonly player: number;
+      readonly level: number;
+      readonly threshold: number;
+    }
   | { readonly kind: 'lastStand'; readonly turn: number; readonly player: number }
   | { readonly kind: 'eliminated'; readonly turn: number; readonly player: number }
-  | { readonly kind: 'victory'; readonly turn: number; readonly player: number; readonly reason: VictoryReason };
+  | {
+      readonly kind: 'victory';
+      readonly turn: number;
+      readonly player: number;
+      readonly reason: VictoryReason;
+    };
 
 /** Raison de la fin (GDD v2 « Victoire et fin de partie ») : quatre conditions. */
 export type VictoryReason = 'allHqs' | 'lastStanding' | 'domination' | 'victoryPoints';
@@ -295,13 +317,7 @@ export interface BattleChoiceOrder {
 export interface BuildOrder {
   readonly type: 'build';
   readonly player: PlayerId;
-  readonly building:
-    | 'market'
-    | 'farm'
-    | 'depot'
-    | 'troopCamp'
-    | 'workshop'
-    | 'commandPost';
+  readonly building: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost';
   readonly zone: number;
 }
 
@@ -399,7 +415,11 @@ export interface TurnResult {
   /** Combats du tour : pertes et choix par zone disputée. */
   readonly battles: readonly BattleReport[];
   /** Zones prises ce tour (effet au tour suivant). */
-  readonly captured: readonly { readonly zone: number; readonly by: number; readonly from: number }[];
+  readonly captured: readonly {
+    readonly zone: number;
+    readonly by: number;
+    readonly from: number;
+  }[];
 }
 
 /** Rapport d'une bataille de zone résolue (GDD v2 « Bataille »). */

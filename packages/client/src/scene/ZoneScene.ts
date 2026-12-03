@@ -4,11 +4,7 @@
  * guerre. Tout est construit une fois ; une image ne fait que refléter l'état de partie V2.
  */
 import { Application, Container, Graphics, type Container as ContainerType } from 'pixi.js';
-import type {
-  GameView,
-  SimZoneMap,
-  ZoneType,
-} from '@rip/shared';
+import type { GameView, SimZoneMap, ZoneType } from '@rip/shared';
 import {
   cellPixelSize,
   isSameTerrain,
@@ -85,7 +81,9 @@ export class ZoneScene {
     });
     this.app.stage.addChild(this.world);
     this.world.position.set(0, 0);
-    this.app.renderer.on('resize', () => { this.fit(); });
+    this.app.renderer.on('resize', () => {
+      this.fit();
+    });
     this.mounted = true;
   }
 
@@ -93,10 +91,7 @@ export class ZoneScene {
   private fit(): void {
     const view = this.app.renderer.screen;
     const total = this.map.size * (this.cell + this.metrics.gap) + this.metrics.gap;
-    this.world.position.set(
-      (view.width - total) / 2,
-      (view.height - total) / 2,
-    );
+    this.world.position.set((view.width - total) / 2, (view.height - total) / 2);
   }
 
   /** Rendu statique : zones et frontières (reconstruit une fois au chargement). */
@@ -167,7 +162,11 @@ export class ZoneScene {
     const draw = (zone: number, owner: number) => {
       const origin = this.originOf(zone);
       const graphics = new Graphics();
-      graphics.circle(origin.x + this.cell / 2, origin.y + this.cell / 2, Math.max(6, this.cell / 4));
+      graphics.circle(
+        origin.x + this.cell / 2,
+        origin.y + this.cell / 2,
+        Math.max(6, this.cell / 4),
+      );
       graphics.fill(OWNER_COLORS[owner] ?? '#888888');
       this.unitsLayer.addChild(graphics);
     };
@@ -184,7 +183,8 @@ export class ZoneScene {
     const seen = new Set<number>();
     for (const battalion of view.battalions) seen.add(battalion.zone);
     for (const ally of view.allies) seen.add(ally.zone);
-    for (const seenBattalion of view.seen) if (seenBattalion.zone >= 0) seen.add(seenBattalion.zone);
+    for (const seenBattalion of view.seen)
+      if (seenBattalion.zone >= 0) seen.add(seenBattalion.zone);
     // Vision partagée : zones adjacentes à un bataillon allié sont découvertes.
     const discovered = new Set<number>(seen);
     for (const index of seen) {

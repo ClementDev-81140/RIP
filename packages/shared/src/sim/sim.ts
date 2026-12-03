@@ -21,7 +21,6 @@ import {
 import { findPath } from './pathfinding.ts';
 import { forEachZoneNeighbor, type SimZoneMap } from './zoneMap.ts';
 import type {
-
   BattleReport,
   DisputedZone,
   GameOutcome,
@@ -65,9 +64,21 @@ interface Mutable {
   }[];
   buildings: GameState['buildings'];
   structures: GameState['structures'];
-  garrisons: { zone: number; type: 'hamlet' | 'village' | 'town' | 'vaour' | 'hq'; men: number; max: number }[];
+  garrisons: {
+    zone: number;
+    type: 'hamlet' | 'village' | 'town' | 'vaour' | 'hq';
+    men: number;
+    max: number;
+  }[];
   disputed: DisputedZone[];
-  players: { id: PlayerId; money: number; hqZone: number; lastStand: number; eliminatedTurn: number; startIndex: number }[];
+  players: {
+    id: PlayerId;
+    money: number;
+    hqZone: number;
+    lastStand: number;
+    eliminatedTurn: number;
+    startIndex: number;
+  }[];
   money: number[];
   recruits: GameState['recruits'];
   moves: GameState['moves'];
@@ -92,7 +103,14 @@ function toMutable(state: GameState): Mutable {
     structures: state.structures.map((s) => ({ ...s })),
     garrisons: state.garrisons.map((g) => ({ zone: g.zone, type: g.type, men: g.men, max: g.max })),
     disputed: state.disputed.map((d) => ({ ...d, battalions: [...d.battalions] })),
-    players: state.players.map((p) => ({ id: p.id, money: p.money, hqZone: p.hqZone, lastStand: p.lastStand, eliminatedTurn: p.eliminatedTurn, startIndex: p.startIndex })),
+    players: state.players.map((p) => ({
+      id: p.id,
+      money: p.money,
+      hqZone: p.hqZone,
+      lastStand: p.lastStand,
+      eliminatedTurn: p.eliminatedTurn,
+      startIndex: p.startIndex,
+    })),
     money: state.players.map((p) => p.money),
     recruits: [...state.recruits],
     moves: [...state.moves],
@@ -154,11 +172,7 @@ function moneyCost(men: Composition): number {
  * Valide et applique un ordre immédiat (GDD v2 « Les ordres »). Les ordres de déplacement sont
  * stockés pour être résolus au tour suivant ; les autres sont appliqués directement.
  */
-export function applyOrder(
-  map: SimZoneMap,
-  state: GameState,
-  order: Order,
-): OrderResult {
+export function applyOrder(map: SimZoneMap, state: GameState, order: Order): OrderResult {
   if (state.outcome !== null) return { ok: false, error: err('gameOver', 'La partie est finie.') };
   if (state.mapId !== map.id) return { ok: false, error: err('wrongMap', 'Carte inexacte.') };
 
@@ -184,16 +198,25 @@ export function applyOrder(
       result = applyBuildOrder(m, order, playerIndex);
       break;
     case 'buildLight':
-      result = { ok: false, error: err('notEngineer', 'Structure légère non implémentée dans cette étape.') };
+      result = {
+        ok: false,
+        error: err('notEngineer', 'Structure légère non implémentée dans cette étape.'),
+      };
       break;
     case 'demolish':
-      result = { ok: false, error: err('nothingToDemolish', 'Démolition non implémentée dans cette étape.') };
+      result = {
+        ok: false,
+        error: err('nothingToDemolish', 'Démolition non implémentée dans cette étape.'),
+      };
       break;
     case 'merge':
       result = applyMergeOrder(m, order, playerIndex);
       break;
     case 'split':
-      result = { ok: false, error: err('invalidComposition', 'Détachement non implémenté dans cette étape.') };
+      result = {
+        ok: false,
+        error: err('invalidComposition', 'Détachement non implémenté dans cette étape.'),
+      };
       break;
     default:
       result = { ok: false, error: err('invalidChoice', 'Ordre inconnu.') };
@@ -209,8 +232,10 @@ function applyMoveOrder(
   playerIndex: number,
 ): OrderResult {
   const battalion = m.battalions[order.battalion];
-  if (battalion === undefined) return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
-  if (battalion.owner !== playerIndex) return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
+  if (battalion === undefined)
+    return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
+  if (battalion.owner !== playerIndex)
+    return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
   if (battalion.routed) return { ok: false, error: err('routed', 'Bataillon en déroute.') };
   if (order.destination < 0 || order.destination >= map.size) {
     return { ok: false, error: err('invalidDestination', 'Destination hors carte.') };
@@ -230,7 +255,8 @@ function applyMoveOrder(
   const fullPath: number[] = [];
   let cursor = battalion.zone;
   for (const wp of order.waypoints) {
-    if (wp < 0 || wp >= map.size) return { ok: false, error: err('invalidDestination', 'Point hors carte.') };
+    if (wp < 0 || wp >= map.size)
+      return { ok: false, error: err('invalidDestination', 'Point hors carte.') };
     const segment = findPath(map, cursor, wp, type);
     if (segment === null) return { ok: false, error: err('noPath', 'Pas de chemin.') };
     fullPath.push(...segment);
@@ -256,16 +282,25 @@ function applyMoveOrder(
 /** Applique un ordre de recrutement : le bataillon apparaît au tour suivant (GDD v2 « Recruter »). */
 function applyRecruitOrder(
   m: Mutable,
-  order: { readonly type: 'recruit'; readonly player: PlayerId; readonly men: Composition; readonly at: number },
+  order: {
+    readonly type: 'recruit';
+    readonly player: PlayerId;
+    readonly men: Composition;
+    readonly at: number;
+  },
   playerIndex: number,
 ): OrderResult {
   const cost = moneyCost(order.men);
-  if (at(m.money, playerIndex) < cost) return { ok: false, error: err('noMoney', 'Argent insuffisant.') };
+  if (at(m.money, playerIndex) < cost)
+    return { ok: false, error: err('noMoney', 'Argent insuffisant.') };
   // Verrouillage des types sans atelier (GDD v2 « Bâtiments lourds »).
   const hasWorkshop = m.buildings.some((b) => b.owner === playerIndex && b.type === 'workshop');
   for (const type of gameConfig.v2.battalions.lockedTypes) {
     if (order.men[type] > 0 && !hasWorkshop) {
-      return { ok: false, error: err('typeLocked', `Le type ${type} est verrouillé (atelier requis).`) };
+      return {
+        ok: false,
+        error: err('typeLocked', `Le type ${type} est verrouillé (atelier requis).`),
+      };
     }
   }
   if (order.at < 0 || order.at >= m.owner.length) {
@@ -282,13 +317,21 @@ function applyRecruitOrder(
 /** Applique un choix de bataille (GDD v2 « Les trois choix »). */
 function applyBattleChoiceOrder(
   m: Mutable,
-  order: { readonly type: 'battleChoice'; readonly player: PlayerId; readonly battalion: number; readonly choice: BattleChoice },
+  order: {
+    readonly type: 'battleChoice';
+    readonly player: PlayerId;
+    readonly battalion: number;
+    readonly choice: BattleChoice;
+  },
   playerIndex: number,
 ): OrderResult {
   const battalion = m.battalions[order.battalion];
-  if (battalion === undefined) return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
-  if (battalion.owner !== playerIndex) return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
-  if (!isInBattle(m, order.battalion)) return { ok: false, error: err('notInBattle', 'Pas de bataille en cours.') };
+  if (battalion === undefined)
+    return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
+  if (battalion.owner !== playerIndex)
+    return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
+  if (!isInBattle(m, order.battalion))
+    return { ok: false, error: err('notInBattle', 'Pas de bataille en cours.') };
   battalion.lastChoice = order.choice;
   return { ok: true, state: freeze(m) };
 }
@@ -296,13 +339,21 @@ function applyBattleChoiceOrder(
 /** Applique un ordre de construction de bâtiment lourd (GDD v2 « Bâtiments lourds »). */
 function applyBuildOrder(
   m: Mutable,
-  order: { readonly type: 'build'; readonly player: PlayerId; readonly building: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost'; readonly zone: number },
+  order: {
+    readonly type: 'build';
+    readonly player: PlayerId;
+    readonly building: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost';
+    readonly zone: number;
+  },
   playerIndex: number,
 ): OrderResult {
   const cfg = gameConfig.v2.buildings.heavy[order.building];
-  if (at(m.money, playerIndex) < cfg.cost) return { ok: false, error: err('noMoney', 'Argent insuffisant.') };
-  if (m.owner[order.zone] !== playerIndex + 1) return { ok: false, error: err('invalidBuildZone', 'Zone non à soi.') };
-  if (m.zoneState[order.zone] === 'disputed') return { ok: false, error: err('invalidBuildZone', 'Zone disputée.') };
+  if (at(m.money, playerIndex) < cfg.cost)
+    return { ok: false, error: err('noMoney', 'Argent insuffisant.') };
+  if (m.owner[order.zone] !== playerIndex + 1)
+    return { ok: false, error: err('invalidBuildZone', 'Zone non à soi.') };
+  if (m.zoneState[order.zone] === 'disputed')
+    return { ok: false, error: err('invalidBuildZone', 'Zone disputée.') };
   if (m.buildings.some((b) => b.zone === order.zone)) {
     return { ok: false, error: err('invalidBuildZone', 'Déjà un bâtiment sur la zone.') };
   }
@@ -327,16 +378,27 @@ function applyBuildOrder(
 /** Applique un ordre de fusion (GDD v2 « Fusion »). */
 function applyMergeOrder(
   m: Mutable,
-  order: { readonly type: 'merge'; readonly player: PlayerId; readonly battalion: number; readonly into: number },
+  order: {
+    readonly type: 'merge';
+    readonly player: PlayerId;
+    readonly battalion: number;
+    readonly into: number;
+  },
   playerIndex: number,
 ): OrderResult {
   const a = m.battalions[order.battalion];
   const b = m.battalions[order.into];
-  if (a === undefined || b === undefined) return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
-  if (a.owner !== playerIndex || b.owner !== playerIndex) return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
-  if (a.zone !== b.zone) return { ok: false, error: err('notSameZone', 'Bataillons sur des zones différentes.') };
+  if (a === undefined || b === undefined)
+    return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
+  if (a.owner !== playerIndex || b.owner !== playerIndex)
+    return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
+  if (a.zone !== b.zone)
+    return { ok: false, error: err('notSameZone', 'Bataillons sur des zones différentes.') };
   for (const type of Object.keys(a.men) as (keyof Composition)[]) {
-    b.men[type] = Math.min(gameConfig.v2.battalions.maxStrength, (b.men[type] ?? 0) + (a.men[type] ?? 0));
+    b.men[type] = Math.min(
+      gameConfig.v2.battalions.maxStrength,
+      (b.men[type] ?? 0) + (a.men[type] ?? 0),
+    );
   }
   b.experience = b.experience * gameConfig.v2.conquest.mergeExperienceRetention;
   m.battalions = m.battalions.filter((x) => x.id !== a.id);
@@ -413,7 +475,12 @@ function advanceBuildings(m: Mutable): void {
     if (b.buildTurnsLeft <= 0) return b;
     const nextTurns = b.buildTurnsLeft - 1;
     if (nextTurns <= 0) {
-      return { ...b, buildTurnsLeft: 0, level: 1, hp: gameConfig.v2.buildings.durability.heavyPerLevel };
+      return {
+        ...b,
+        buildTurnsLeft: 0,
+        level: 1,
+        hp: gameConfig.v2.buildings.durability.heavyPerLevel,
+      };
     }
     return { ...b, buildTurnsLeft: nextTurns };
   });
@@ -461,13 +528,13 @@ function collectIncome(map: SimZoneMap, m: Mutable): void {
         income += gameConfig.v2.economy.placeIncome[g.type];
       }
     }
-    const hqTrophies = m.players.filter(
-      (pl, i) => i !== p && m.owner[pl.hqZone] === p + 1,
-    ).length;
-    income *= 1 + Math.min(
-      hqTrophies * gameConfig.v2.economy.hqTrophy.incomeBonusPerHq,
-      gameConfig.v2.economy.hqTrophy.maxIncomeBonus,
-    );
+    const hqTrophies = m.players.filter((pl, i) => i !== p && m.owner[pl.hqZone] === p + 1).length;
+    income *=
+      1 +
+      Math.min(
+        hqTrophies * gameConfig.v2.economy.hqTrophy.incomeBonusPerHq,
+        gameConfig.v2.economy.hqTrophy.maxIncomeBonus,
+      );
     m.money[p] = at(m.money, p) + income;
   }
 }
@@ -510,7 +577,9 @@ function resolveBattles(
   const battles: BattleReport[] = [];
   const nextDisputed: DisputedZone[] = [];
   for (let z = 0; z < map.size; z++) {
-    const occupants = m.battalions.filter((b) => b.zone === z && totalMen(b.men as Composition) > 0);
+    const occupants = m.battalions.filter(
+      (b) => b.zone === z && totalMen(b.men as Composition) > 0,
+    );
     const owners = new Set(occupants.map((b) => b.owner));
     const garrison = m.garrisons.find((g) => g.zone === z);
     const garrisonOwner = m.owner[z];
@@ -560,7 +629,14 @@ function resolveOneBattle(
     ownerBonus: m.owner[zone] === b.owner + 1 ? gameConfig.v2.conquest.ownerDefenseBonus : 0,
   }));
 
-  const reports: { id: number; owner: number; choice: BattleChoice; menBefore: number; menAfter: number; outcome: 'fled' | 'routed' | 'destroyed' | 'won' }[] = [];
+  const reports: {
+    id: number;
+    owner: number;
+    choice: BattleChoice;
+    menBefore: number;
+    menAfter: number;
+    outcome: 'fled' | 'routed' | 'destroyed' | 'won';
+  }[] = [];
   for (const c of combattants) {
     const enemies = combattants.filter(
       (e) => e.owner !== c.owner && areHostile(m, e.owner, c.owner),
@@ -588,7 +664,9 @@ function resolveOneBattle(
     }
     applyLosses(c.b.men, losses);
     const after = totalMen(c.b.men as Composition);
-    const routed = c.b.battleStartMen > 0 && after < c.b.battleStartMen * gameConfig.v2.battle.routStrengthThreshold;
+    const routed =
+      c.b.battleStartMen > 0 &&
+      after < c.b.battleStartMen * gameConfig.v2.battle.routStrengthThreshold;
     if (routed) c.b.routed = true;
     reports.push({
       id: c.b.id,
@@ -621,9 +699,7 @@ function resolveOneBattle(
     garrisonReport = { menBefore: before, menAfter: garrison.men };
   }
 
-  const remaining = combattants.filter(
-    (c) => totalMen(c.b.men as Composition) > 0 && !c.b.routed,
-  );
+  const remaining = combattants.filter((c) => totalMen(c.b.men as Composition) > 0 && !c.b.routed);
   let capturedBy = -1;
   if (remaining.length === 1) capturedBy = at(remaining, 0).owner;
   return { zone, turn, battalions: reports, garrison: garrisonReport, capturedBy };
@@ -735,7 +811,9 @@ function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | 
     if (allHq) return makeOutcome(m, p, 'allHqs', turn);
   }
   // 2. Dernier en jeu.
-  const aliveCount = m.players.filter((p) => countZones(m, p.id) > 0 || hasBattalion(m, p.id)).length;
+  const aliveCount = m.players.filter(
+    (p) => countZones(m, p.id) > 0 || hasBattalion(m, p.id),
+  ).length;
   if (aliveCount === 1) {
     const last = m.players.findIndex((p) => countZones(m, p.id) > 0 || hasBattalion(m, p.id));
     if (last !== -1) return makeOutcome(m, last, 'lastStanding', turn);

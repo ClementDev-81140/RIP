@@ -27,7 +27,6 @@ function testMap() {
 const P1 = 'p1' as PlayerId;
 const P2 = 'p2' as PlayerId;
 
-
 /** Accès sûr à un élément indexé (l'index est garanti valide par construction). */
 function at<T>(arr: { [index: number]: T }, index: number): T {
   return arr[index] as T;
@@ -41,11 +40,17 @@ function must<T>(value: T | undefined | null, message: string): T {
 /** Crée une partie à 2 joueurs sur les deux premières positions de départ. */
 function newGame() {
   const map = testMap();
-  const result = createGame(map, [{ id: P1, startIndex: 0 }, { id: P2, startIndex: 2 }], 42);
+  const result = createGame(
+    map,
+    [
+      { id: P1, startIndex: 0 },
+      { id: P2, startIndex: 2 },
+    ],
+    42,
+  );
   if (!result.ok) throw new Error(`Création échouée : ${result.error.message}`);
   return { map, state: result.state };
 }
-
 
 /** Extrait l'état après un ordre réussi, en s'assurant de la réussite. */
 function okState(result: OrderResult): GameState {
@@ -73,9 +78,9 @@ describe('simulation V2 : création de partie (GDD v2 « Forces de départ »)',
       const hqZone = p.hqZone;
       expect(state.owner[hqZone]).toBe(idx + 1);
       let count = 1;
-      const neighbors = [
-        hqZone - 1, hqZone + 1, hqZone - map.width, hqZone + map.width,
-      ].filter((n) => n >= 0 && n < state.owner.length);
+      const neighbors = [hqZone - 1, hqZone + 1, hqZone - map.width, hqZone + map.width].filter(
+        (n) => n >= 0 && n < state.owner.length,
+      );
       for (const n of neighbors) {
         if (state.owner[n] === idx + 1) count += 1;
       }
@@ -96,7 +101,10 @@ describe('simulation V2 : déplacement par points de mouvement (GDD v2 « Dépla
   it('trouve un chemin le moins cher en PM', () => {
     const { map, state } = newGame();
     const p1 = at(state.players, 0);
-    const battalion = must(state.battalions.find((b) => b.owner === 0), 'bataillon absent');
+    const battalion = must(
+      state.battalions.find((b) => b.owner === 0),
+      'bataillon absent',
+    );
     const target = (p1.hqZone + 3) % map.size;
     const path = findPath(map, battalion.zone, target, 'infantry');
     expect(path).not.toBeNull();
@@ -112,7 +120,10 @@ describe('simulation V2 : déplacement par points de mouvement (GDD v2 « Dépla
     const pm = gameConfig.v2.battalions.types.infantry.movementPoints;
     // Coût total ≈ 4 × 2 = 8 PM ; tours = ceil(8 / 4) = 2.
     const turns = Math.ceil(
-      must(path, 'chemin absent').reduce((sum, z) => sum + (map.movementClass[z] === 'road' ? 1 : 2), 0) / pm,
+      must(path, 'chemin absent').reduce(
+        (sum, z) => sum + (map.movementClass[z] === 'road' ? 1 : 2),
+        0,
+      ) / pm,
     );
     expect(turns).toBeGreaterThanOrEqual(2);
   });
@@ -156,7 +167,10 @@ describe('simulation V2 : conquête de zone (GDD v2 « Conquête des zones »)',
     expect(moved.ok).toBe(true);
     const result = advanceTurn(map, okState(moved), []);
     // Le bataillon est sur la zone cible ; elle est conquise au tour suivant.
-    const b = must(result.state.battalions.find((x) => x.id === battalion.id), 'bataillon absent');
+    const b = must(
+      result.state.battalions.find((x) => x.id === battalion.id),
+      'bataillon absent',
+    );
     expect(b.zone).toBe(target);
     expect(result.state.owner[target]).toBe(1);
   });
@@ -179,7 +193,10 @@ describe('simulation V2 : conquête de zone (GDD v2 « Conquête des zones »)',
     expect(moved.ok).toBe(true);
     const result = advanceTurn(map, okState(moved), []);
     // Le bataillon avance sur son chemin ; les zones intermédiaires ne sont pas conquises.
-    const b = must(result.state.battalions.find((x) => x.id === battalion.id), 'bataillon absent');
+    const b = must(
+      result.state.battalions.find((x) => x.id === battalion.id),
+      'bataillon absent',
+    );
     if (b.path.length > 0 || b.zone !== battalion.zone) {
       // S'il n'est pas encore arrivé, la zone de départ n'est pas conquise par lui seul.
       expect(result.state.owner[battalion.zone]).toBe(1); // reste à lui (départ)
@@ -207,9 +224,7 @@ describe('simulation V2 : bataille qui dure (GDD v2 « Bataille »)', () => {
     expect(moved.ok).toBe(true);
     const result = advanceTurn(map, okState(moved), []);
     // Au moins un camp a subi des pertes ou la zone est disputée.
-    const combatants = result.state.battalions.filter(
-      (b) => b.id === b1.id || b.id === b2.id,
-    );
+    const combatants = result.state.battalions.filter((b) => b.id === b1.id || b.id === b2.id);
     const totalBefore = totalMen(b1.men) + totalMen(b2.men);
     const totalAfter = combatants.reduce((sum, b) => sum + totalMen(b.men), 0);
     // La bataille a lieu : pertes subies (sauf hasard très favorable).
@@ -224,9 +239,7 @@ describe('simulation V2 : bataille qui dure (GDD v2 « Bataille »)', () => {
     // au tour ; ici on construit directement l'état de contact).
     const battleState = {
       ...state,
-      battalions: state.battalions.map((b) =>
-        b.id === b2.id ? { ...b, zone: b1.zone } : b,
-      ),
+      battalions: state.battalions.map((b) => (b.id === b2.id ? { ...b, zone: b1.zone } : b)),
     };
     // Choix de bataille pour b1.
     const choiceOrder = {
@@ -238,7 +251,10 @@ describe('simulation V2 : bataille qui dure (GDD v2 « Bataille »)', () => {
     const chosen = applyOrder(map, battleState, choiceOrder);
     expect(chosen.ok).toBe(true);
     if (chosen.ok) {
-      const b = must(chosen.state.battalions.find((x) => x.id === b1.id), 'bataillon absent');
+      const b = must(
+        chosen.state.battalions.find((x) => x.id === b1.id),
+        'bataillon absent',
+      );
       expect(b.lastChoice).toBe('hold');
     }
   });

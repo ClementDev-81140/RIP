@@ -3,12 +3,7 @@
  * Tests sans réseau : connexions fictives, horloge manuelle.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  DEFAULT_ROOM,
-  Harness,
-  PLACEMENT_MS,
-  TURN_MS,
-} from './testing/harness.ts';
+import { DEFAULT_ROOM, Harness, PLACEMENT_MS, TURN_MS } from './testing/harness.ts';
 
 describe(`cycle de vie d'un salon V2`, () => {
   it('crée un salon V2 avec un lien et un jeton de session', () => {

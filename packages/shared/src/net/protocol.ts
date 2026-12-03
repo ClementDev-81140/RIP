@@ -129,7 +129,11 @@ export type ClientMessage =
   /** Détache une part des hommes en un nouveau bataillon (GDD v2 « Bataillons »). */
   | { readonly type: 'split'; readonly battalion: number; readonly share: number }
   /** Diplomatie (GDD v2 « Diplomatie et trahison ») : ordres appliqués au tour suivant. */
-  | { readonly type: 'proposePact'; readonly to: PlayerId; readonly pact: 'nonAggression' | 'alliance' }
+  | {
+      readonly type: 'proposePact';
+      readonly to: PlayerId;
+      readonly pact: 'nonAggression' | 'alliance';
+    }
   | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
   | { readonly type: 'breakPact'; readonly with: PlayerId }
   /** Phrase enregistrée ou emoji (GDD v2 « Communication »). */
@@ -350,30 +354,72 @@ export interface DiplomacyView {
 
 /** Ordre accepté, en attente du prochain tour. */
 export type PendingOrderView =
-  | { readonly type: 'move'; readonly battalion: number; readonly path: readonly number[]; readonly arrivalPosture: Posture }
+  | {
+      readonly type: 'move';
+      readonly battalion: number;
+      readonly path: readonly number[];
+      readonly arrivalPosture: Posture;
+    }
   | { readonly type: 'recruit'; readonly men: Composition; readonly at: number }
   | { readonly type: 'battleChoice'; readonly battalion: number; readonly choice: BattleChoice }
-  | { readonly type: 'build'; readonly building: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost'; readonly zone: number }
-  | { readonly type: 'buildLight'; readonly battalion: number; readonly structure: 'fortifiedPost' | 'roadblock' | 'woodenWall' | 'bridge'; readonly zone: number }
+  | {
+      readonly type: 'build';
+      readonly building: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost';
+      readonly zone: number;
+    }
+  | {
+      readonly type: 'buildLight';
+      readonly battalion: number;
+      readonly structure: 'fortifiedPost' | 'roadblock' | 'woodenWall' | 'bridge';
+      readonly zone: number;
+    }
   | { readonly type: 'demolish'; readonly zone: number; readonly battalion: number | null }
   | { readonly type: 'merge'; readonly battalion: number; readonly into: number }
   | { readonly type: 'split'; readonly battalion: number; readonly share: number }
-  | { readonly type: 'proposePact'; readonly to: PlayerId; readonly pact: 'nonAggression' | 'alliance' }
+  | {
+      readonly type: 'proposePact';
+      readonly to: PlayerId;
+      readonly pact: 'nonAggression' | 'alliance';
+    }
   | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
   | { readonly type: 'breakPact'; readonly with: PlayerId };
 
 /** Message reçu d'un joueur (phrase, emoji ou ping), relayé par le serveur. */
 export type ChatView =
-  | { readonly kind: 'say'; readonly from: PlayerId; readonly phrase: PhraseId; readonly to: PlayerId | null }
-  | { readonly kind: 'emoji'; readonly from: PlayerId; readonly emoji: EmojiId; readonly to: PlayerId | null }
-  | { readonly kind: 'ping'; readonly from: PlayerId; readonly zone: number; readonly phrase: PhraseId | null };
+  | {
+      readonly kind: 'say';
+      readonly from: PlayerId;
+      readonly phrase: PhraseId;
+      readonly to: PlayerId | null;
+    }
+  | {
+      readonly kind: 'emoji';
+      readonly from: PlayerId;
+      readonly emoji: EmojiId;
+      readonly to: PlayerId | null;
+    }
+  | {
+      readonly kind: 'ping';
+      readonly from: PlayerId;
+      readonly zone: number;
+      readonly phrase: PhraseId | null;
+    };
 
 export type ServerMessage =
   /** Identité du joueur dans le salon : envoyée à lui seul. */
-  | { readonly type: 'session'; readonly roomId: string; readonly playerId: PlayerId; readonly token: string }
+  | {
+      readonly type: 'session';
+      readonly roomId: string;
+      readonly playerId: PlayerId;
+      readonly token: string;
+    }
   | { readonly type: 'room'; readonly room: RoomView }
   /** Réponse à `chooseStart` : l'index retenu (l'ancien si refusé). */
-  | { readonly type: 'placement'; readonly result: 'accepted' | 'refused'; readonly startIndex: number }
+  | {
+      readonly type: 'placement';
+      readonly result: 'accepted' | 'refused';
+      readonly startIndex: number;
+    }
   | {
       readonly type: 'game';
       readonly view: GameView;

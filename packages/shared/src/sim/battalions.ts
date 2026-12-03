@@ -14,7 +14,6 @@ function at<T>(arr: { [index: number]: T }, index: number): T {
   return arr[index] as T;
 }
 
-
 /** Effectif total d'une composition. */
 export const totalMen = (men: Composition): number =>
   BATTALION_TYPES.reduce((sum, type) => sum + men[type], 0);
@@ -84,10 +83,7 @@ export const attackPower = (men: Composition, attackMult: number): number =>
  * Défense d'un bataillon = moyenne pondérée de la composition × défense du type dominant ×
  * modificateurs (choix, terrain, bonus de zone, désorganisation).
  */
-export const defensePower = (
-  men: Composition,
-  defenseMult: number,
-): number => {
+export const defensePower = (men: Composition, defenseMult: number): number => {
   const total = totalMen(men);
   if (total <= 0) return 0;
   let weightedDefense = 0;
@@ -180,9 +176,7 @@ export const zoneMovementCost = (
 /** L'artillerie ne passe que route, pont, plaine et lieu (GDD v2 « Déplacement »). */
 export const artilleryPassable = (map: SimZoneMap, zone: number): boolean => {
   const cls = at(map.movementClass, zone);
-  return (
-    gameConfig.v2.movement.artilleryPassableClasses as readonly string[]
-  ).includes(cls);
+  return (gameConfig.v2.movement.artilleryPassableClasses as readonly string[]).includes(cls);
 };
 
 /**

@@ -90,21 +90,26 @@ function isInBattle(state: GameState, battalionId: number): boolean {
   if (battalion === undefined) return false;
   if (state.disputed.some((d) => d.battalions.includes(battalionId))) return true;
   return state.battalions.some(
-    (b) => b.zone === battalion.zone && b.owner !== battalion.owner && areHostile(state, b.owner, battalion.owner),
+    (b) =>
+      b.zone === battalion.zone &&
+      b.owner !== battalion.owner &&
+      areHostile(state, b.owner, battalion.owner),
   );
 }
 
 /** Deux camps sont hostiles s'ils n'ont pas un pacte d'alliance actif. */
 function areHostile(state: GameState, a: number, b: number): boolean {
   return !state.diplomacy.pacts.some(
-    (pact) => pact.kind === 'alliance' && ((pact.a === a && pact.b === b) || (pact.a === b && pact.b === a)),
+    (pact) =>
+      pact.kind === 'alliance' &&
+      ((pact.a === a && pact.b === b) || (pact.a === b && pact.b === a)),
   );
 }
 
 /** Type dominant d'un bataillon (pour le calcul de chemin). */
 function dominantTypeOf(battalion: { men: GameState['battalions'][number]['men'] }) {
   const types = Object.keys(battalion.men) as (keyof typeof battalion.men)[];
-  let best: (keyof typeof battalion.men) | undefined;
+  let best: keyof typeof battalion.men | undefined;
   for (const type of types) {
     if (best === undefined || battalion.men[type] > battalion.men[best]) best = type;
   }
@@ -195,11 +200,7 @@ function targetIsEnemy(state: GameState, zone: number): boolean {
 }
 
 /** Recrute un bataillon d'infanterie si l'Argent le permet. */
-function maybeRecruit(
-  state: GameState,
-  playerIndex: number,
-  profile: BotProfile,
-): Order | null {
+function maybeRecruit(state: GameState, playerIndex: number, profile: BotProfile): Order | null {
   const player = state.players[playerIndex];
   if (player === undefined) return null;
   const cost = gameConfig.v2.battalions.types.infantry.moneyCost;
@@ -211,7 +212,13 @@ function maybeRecruit(
   return {
     type: 'recruit',
     player: player.id,
-    men: { infantry: gameConfig.v2.battalions.start.battalions[0].men, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 },
+    men: {
+      infantry: gameConfig.v2.battalions.start.battalions[0].men,
+      cavalry: 0,
+      scouts: 0,
+      engineers: 0,
+      artillery: 0,
+    },
     at: hqZone,
   };
 }
@@ -223,7 +230,11 @@ function maybeBuild(state: GameState, playerIndex: number): Order | null {
   const hqZone = player.hqZone;
   if ((state.owner[hqZone] ?? 0) !== playerIndex + 1) return null;
   // Ne construit pas si un camp existe déjà sur la zone.
-  if (state.buildings.some((b) => b.owner === playerIndex && b.zone === hqZone && b.type === 'troopCamp')) {
+  if (
+    state.buildings.some(
+      (b) => b.owner === playerIndex && b.zone === hqZone && b.type === 'troopCamp',
+    )
+  ) {
     return null;
   }
   const cost = gameConfig.v2.buildings.heavy.troopCamp.cost;

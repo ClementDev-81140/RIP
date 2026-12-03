@@ -41,7 +41,14 @@ const MAP = testMap();
 
 /** Crée une partie à 2 joueurs sur les deux premières positions de départ. */
 function newGame(): GameState {
-  const result = createGame(MAP, [{ id: P1, startIndex: 0 }, { id: P2, startIndex: 2 }], 42);
+  const result = createGame(
+    MAP,
+    [
+      { id: P1, startIndex: 0 },
+      { id: P2, startIndex: 2 },
+    ],
+    42,
+  );
   if (!result.ok) throw new Error(`Création échouée : ${result.error.message}`);
   return result.state;
 }
@@ -185,8 +192,14 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
     const neutral = state.owner.findIndex((o) => o === 0);
     expect(neutral).toBeGreaterThan(-1);
     // Un bataillon de chaque camp sur cette zone (bataille immédiate).
-    const p1 = must(state.battalions.find((b) => b.owner === 0), 'bataillon P1 absent');
-    const p2 = must(state.battalions.find((b) => b.owner === 1), 'bataillon P2 absent');
+    const p1 = must(
+      state.battalions.find((b) => b.owner === 0),
+      'bataillon P1 absent',
+    );
+    const p2 = must(
+      state.battalions.find((b) => b.owner === 1),
+      'bataillon P2 absent',
+    );
     const battalions = state.battalions.map((b) => {
       if (b.id === p1.id || b.id === p2.id) return { ...b, zone: neutral };
       return b;

@@ -6,13 +6,7 @@
  * Les coordonnées sont des **indices de zone** (entiers), pas des cellules (GDD v2 « Carte et
  * damier »).
  */
-import {
-  DEFAULT_MAP_ID,
-  isMapId,
-  isPlayerColor,
-  isTurnSeconds,
-  mapCapacity,
-} from '../maps.ts';
+import { DEFAULT_MAP_ID, isMapId, isPlayerColor, isTurnSeconds, mapCapacity } from '../maps.ts';
 import { gameConfig } from '../gameConfig.ts';
 import {
   BATTALION_TYPES,
@@ -101,7 +95,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Bâtiments lourds V2 (clés de `gameConfig.v2.buildings.heavy`). */
-const HEAVY_BUILDING_TYPES_ = ['market', 'farm', 'depot', 'troopCamp', 'workshop', 'commandPost'] as const;
+const HEAVY_BUILDING_TYPES_ = [
+  'market',
+  'farm',
+  'depot',
+  'troopCamp',
+  'workshop',
+  'commandPost',
+] as const;
 /** Structures légères V2 (clés de `gameConfig.v2.buildings.light`). */
 const LIGHT_STRUCTURE_TYPES_ = ['fortifiedPost', 'roadblock', 'woodenWall', 'bridge'] as const;
 
@@ -111,7 +112,8 @@ function parseRoomOptions(value: unknown): RoomOptions | undefined {
   const map = value.map;
   if (!isMapId(map)) return undefined;
   const maxPlayers = value.maxPlayers;
-  if (typeof maxPlayers !== 'number' || !Number.isInteger(maxPlayers) || maxPlayers < 1) return undefined;
+  if (typeof maxPlayers !== 'number' || !Number.isInteger(maxPlayers) || maxPlayers < 1)
+    return undefined;
   if (maxPlayers > mapCapacity(map)) return undefined;
   const turnSeconds = value.turnSeconds;
   if (!isTurnSeconds(turnSeconds)) return undefined;
@@ -121,11 +123,17 @@ function parseRoomOptions(value: unknown): RoomOptions | undefined {
 function parseBotProfile(value: unknown): BotProfile | undefined {
   if (!isRecord(value)) return undefined;
   const personality = value.personality;
-  if (typeof personality !== 'string' || !(BOT_PERSONALITIES as readonly string[]).includes(personality)) {
+  if (
+    typeof personality !== 'string' ||
+    !(BOT_PERSONALITIES as readonly string[]).includes(personality)
+  ) {
     return undefined;
   }
   const difficulty = value.difficulty;
-  if (typeof difficulty !== 'string' || !(BOT_DIFFICULTIES as readonly string[]).includes(difficulty)) {
+  if (
+    typeof difficulty !== 'string' ||
+    !(BOT_DIFFICULTIES as readonly string[]).includes(difficulty)
+  ) {
     return undefined;
   }
   return { personality: personality as BotPersonality, difficulty: difficulty as BotDifficulty };
@@ -160,7 +168,6 @@ export function cleanPlayerName(value: unknown): string | null {
   const length = Array.from(name).length;
   return length >= 1 && length <= gameConfig.server.playerNameMaxLength ? name : null;
 }
-
 
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (!isRecord(raw)) return null;
@@ -225,7 +232,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return { type };
     case 'chooseStart': {
       const startIndex = raw.startIndex;
-      if (typeof startIndex !== 'number' || !Number.isInteger(startIndex) || startIndex < 0) return null;
+      if (typeof startIndex !== 'number' || !Number.isInteger(startIndex) || startIndex < 0)
+        return null;
       return { type, startIndex };
     }
     case 'setReady': {
@@ -274,13 +282,22 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       if (typeof structure !== 'string') return null;
       if (!(LIGHT_STRUCTURE_TYPES_ as readonly string[]).includes(structure)) return null;
       if (!isZoneIndex(zone)) return null;
-      return { type, battalion, structure: structure as (typeof LIGHT_STRUCTURE_TYPES_)[number], zone };
+      return {
+        type,
+        battalion,
+        structure: structure as (typeof LIGHT_STRUCTURE_TYPES_)[number],
+        zone,
+      };
     }
     case 'demolish': {
       const zone = raw.zone;
       const battalion = raw.battalion;
       if (!isZoneIndex(zone)) return null;
-      if (battalion !== undefined && (typeof battalion !== 'number' || !Number.isInteger(battalion))) return null;
+      if (
+        battalion !== undefined &&
+        (typeof battalion !== 'number' || !Number.isInteger(battalion))
+      )
+        return null;
       return { type, zone, battalion };
     }
     case 'merge': {

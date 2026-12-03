@@ -6,9 +6,5 @@
     "lib": ["ES2023", "DOM"]
   },
   "include": [".", "../src/map", "../src/a11y"],
-  "exclude": [
-    "capture.ts",
-    "e2e-huit.ts",
-    "mapPreview.ts"
-  ]
+  "exclude": ["capture.ts", "e2e-huit.ts", "mapPreview.ts"]
 }

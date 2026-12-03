@@ -13,13 +13,7 @@ import type {
   PublicEvent,
 } from '@rip/shared';
 import { Prisma, PrismaClient } from './generated/prisma/client.ts';
-import type {
-  GameStore,
-  StoredLastTurn,
-  StoredPlayer,
-  StoredRoom,
-  StoredTurn,
-} from './store.ts';
+import type { GameStore, StoredLastTurn, StoredPlayer, StoredRoom, StoredTurn } from './store.ts';
 
 /** Valeur JSON pour Prisma : nos objets sont déjà sérialisables (états, ordres, évènements). */
 const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;

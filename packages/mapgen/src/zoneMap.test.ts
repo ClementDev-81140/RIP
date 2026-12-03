@@ -109,7 +109,12 @@ describe('damier de zones : garanties (GDD v2 « Garanties à vérifier »)', ()
   });
 
   it('les positions de départ sont éloignées les unes des autres', () => {
-    const minSep = Math.max(2, Math.round((Math.min(zones.width, zones.height) / 2) * gameConfig.v2.positions.ringRadiusRatio / 2));
+    const minSep = Math.max(
+      2,
+      Math.round(
+        ((Math.min(zones.width, zones.height) / 2) * gameConfig.v2.positions.ringRadiusRatio) / 2,
+      ),
+    );
     for (let i = 0; i < zones.startPositions.length; i++) {
       for (let j = i + 1; j < zones.startPositions.length; j++) {
         const row = zones.startDistances[i] as readonly (number | null)[];

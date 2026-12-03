@@ -2,7 +2,18 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/', 'docs/', 'packages/server/src/generated/'] },
+  // Scripts e2e v1 en attente d'adaptation au client V2 (étape 4) : ils dépendent de
+  // modules v1 intentionnellement supprimés (theme.ts, a11y/colorVision.ts, map/renderMap.ts).
+  {
+    ignores: [
+      '**/dist/',
+      'docs/',
+      'packages/server/src/generated/',
+      'packages/client/scripts/capture.ts',
+      'packages/client/scripts/e2e-huit.ts',
+      'packages/client/scripts/mapPreview.ts',
+    ],
+  },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {

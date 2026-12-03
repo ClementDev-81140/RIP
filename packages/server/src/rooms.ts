@@ -289,7 +289,10 @@ export class RoomManager {
   // Salon
   // -------------------------------------------------------------------------------------------
 
-  private createRoom(connection: string, message: Extract<ClientMessage, { type: 'createRoom' }>): void {
+  private createRoom(
+    connection: string,
+    message: Extract<ClientMessage, { type: 'createRoom' }>,
+  ): void {
     if (this.connections.get(connection)) {
       this.options.send(connection, { type: 'error', code: 'alreadyInRoom' });
       return;
@@ -325,23 +328,41 @@ export class RoomManager {
     this.rooms.set(roomId, room);
     this.connections.set(connection, { room, player });
     this.log('roomCreated', { room: this.options.security.roomLabel(roomId) });
-    this.send(connection, { type: 'session', roomId, playerId: player.id, token: this.newToken(player) });
+    this.send(connection, {
+      type: 'session',
+      roomId,
+      playerId: player.id,
+      token: this.newToken(player),
+    });
     this.send(connection, { type: 'room', room: this.roomView(room, player) });
     this.persist(room);
   }
 
-  private createSolo(connection: string, message: Extract<ClientMessage, { type: 'createSolo' }>): void {
+  private createSolo(
+    connection: string,
+    message: Extract<ClientMessage, { type: 'createSolo' }>,
+  ): void {
     if (this.connections.get(connection)) {
       this.options.send(connection, { type: 'error', code: 'alreadyInRoom' });
       return;
     }
     const roomId = this.options.security.randomId(gameConfig.server.roomIdBytes);
-    const creator = this.newPlayer(`p${String(this.nextNumber())}` as PlayerId, message.name, message.color, null);
+    const creator = this.newPlayer(
+      `p${String(this.nextNumber())}` as PlayerId,
+      message.name,
+      message.color,
+      null,
+    );
     creator.connection = connection;
     const players: Player[] = [creator];
     let color = 0;
     for (const profile of message.bots) {
-      const bot = this.newPlayer(`p${String(this.nextNumber())}` as PlayerId, 'Bot', color, profile);
+      const bot = this.newPlayer(
+        `p${String(this.nextNumber())}` as PlayerId,
+        'Bot',
+        color,
+        profile,
+      );
       players.push(bot);
       color = (color + 1) % 8;
     }
@@ -368,7 +389,12 @@ export class RoomManager {
     this.rooms.set(roomId, room);
     this.connections.set(connection, { room, player: creator });
     this.log('soloCreated', { room: this.options.security.roomLabel(roomId) });
-    this.send(connection, { type: 'session', roomId, playerId: creator.id, token: this.newToken(creator) });
+    this.send(connection, {
+      type: 'session',
+      roomId,
+      playerId: creator.id,
+      token: this.newToken(creator),
+    });
     this.send(connection, { type: 'room', room: this.roomView(room, creator) });
     this.persist(room);
   }
@@ -407,7 +433,10 @@ export class RoomManager {
     return token;
   }
 
-  private setRoomOptions(connection: string, message: Extract<ClientMessage, { type: 'setRoomOptions' }>): void {
+  private setRoomOptions(
+    connection: string,
+    message: Extract<ClientMessage, { type: 'setRoomOptions' }>,
+  ): void {
     const { room, player } = this.requireBinding(connection);
     if (room.creator !== player.id) {
       this.options.send(connection, { type: 'error', code: 'notCreator' });
@@ -424,7 +453,10 @@ export class RoomManager {
     this.persist(room);
   }
 
-  private setColor(connection: string, message: Extract<ClientMessage, { type: 'setColor' }>): void {
+  private setColor(
+    connection: string,
+    message: Extract<ClientMessage, { type: 'setColor' }>,
+  ): void {
     const { room, player } = this.requireBinding(connection);
     if (room.phase !== 'lobby') {
       this.options.send(connection, { type: 'error', code: 'roomStarted' });
@@ -440,7 +472,10 @@ export class RoomManager {
     this.persist(room);
   }
 
-  private joinRoom(connection: string, message: Extract<ClientMessage, { type: 'joinRoom' }>): void {
+  private joinRoom(
+    connection: string,
+    message: Extract<ClientMessage, { type: 'joinRoom' }>,
+  ): void {
     const existing = this.connections.get(connection);
     if (existing) {
       this.options.send(connection, { type: 'error', code: 'alreadyInRoom' });
@@ -460,7 +495,12 @@ export class RoomManager {
       return;
     }
     const color = this.freeColor(room);
-    const player = this.newPlayer(`p${String(this.nextNumber())}` as PlayerId, message.name, color, null);
+    const player = this.newPlayer(
+      `p${String(this.nextNumber())}` as PlayerId,
+      message.name,
+      color,
+      null,
+    );
     player.connection = connection;
     room.players.push(player);
     this.connections.set(connection, { room, player });
@@ -502,7 +542,12 @@ export class RoomManager {
     player.connection = connection;
     player.lastSeenAt = this.options.clock.now();
     this.connections.set(connection, { room, player });
-    this.send(connection, { type: 'session', roomId: room.id, playerId: player.id, token: message.token });
+    this.send(connection, {
+      type: 'session',
+      roomId: room.id,
+      playerId: player.id,
+      token: message.token,
+    });
     this.broadcastRoom(room);
     this.persist(room);
   }
@@ -554,13 +599,18 @@ export class RoomManager {
     }
     room.phase = 'placement';
     room.phaseEndsAt = this.options.clock.now() + this.placementMs(room);
-    this.scheduleTimer(room, () => { this.autoStart(room); });
+    this.scheduleTimer(room, () => {
+      this.autoStart(room);
+    });
     this.log('placementStarted', { room: this.options.security.roomLabel(room.id) });
     this.broadcastRoom(room);
     this.persist(room);
   }
 
-  private chooseStart(connection: string, message: Extract<ClientMessage, { type: 'chooseStart' }>): void {
+  private chooseStart(
+    connection: string,
+    message: Extract<ClientMessage, { type: 'chooseStart' }>,
+  ): void {
     const { room, player } = this.requireBinding(connection);
     if (room.phase !== 'placement') {
       this.options.send(connection, { type: 'error', code: 'wrongPhase' });
@@ -568,21 +618,38 @@ export class RoomManager {
     }
     const map = this.mapOf(room);
     if (message.startIndex < 0 || message.startIndex >= map.startPositions.length) {
-      this.options.send(connection, { type: 'placement', result: 'refused', startIndex: player.startIndex });
+      this.options.send(connection, {
+        type: 'placement',
+        result: 'refused',
+        startIndex: player.startIndex,
+      });
       return;
     }
-    const taken = room.players.some((p) => p.startIndex === message.startIndex && p.id !== player.id);
+    const taken = room.players.some(
+      (p) => p.startIndex === message.startIndex && p.id !== player.id,
+    );
     if (taken) {
-      this.options.send(connection, { type: 'placement', result: 'refused', startIndex: player.startIndex });
+      this.options.send(connection, {
+        type: 'placement',
+        result: 'refused',
+        startIndex: player.startIndex,
+      });
       return;
     }
     player.startIndex = message.startIndex;
-    this.options.send(connection, { type: 'placement', result: 'accepted', startIndex: message.startIndex });
+    this.options.send(connection, {
+      type: 'placement',
+      result: 'accepted',
+      startIndex: message.startIndex,
+    });
     this.broadcastRoom(room);
     this.persist(room);
   }
 
-  private setReady(connection: string, message: Extract<ClientMessage, { type: 'setReady' }>): void {
+  private setReady(
+    connection: string,
+    message: Extract<ClientMessage, { type: 'setReady' }>,
+  ): void {
     const { room, player } = this.requireBinding(connection);
     if (room.phase !== 'placement') {
       this.options.send(connection, { type: 'error', code: 'wrongPhase' });
@@ -626,7 +693,10 @@ export class RoomManager {
       combatRandomness: true,
     });
     if (!result.ok) {
-      this.log('internalError', { room: this.options.security.roomLabel(room.id), code: result.error.code });
+      this.log('internalError', {
+        room: this.options.security.roomLabel(room.id),
+        code: result.error.code,
+      });
       room.phase = 'ended';
       this.broadcastRoom(room);
       return;
@@ -637,7 +707,9 @@ export class RoomManager {
     room.pending = new Map(room.players.map((p) => [p.id, [] as Order[]]));
     room.rejected = new Map(room.players.map((p) => [p.id, [] as OrderErrorCode[]]));
     room.phaseEndsAt = this.nextResolution(room);
-    this.scheduleTimer(room, () => { this.resolveTurn(room); });
+    this.scheduleTimer(room, () => {
+      this.resolveTurn(room);
+    });
     this.log('gameStarted', { room: this.options.security.roomLabel(room.id) });
     this.broadcastRoom(room);
     this.persist(room);
@@ -653,7 +725,23 @@ export class RoomManager {
   // Ordres
   // -------------------------------------------------------------------------------------------
 
-  private order(connection: string, message: Extract<ClientMessage, { type: 'move' | 'recruit' | 'battleChoice' | 'build' | 'buildLight' | 'demolish' | 'merge' | 'split' }>): void {
+  private order(
+    connection: string,
+    message: Extract<
+      ClientMessage,
+      {
+        type:
+          | 'move'
+          | 'recruit'
+          | 'battleChoice'
+          | 'build'
+          | 'buildLight'
+          | 'demolish'
+          | 'merge'
+          | 'split';
+      }
+    >,
+  ): void {
     const { room, player } = this.requireBinding(connection);
     if (room.phase !== 'playing' || room.state === null) {
       this.options.send(connection, { type: 'error', code: 'wrongPhase' });
@@ -673,7 +761,23 @@ export class RoomManager {
     this.persist(room);
   }
 
-  private toOrder(message: Extract<ClientMessage, { type: 'move' | 'recruit' | 'battleChoice' | 'build' | 'buildLight' | 'demolish' | 'merge' | 'split' }>, playerId: PlayerId): Order {
+  private toOrder(
+    message: Extract<
+      ClientMessage,
+      {
+        type:
+          | 'move'
+          | 'recruit'
+          | 'battleChoice'
+          | 'build'
+          | 'buildLight'
+          | 'demolish'
+          | 'merge'
+          | 'split';
+      }
+    >,
+    playerId: PlayerId,
+  ): Order {
     switch (message.type) {
       case 'move':
         return {
@@ -688,19 +792,45 @@ export class RoomManager {
       case 'recruit':
         return { type: 'recruit', player: playerId, men: message.men, at: message.at };
       case 'battleChoice':
-        return { type: 'battleChoice', player: playerId, battalion: message.battalion, choice: message.choice };
+        return {
+          type: 'battleChoice',
+          player: playerId,
+          battalion: message.battalion,
+          choice: message.choice,
+        };
       case 'build':
         return { type: 'build', player: playerId, building: message.building, zone: message.zone };
       case 'buildLight':
-        return { type: 'buildLight', player: playerId, battalion: message.battalion, structure: message.structure, zone: message.zone };
+        return {
+          type: 'buildLight',
+          player: playerId,
+          battalion: message.battalion,
+          structure: message.structure,
+          zone: message.zone,
+        };
       case 'demolish':
         return message.battalion === undefined
           ? { type: 'demolish', player: playerId, zone: message.zone }
-          : { type: 'demolish', player: playerId, zone: message.zone, battalion: message.battalion };
+          : {
+              type: 'demolish',
+              player: playerId,
+              zone: message.zone,
+              battalion: message.battalion,
+            };
       case 'merge':
-        return { type: 'merge', player: playerId, battalion: message.battalion, into: message.into };
+        return {
+          type: 'merge',
+          player: playerId,
+          battalion: message.battalion,
+          into: message.into,
+        };
       case 'split':
-        return { type: 'split', player: playerId, battalion: message.battalion, share: message.share };
+        return {
+          type: 'split',
+          player: playerId,
+          battalion: message.battalion,
+          share: message.share,
+        };
       default:
         throw new Error('ordre inconnu');
     }
@@ -710,7 +840,10 @@ export class RoomManager {
   // Chat
   // -------------------------------------------------------------------------------------------
 
-  private chat(connection: string, message: Extract<ClientMessage, { type: 'say' | 'emoji' | 'ping' }>): void {
+  private chat(
+    connection: string,
+    message: Extract<ClientMessage, { type: 'say' | 'emoji' | 'ping' }>,
+  ): void {
     const { room, player } = this.requireBinding(connection);
     if (room.phase !== 'playing') {
       this.options.send(connection, { type: 'error', code: 'wrongPhase' });
@@ -724,7 +857,10 @@ export class RoomManager {
       }
       player.lastPingAt = now;
     } else {
-      if (now - player.lastMessageAt < gameConfig.communication.realtimeMessageCooldownSeconds * 1000) {
+      if (
+        now - player.lastMessageAt <
+        gameConfig.communication.realtimeMessageCooldownSeconds * 1000
+      ) {
         this.options.send(connection, { type: 'error', code: 'messageCooldown' });
         return;
       }
@@ -743,7 +879,12 @@ export class RoomManager {
     // Un ping est vu de ses alliés seulement ; une phrase/emoji a un destinataire (ou tous).
     const allies = new Set(
       room.state?.diplomacy.pacts
-        .filter((pact) => pact.kind === 'alliance' && (pact.a === this.playerIndex(room, from.id) || pact.b === this.playerIndex(room, from.id)))
+        .filter(
+          (pact) =>
+            pact.kind === 'alliance' &&
+            (pact.a === this.playerIndex(room, from.id) ||
+              pact.b === this.playerIndex(room, from.id)),
+        )
         .map((pact) => (pact.a === this.playerIndex(room, from.id) ? pact.b : pact.a)) ?? [],
     );
     let recipients: Player[];
@@ -792,7 +933,7 @@ export class RoomManager {
     room.rejected = new Map(
       room.players.map((p) => [
         p.id,
-        (result.rejected.filter((r) => r.order.player === p.id).map((r) => r.error.code)),
+        result.rejected.filter((r) => r.order.player === p.id).map((r) => r.error.code),
       ]),
     );
     room.pending = new Map(room.players.map((p) => [p.id, [] as Order[]]));
@@ -806,7 +947,9 @@ export class RoomManager {
       return;
     }
     room.phaseEndsAt = this.nextResolution(room);
-    this.scheduleTimer(room, () => { this.resolveTurn(room); });
+    this.scheduleTimer(room, () => {
+      this.resolveTurn(room);
+    });
     this.broadcastRoom(room);
     this.persist(room);
     this.saveTurn(room, room.state);
@@ -839,7 +982,8 @@ export class RoomManager {
         left: p.left,
         bot: p.bot,
       })),
-      phaseEndsInMs: room.phaseEndsAt === null ? null : Math.max(0, room.phaseEndsAt - this.options.clock.now()),
+      phaseEndsInMs:
+        room.phaseEndsAt === null ? null : Math.max(0, room.phaseEndsAt - this.options.clock.now()),
       phaseEndsAt: room.phaseEndsAt,
       yourStart: player.startIndex,
     };
@@ -854,7 +998,8 @@ export class RoomManager {
     this.options.send(player.connection ?? '', {
       type: 'game',
       view,
-      nextTurnInMs: room.phaseEndsAt === null ? null : Math.max(0, room.phaseEndsAt - this.options.clock.now()),
+      nextTurnInMs:
+        room.phaseEndsAt === null ? null : Math.max(0, room.phaseEndsAt - this.options.clock.now()),
       nextTurnAt: room.phaseEndsAt,
       now: this.options.clock.now(),
       pending,
@@ -865,7 +1010,12 @@ export class RoomManager {
   private pendingView(order: Order): import('@rip/shared').PendingOrderView {
     switch (order.type) {
       case 'move':
-        return { type: 'move', battalion: order.battalion, path: order.waypoints, arrivalPosture: order.arrivalPosture };
+        return {
+          type: 'move',
+          battalion: order.battalion,
+          path: order.waypoints,
+          arrivalPosture: order.arrivalPosture,
+        };
       case 'recruit':
         return { type: 'recruit', men: order.men, at: order.at };
       case 'battleChoice':
@@ -873,7 +1023,12 @@ export class RoomManager {
       case 'build':
         return { type: 'build', building: order.building, zone: order.zone };
       case 'buildLight':
-        return { type: 'buildLight', battalion: order.battalion, structure: order.structure, zone: order.zone };
+        return {
+          type: 'buildLight',
+          battalion: order.battalion,
+          structure: order.structure,
+          zone: order.zone,
+        };
       case 'demolish':
         return { type: 'demolish', zone: order.zone, battalion: order.battalion ?? null };
       case 'merge':
@@ -897,7 +1052,8 @@ export class RoomManager {
   // -------------------------------------------------------------------------------------------
 
   private scheduleTimer(room: Room, callback: () => void): void {
-    const delay = room.phaseEndsAt === null ? 0 : Math.max(0, room.phaseEndsAt - this.options.clock.now());
+    const delay =
+      room.phaseEndsAt === null ? 0 : Math.max(0, room.phaseEndsAt - this.options.clock.now());
     room.timer = this.options.clock.setTimeout(callback, delay);
   }
 
@@ -926,7 +1082,9 @@ export class RoomManager {
     if (!this.options.store) return;
     const stored = this.toStored(room);
     this.writes = this.writes
-      .then(() => { void this.options.store?.saveRoom(stored); })
+      .then(() => {
+        void this.options.store?.saveRoom(stored);
+      })
       .catch(() => {
         this.log('storeError', { room: this.options.security.roomLabel(room.id) });
       });
@@ -938,7 +1096,9 @@ export class RoomManager {
     const stored: import('./store.ts').StoredTurn = { turn, state, orders: [] };
     const events = state.log.filter((event) => event.turn === turn);
     this.writes = this.writes
-      .then(() => { void this.options.store?.saveTurn(room.id, stored, events); })
+      .then(() => {
+        void this.options.store?.saveTurn(room.id, stored, events);
+      })
       .catch(() => {
         this.log('storeError', { room: this.options.security.roomLabel(room.id) });
       });
@@ -1007,13 +1167,20 @@ export class RoomManager {
       state: stored.state,
       battles: stored.lastTurn?.battles ?? null,
       pending: new Map(stored.players.map((p) => [p.id, [] as Order[]])),
-      rejected: new Map(stored.players.map((p) => [p.id, stored.lastTurn?.rejected[p.id] ?? [] as readonly OrderErrorCode[]])),
+      rejected: new Map(
+        stored.players.map((p) => [
+          p.id,
+          stored.lastTurn?.rejected[p.id] ?? ([] as readonly OrderErrorCode[]),
+        ]),
+      ),
       endedAt: stored.endedAt,
     };
     // Reprogramme la résolution si la partie est en cours.
     if (room.phase === 'playing' && room.state !== null && room.state.outcome === null) {
       room.phaseEndsAt = this.nextResolution(room);
-      this.scheduleTimer(room, () => { this.resolveTurn(room); });
+      this.scheduleTimer(room, () => {
+        this.resolveTurn(room);
+      });
     }
     return room;
   }

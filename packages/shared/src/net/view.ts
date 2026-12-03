@@ -44,7 +44,6 @@ export function decodeRuns(runs: readonly number[], size: number): Uint8Array | 
   return at === size ? values : null;
 }
 
-
 import type { SimZoneMap } from '../sim/zoneMap.ts';
 import { zoneDistance } from '../sim/zoneMap.ts';
 import type {
@@ -101,7 +100,11 @@ function alliesOf(diplomacy: DiplomacyState, index: number): number[] {
 }
 
 /** Relation de `index` vers `other` (GDD v2 « Diplomatie et trahison »). */
-function relationOf(diplomacy: DiplomacyState, index: number, other: number): GameView['players'][number]['relation'] {
+function relationOf(
+  diplomacy: DiplomacyState,
+  index: number,
+  other: number,
+): GameView['players'][number]['relation'] {
   if (index === other) return 'none';
   for (const pact of diplomacy.pacts) {
     if (pact.kind !== 'alliance') continue;
@@ -140,7 +143,8 @@ export function viewFor(
 ): GameView {
   const index = state.players.findIndex((player) => player.id === playerId);
   const self = state.players[index];
-  const over = state.outcome !== null || (state.turnLimit !== null && state.turn >= state.turnLimit);
+  const over =
+    state.outcome !== null || (state.turnLimit !== null && state.turn >= state.turnLimit);
   // Spectateur : joueur éliminé ou hors de la partie ; il voit tout.
   const spectator = self === undefined || self.eliminatedTurn >= 0;
   const own = state.battalions.filter((battalion) => battalion.owner === index);

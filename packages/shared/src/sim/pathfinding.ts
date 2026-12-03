@@ -13,7 +13,6 @@ function at<T>(arr: { [index: number]: T }, index: number): T {
   return arr[index] as T;
 }
 
-
 /** Points de mouvement d'un type (GDD v2 « Types, coûts et vitesses »). */
 const movementPointsOfType = (type: BattalionType): number =>
   gameConfig.v2.battalions.types[type].movementPoints;

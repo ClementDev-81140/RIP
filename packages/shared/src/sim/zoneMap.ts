@@ -382,7 +382,8 @@ function computeStartPositions(args: {
       const tooClose = taken.some(
         (t) =>
           Math.abs((t % zoneWidth) - (best % zoneWidth)) +
-            Math.abs(Math.floor(t / zoneWidth) - Math.floor(best / zoneWidth)) < minSeparation,
+            Math.abs(Math.floor(t / zoneWidth) - Math.floor(best / zoneWidth)) <
+          minSeparation,
       );
       if (tooClose) continue;
       taken.push(best);
@@ -409,7 +410,9 @@ function computeStartPositions(args: {
       const z = pool[j] ?? 0;
       let minD = Infinity;
       for (const t of taken) {
-        const d = Math.abs((t % zoneWidth) - (z % zoneWidth)) + Math.abs(Math.floor(t / zoneWidth) - Math.floor(z / zoneWidth));
+        const d =
+          Math.abs((t % zoneWidth) - (z % zoneWidth)) +
+          Math.abs(Math.floor(t / zoneWidth) - Math.floor(z / zoneWidth));
         if (d < minD) minD = d;
       }
       if (minD > bestMin) {
@@ -436,7 +439,10 @@ function startDistancesMatrix(
   for (let i = 0; i < n; i++) {
     const row = matrix[i] as (number | null)[];
     for (let j = 0; j < n; j++) {
-      row[j] = i === j ? 0 : zoneDistance({ width: zoneWidth }, at(positions, i).zone, at(positions, j).zone);
+      row[j] =
+        i === j
+          ? 0
+          : zoneDistance({ width: zoneWidth }, at(positions, i).zone, at(positions, j).zone);
     }
   }
   return matrix;

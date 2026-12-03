@@ -35,7 +35,14 @@ const map = vaourMap();
 
 /** Crée une partie V2 à 2 joueurs sur les deux premières positions de départ. */
 function newGame(): GameState {
-  const result = createGame(map, [{ id: ME, startIndex: 0 }, { id: OTHER, startIndex: 1 }], 42);
+  const result = createGame(
+    map,
+    [
+      { id: ME, startIndex: 0 },
+      { id: OTHER, startIndex: 1 },
+    ],
+    42,
+  );
   if (!result.ok) throw new Error(`Création échouée : ${result.error.message}`);
   return result.state;
 }

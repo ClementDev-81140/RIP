@@ -40,7 +40,10 @@ export interface RoomClient {
   readonly token: string | null;
   readonly room: RoomView | null;
   readonly game: GameState | null;
-  readonly placement: { readonly result: 'accepted' | 'refused'; readonly startIndex: number } | null;
+  readonly placement: {
+    readonly result: 'accepted' | 'refused';
+    readonly startIndex: number;
+  } | null;
   readonly yourStart: number | null;
   readonly notice: Notice | null;
   readonly chats: readonly ChatEntry[];
@@ -71,7 +74,10 @@ export function useRoomClient(options: { name: string; roomId?: string }): RoomC
   const [room, setRoom] = useState<RoomView | null>(null);
   const [gameView, setGameView] = useState<GameView | null>(null);
   const [nextTurnAt, setNextTurnAt] = useState<number | null>(null);
-  const [placement, setPlacement] = useState<{ readonly result: 'accepted' | 'refused'; readonly startIndex: number } | null>(null);
+  const [placement, setPlacement] = useState<{
+    readonly result: 'accepted' | 'refused';
+    readonly startIndex: number;
+  } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [chats, setChats] = useState<ChatEntry[]>([]);
   const [roomId, setRoomId] = useState<string | null>(null);
@@ -83,9 +89,15 @@ export function useRoomClient(options: { name: string; roomId?: string }): RoomC
   // Connexion initiale : crée un salon ou rejoint un salon existant.
   useEffect(() => {
     const transport = socketTransport({
-      connect: () => { setStatus('online'); },
-      disconnect: () => { setStatus('offline'); },
-      message: (message) => { handleMessage(message); },
+      connect: () => {
+        setStatus('online');
+      },
+      disconnect: () => {
+        setStatus('offline');
+      },
+      message: (message) => {
+        handleMessage(message);
+      },
     });
     transportRef.current = transport;
 
@@ -131,7 +143,10 @@ export function useRoomClient(options: { name: string; roomId?: string }): RoomC
       }
       case 'chat': {
         setChats((prev) => {
-          return [...prev, { id: chatId.current++, chat: message.chat, at: performance.now() }].slice(-KEPT_CHATS);
+          return [
+            ...prev,
+            { id: chatId.current++, chat: message.chat, at: performance.now() },
+          ].slice(-KEPT_CHATS);
         });
         break;
       }
@@ -148,19 +163,37 @@ export function useRoomClient(options: { name: string; roomId?: string }): RoomC
     transportRef.current?.send(message);
   }, []);
 
-  const sendOrder = useCallback((order: ClientMessage) => {
-    send(order);
-  }, [send]);
+  const sendOrder = useCallback(
+    (order: ClientMessage) => {
+      send(order);
+    },
+    [send],
+  );
 
-  const chat = useCallback((chat: ChatView) => {
-    // ChatView (vue reçue) → message client de réponse (say ou emoji).
-    if (chat.kind === 'say') send({ type: 'say', phrase: chat.phrase, to: chat.to });
-    else if (chat.kind === 'emoji') send({ type: 'emoji', emoji: chat.emoji, to: chat.to });
-  }, [send]);
+  const chat = useCallback(
+    (chat: ChatView) => {
+      // ChatView (vue reçue) → message client de réponse (say ou emoji).
+      if (chat.kind === 'say') send({ type: 'say', phrase: chat.phrase, to: chat.to });
+      else if (chat.kind === 'emoji') send({ type: 'emoji', emoji: chat.emoji, to: chat.to });
+    },
+    [send],
+  );
 
-  const setReady = useCallback((ready: boolean) => { send({ type: 'setReady', ready }); }, [send]);
-  const chooseStart = useCallback((startIndex: number) => { send({ type: 'chooseStart', startIndex }); }, [send]);
-  const launch = useCallback(() => { send({ type: 'launch' }); }, [send]);
+  const setReady = useCallback(
+    (ready: boolean) => {
+      send({ type: 'setReady', ready });
+    },
+    [send],
+  );
+  const chooseStart = useCallback(
+    (startIndex: number) => {
+      send({ type: 'chooseStart', startIndex });
+    },
+    [send],
+  );
+  const launch = useCallback(() => {
+    send({ type: 'launch' });
+  }, [send]);
 
   return {
     status,

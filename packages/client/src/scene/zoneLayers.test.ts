@@ -14,7 +14,17 @@ import {
 const metrics: DamierMetrics = { cellSize: 48, gap: 2 };
 
 /** Mini-carte factice : 3x3, types alternés. */
-const types = ['plain', 'forest', 'plain', 'forest', 'plain', 'forest', 'plain', 'forest', 'plain'] as const;
+const types = [
+  'plain',
+  'forest',
+  'plain',
+  'forest',
+  'plain',
+  'forest',
+  'plain',
+  'forest',
+  'plain',
+] as const;
 const map = {
   size: 3,
   zoneType: types,

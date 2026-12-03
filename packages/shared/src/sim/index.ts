@@ -56,6 +56,70 @@ export {
   prepareMap,
 } from './simMap.ts';
 export type { SimMap, SimPlace } from './simMap.ts';
+export {
+  CELLS_PER_ZONE,
+  distanceToPlaceType,
+  forEachZoneNeighbor,
+  prepareZoneMap,
+  zoneCoord,
+  zoneDistance,
+  zoneIndex,
+  zoneOfCell,
+} from './zoneMap.ts';
+export type { SimZoneMap, StartPosition, ZoneInfo, ZonePlace } from './zoneMap.ts';
+export { createGameV2 } from './createGameV2.ts';
+export { applyOrderV2, advanceTurnV2 } from './simV2.ts';
+export { findPathV2, pathTurnsV2, stepCost } from './pathfindingV2.ts';
+export {
+  attackPower,
+  artilleryPassable,
+  artilleryRange,
+  defensePower,
+  dominantTypeV2,
+  emptyCompositionV2,
+  frontWidth,
+  inArtilleryRange,
+  maxBattalionStrength,
+  maxBattalionStrengthWithCamp2,
+  movementPointsOf,
+  recruitCostV2,
+  terrainDefense,
+  totalMen,
+  visionRangeV2,
+  zoneMovementCost,
+} from './battalionsV2.ts';
+export {
+  GAME_STATE_VERSION_V2,
+} from './stateV2.ts';
+export type {
+  BattalionStateV2,
+  BattleChoiceOrder,
+  BattleReportV2,
+  BuildingStateV2,
+  DisputedZone,
+  DiplomacyStateV2,
+  GarrisonState,
+  GameOutcomeV2,
+  GameStateV2,
+  MoveOrderV2,
+  MoveOrderState,
+  OrderErrorCodeV2,
+  OrderErrorV2,
+  OrderResultV2,
+  OrderV2,
+  PlayerSetupV2,
+  PlayerStateV2,
+  PactV2,
+  PublicEventV2,
+  RankingEntryV2,
+  RecruitOrderV2,
+  RecruitState,
+  SetupErrorV2,
+  SetupResultV2,
+  StructureStateV2,
+  TurnResultV2,
+  VictoryReasonV2,
+} from './stateV2.ts';
 export { GAME_STATE_VERSION } from './state.ts';
 export type {
   BattalionOrder,

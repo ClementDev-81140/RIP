@@ -160,6 +160,7 @@ export interface Pact {
   readonly b: number;
   readonly kind: 'nonAggression' | 'alliance';
   readonly since: number;
+  /** Tour d'état à partir duquel le pacte expire, avant la prochaine résolution. */
   readonly endsAt: number;
 }
 
@@ -217,6 +218,7 @@ export type PublicEvent =
       readonly b: number;
       readonly pact: 'nonAggression' | 'alliance';
     }
+  | { readonly kind: 'pactExpired'; readonly turn: number; readonly a: number; readonly b: number }
   | {
       readonly kind: 'betrayal';
       readonly turn: number;

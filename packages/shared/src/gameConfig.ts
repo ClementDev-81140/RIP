@@ -594,6 +594,8 @@ export const gameConfig = deepFreeze({
 
   // § Diplomatie, § Sortir d'un pacte, § Malus de trahison, § Ce qui se partage entre alliés
   diplomacy: {
+    /** DÉFAUT Q88 : durée d'un pacte en tours, sans reconduction automatique. */
+    pactDurationTurns: 12,
     /** Alliance vers PNA : délai laissé aux troupes alliées pour quitter le territoire. */
     allianceExitGraceTurns: 2,
     /** PNA vers sans pacte : préavis sans attaque. */

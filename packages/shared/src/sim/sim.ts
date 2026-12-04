@@ -184,7 +184,7 @@ function moneyCost(men: Composition): number {
 
 /**
  * Applique un ordre de diplomatie (GDD v2 « Diplomatie et trahison »).
- * - `propose` : signe un PNA ou une alliance (valable 3 tours), remplace un pacte existant.
+ * - `propose` : propose un PNA ou une alliance, sans effet avant acceptation.
  * - `betray` : rupture brutale du pacte en cours, avec malus de trahison.
  */
 function applyDiplomacyOrder(
@@ -333,7 +333,7 @@ function applyDiplomacyOrder(
       b: playerIndex,
       kind: proposal.kind,
       since: m.state.turn,
-      endsAt: m.state.turn + gameConfig.communication.pactProposalValidityTurns,
+      endsAt: m.state.turn + gameConfig.diplomacy.pactDurationTurns,
     },
   ];
   m.log = [
@@ -616,6 +616,20 @@ export function advanceTurn(
   const rng = createRng(state.rngState);
   const m = toMutable(state);
   const rejected: { order: Order; error: OrderError }[] = [];
+
+  // Expiration avant les ordres et combats : aucune reconduction tacite (DÉFAUT Q88).
+  const expired = m.pacts.filter((pact) => pact.endsAt >= 0 && pact.endsAt <= state.turn);
+  m.pacts = m.pacts.filter((pact) => !expired.includes(pact));
+  m.log = [
+    ...m.log,
+    ...expired.map((pact) => ({
+      kind: 'pactExpired' as const,
+      turn: state.turn + 1,
+      a: pact.a,
+      b: pact.b,
+    })),
+  ];
+  m.state = freeze(m);
 
   // La diplomatie est résolue avant les autres ordres du tour.
   const ordered = [

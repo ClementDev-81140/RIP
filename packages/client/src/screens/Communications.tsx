@@ -59,6 +59,8 @@ function eventText(event: PublicEvent, client: RoomClient): string {
       return `${playerName(client, event.by)} prend la zone ${String(event.zone)}.`;
     case 'pactSigned':
       return `${playerName(client, event.a)} et ${playerName(client, event.b)} signent ${event.pact === 'alliance' ? 'une alliance' : 'un PNA'}.`;
+    case 'pactExpired':
+      return `Le pacte entre ${playerName(client, event.a)} et ${playerName(client, event.b)} arrive à échéance.`;
     case 'betrayal':
       return `${playerName(client, event.traitor)} trahit ${playerName(client, event.victim)}.`;
     case 'thresholdAlert':
@@ -115,7 +117,8 @@ export function Communications({ client, zone }: { client: RoomClient; zone: num
                       ? 'Alliance'
                       : 'Pacte de non-agression'
                     : 'Sans pacte'}{' '}
-                  · trahisons : {player.betrayals}
+                  {pact && ` · échéance après le tour ${String(pact.lastTurn)}`} · trahisons :{' '}
+                  {player.betrayals}
                 </p>
                 {incoming && (
                   <div>

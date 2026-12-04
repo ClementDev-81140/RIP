@@ -136,3 +136,33 @@ describe('Diplomatie V2 — accord et confidentialité', () => {
     );
   });
 });
+
+describe('Durée des pactes V2', () => {
+  it('D4 : pacte valable pendant la durée configurée, expiration publique sans reconduction', () => {
+    const proposed = must(
+      applyOrder(map, game(), {
+        type: 'diplomacy',
+        player: A,
+        target: B,
+        action: 'propose',
+        kind: 'alliance',
+      }),
+    ).state;
+    let state = must(
+      applyOrder(map, proposed, { type: 'diplomacy', player: B, target: A, action: 'accept' }),
+    ).state;
+    expect(state.diplomacy.pacts[0]?.endsAt).toBe(
+      state.turn + gameConfig.diplomacy.pactDurationTurns,
+    );
+    for (let i = 0; i < gameConfig.diplomacy.pactDurationTurns; i++) {
+      state = advanceTurn(map, state, []).state;
+      expect(state.diplomacy.pacts).toHaveLength(1);
+    }
+    state = advanceTurn(map, state, []).state;
+    expect(state.diplomacy.pacts).toHaveLength(0);
+    expect(state.diplomacy.betrayals).toEqual([0, 0, 0]);
+    expect(state.diplomacy.betrayalPenalties).toHaveLength(0);
+    expect(state.log.filter((event) => event.kind === 'pactExpired')).toHaveLength(1);
+    expect(viewFor(map, state, C).log.some((event) => event.kind === 'pactExpired')).toBe(true);
+  });
+});

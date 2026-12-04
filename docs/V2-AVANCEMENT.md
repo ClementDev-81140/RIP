@@ -214,3 +214,16 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   `origin` via `https://x-access-token:<token>@github.com/ClementDev-81140/RIP.git`. La branche est
   poussée à chaque étape terminée. Aucun bundle ni contournement n'est utilisé. Le `stash@{0}`
   (« nettoyage-final-v2 ») est conservé.
+
+### Revue demandée : durée des pactes (première étape)
+
+- Le GDD ne fixe ni durée de pacte ni renouvellement ; le propriétaire a choisi une durée fixe,
+  avec expiration et sans reconduction. Q88 documente le défaut numérique provisoire de 12 tours,
+  configurable, à confirmer. Les 3 tours concernent seulement la proposition.
+- Expiration avant la résolution qui suit les 12 tours protégés, sans pénalité, avec événement
+  public et échéance affichée. Test numéroté D4 : durée, expiration, absence de renouvellement et
+  publicité. Les anciens pactes de cette branche pouvaient contenir une échéance calculée à tort
+  sur 3 tours : leur échéance persistée n'est pas migrée par cette étape.
+- Local : typecheck client/shared, ESLint client/shared, Prettier, 91 tests ciblés et build client
+  réussis. Vérification complète monorepo uniquement en CI. Sorties loyales, préavis et reconduite
+  des bataillons restent à implémenter et tester avant de démarrer le morceau 5.

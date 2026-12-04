@@ -685,3 +685,15 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).
+
+### Q88. Durée et échéance des pactes en V2
+
+- **GDD v2** : les propositions durent trois tours ; aucun passage ne chiffre la durée d'un pacte
+  signé ni ne prévoit sa reconduction. La reconduite mentionnée en sortie d'alliance concerne les
+  bataillons, pas le renouvellement du pacte. Le GDD v1 ne fixe pas davantage de durée.
+- **Décision du propriétaire** : durée fixe avec expiration automatique, sans reconduction.
+- **Défaut provisoire** : douze tours (`gameConfig.diplomacy.pactDurationTurns`), faute de chiffre
+  indiqué. Le pacte prend effet à la résolution de son acceptation, protège douze résolutions et
+  expire avant les ordres et combats de la suivante ; sa fin est publique et sans malus. Un nouveau
+  pacte nécessite une nouvelle proposition et acceptation. Ce défaut numérique reste à confirmer.
+- **Statut** : ouverte pour le nombre de tours ; expiration sans reconduction tranchée.

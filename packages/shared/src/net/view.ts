@@ -360,12 +360,9 @@ function diplomacyView(diplomacy: DiplomacyState, index: number): DiplomacyView 
     proposals: (legacy.proposals ?? [])
       .filter((proposal) => mine(proposal.from, proposal.to))
       .map((proposal) => ({ ...proposal })),
-    cooldowns: diplomacy.pacts
-      .filter((pact) => mine(pact.a, pact.b))
-      .map((pact) => ({
-        player: pact.a === index ? pact.b : pact.a,
-        turn: pact.endsAt,
-      })),
+    cooldowns: (legacy.betrayalCooldowns ?? [])
+      .filter((entry) => mine(entry.a, entry.b))
+      .map((entry) => ({ player: entry.a === index ? entry.b : entry.a, turn: entry.until })),
   };
 }
 

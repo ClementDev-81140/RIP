@@ -329,7 +329,7 @@ function applyMoveOrder(
   order: MoveOrder,
   playerIndex: number,
 ): OrderResult {
-  const battalion = m.battalions[order.battalion];
+  const battalion = m.battalions.find((item) => item.id === order.battalion);
   if (battalion === undefined)
     return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
   if (battalion.owner !== playerIndex)
@@ -432,7 +432,7 @@ function applyBattleChoiceOrder(
   },
   playerIndex: number,
 ): OrderResult {
-  const battalion = m.battalions[order.battalion];
+  const battalion = m.battalions.find((item) => item.id === order.battalion);
   if (battalion === undefined)
     return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
   if (battalion.owner !== playerIndex)
@@ -493,8 +493,8 @@ function applyMergeOrder(
   },
   playerIndex: number,
 ): OrderResult {
-  const a = m.battalions[order.battalion];
-  const b = m.battalions[order.into];
+  const a = m.battalions.find((item) => item.id === order.battalion);
+  const b = m.battalions.find((item) => item.id === order.into);
   if (a === undefined || b === undefined)
     return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
   if (a.owner !== playerIndex || b.owner !== playerIndex)
@@ -514,7 +514,7 @@ function applyMergeOrder(
 
 /** Vérifie si un bataillon est engagé dans une bataille (zone avec un ennemi hostile). */
 function isInBattle(m: Mutable, battalionId: number): boolean {
-  const b = m.battalions[battalionId];
+  const b = m.battalions.find((item) => item.id === battalionId);
   if (b === undefined) return false;
   if (m.disputed.some((d) => d.battalions.includes(battalionId))) return true;
   return m.battalions.some(
@@ -671,7 +671,7 @@ function moveBattalions(map: SimZoneMap, m: Mutable): void {
     }
   }
   m.moves = m.moves.filter((mv) => {
-    const b = m.battalions[mv.battalion];
+    const b = m.battalions.find((item) => item.id === mv.battalion);
     return b !== undefined && b.path.length > 0;
   });
 }

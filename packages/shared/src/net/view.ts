@@ -165,6 +165,18 @@ export function viewFor(
     battleStartMen: battalion.battleStartMen,
     experience: battalion.experience,
     disorganized: battalion.disorganized,
+    inBattle:
+      state.disputed.some((zone) => zone.battalions.includes(battalion.id)) ||
+      state.battalions.some(
+        (other) =>
+          other.zone === battalion.zone &&
+          other.owner !== battalion.owner &&
+          !state.diplomacy.pacts.some(
+            (pact) =>
+              (pact.a === other.owner && pact.b === battalion.owner) ||
+              (pact.b === other.owner && pact.a === battalion.owner),
+          ),
+      ),
   }));
 
   const alliedViews: AllyBattalionView[] = allied.map((battalion) => ({

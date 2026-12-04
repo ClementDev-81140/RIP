@@ -266,6 +266,8 @@ export interface OwnBattalionView {
   readonly battleStartMen: number;
   readonly experience: number;
   readonly disorganized: boolean;
+  /** Indique si ce bataillon peut choisir une action de bataille. */
+  readonly inBattle: boolean;
 }
 
 /** Bataillon allié : vu en entier (vision partagée). */

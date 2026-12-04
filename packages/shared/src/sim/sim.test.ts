@@ -277,3 +277,54 @@ describe('simulation V2 : victoire (GDD v2 « Victoire et fin de partie »)', ()
     expect(result.state.outcome?.winner).toBe(0);
   });
 });
+
+describe('identifiants des bataillons après suppression', () => {
+  it('cible le bon bataillon pour un choix de bataille malgré un trou dans les identifiants', () => {
+    const { map, state } = newGame();
+    const friendly = must(
+      state.battalions.find((b) => b.id === 1),
+      'bataillon absent',
+    );
+    const enemy = must(
+      state.battalions.find((b) => b.owner === 1),
+      'ennemi absent',
+    );
+    const changed = {
+      ...state,
+      battalions: state.battalions
+        .filter((b) => b.id !== 0)
+        .map((b) => (b.id === enemy.id ? { ...b, zone: friendly.zone } : b)),
+    };
+    const next = okState(
+      applyOrder(map, changed, {
+        type: 'battleChoice',
+        player: P1,
+        battalion: friendly.id,
+        choice: 'hold',
+      }),
+    );
+    expect(next.battalions.find((b) => b.id === friendly.id)?.lastChoice).toBe('hold');
+  });
+
+  it('déplace le bon bataillon malgré un trou dans les identifiants', () => {
+    const { map, state } = newGame();
+    const friendly = must(
+      state.battalions.find((b) => b.id === 1),
+      'bataillon absent',
+    );
+    const changed = { ...state, battalions: state.battalions.filter((b) => b.id !== 0) };
+    const destination = friendly.zone + 1;
+    const next = okState(
+      applyOrder(map, changed, {
+        type: 'move',
+        player: P1,
+        battalion: friendly.id,
+        destination,
+        waypoints: [],
+        arrivalPosture: 'hold',
+        fleeThreshold: gameConfig.v2.battle.defaultFleeLossShare,
+      }),
+    );
+    expect(next.battalions.find((b) => b.id === friendly.id)?.path).toEqual([destination]);
+  });
+});

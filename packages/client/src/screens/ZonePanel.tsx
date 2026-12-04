@@ -10,6 +10,7 @@ import {
   type ZoneType,
 } from '@rip/shared';
 import { moveOrder, type RoomClient } from '../net/useRoomClient.ts';
+import { BattlePanel } from './BattlePanel.tsx';
 
 const TERRAIN: Record<ZoneType, string> = {
   bridge: 'Pont',
@@ -113,6 +114,14 @@ export function ZonePanel({
             Désélectionner
           </button>
         </section>
+      )}
+      {selected && (
+        <BattlePanel
+          view={view}
+          battalion={selected}
+          pending={client.game?.pending ?? []}
+          client={client}
+        />
       )}
       <section className="border-t border-neutral-700 py-2" aria-label="Fiche de zone">
         {zone === null ? (

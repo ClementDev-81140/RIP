@@ -123,11 +123,26 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   de durée fondée sur le calcul partagé. Aucun ennemi invisible n'est ajouté par le client.
 - Vérifications locales : typecheck et ESLint client/shared, Prettier, 11 tests client et build
   client ; test de fiche sur la vraie carte et tests de repérage des cases. Node 22 au lieu de 24.
-  Le gate complet, dont Prisma et le serveur, reste à confirmer en CI.
+  Le gate complet, dont Prisma et le serveur, a réussi en CI sur `e89bdcc`.
 - Limites : clic sur une case puis sélection par la liste, plutôt que clic direct sur le jeton ;
   boutons de recrutement/construction, zoom, formes et effectifs sur jetons, fiche de zone complète
   et représentation exacte de la visibilité restent à adapter. Les interactions réelles en
-  navigateur n'ont pas été vérifiées ici. Morceaux 3 à 6 et tests de victoire restent à faire.
+  navigateur n'ont pas été vérifiées ici.
+
+## Client B — morceau 3 : panneau de bataille
+
+- La vue serveur indique si chacun de ses bataillons est engagé. Un panneau présente Attaquer,
+  Tenir et Fuir, envoie le choix et montre le choix en attente ainsi que ses pertes au dernier tour.
+  Les forces adverses sont une fourchette des seuls bataillons aperçus, avec avertissement sur
+  les garnisons et unités non visibles : ce n'est pas une prédiction complète de la bataille.
+- Correction nécessaire découverte pendant ce morceau : certains ordres utilisaient l'identifiant
+  du bataillon comme indice du tableau, invalide après disparition ou fusion. Recherche par
+  identifiant pour le déplacement, le choix de bataille, la fusion et le suivi des mouvements ;
+  tests de non-régression sur déplacement et choix avec identifiants non consécutifs.
+- Vérification locale : typecheck et ESLint client/shared, 12 tests client, tests de simulation
+  concernés et build client. Le parcours de bataille en navigateur n'a pas été vérifié. Le gate
+  complet reste à confirmer en CI ; morceaux 4 à 6, tests de victoire et limites ci-dessus restent
+  à traiter avant de déclarer la PR prête.
 
 ## Décisions techniques prises
 

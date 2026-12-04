@@ -237,3 +237,12 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 - Local : typecheck client/shared, ESLint client/shared et serveur ciblé, Prettier, 93 tests ciblés
   et build client réussis ; CI du présent push à vérifier. Reste le passage unilatéral d'alliance
   en PNA, avec délai et reconduite des bataillons, avant les morceaux suivants.
+
+### Revue demandée : durée des effets de trahison
+
+- CI `47371796946` verte sur `daa01a2`. Le bonus de défense de la victime expire désormais
+  indépendamment du malus du traître : deux tours pour la victime, contre deux (PNA) ou trois
+  (alliance) pour le traître. D6 teste les deux durées ; les anciens états sans compteur distinct
+  gardent leur durée restante historique. Local : typecheck, ESLint, Prettier, 95 tests ciblés et
+  build client réussis ; CI du présent push à vérifier. Les batailles contre garnison et le cumul
+  de plusieurs trahisons restent à examiner séparément.

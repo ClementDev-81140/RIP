@@ -201,6 +201,8 @@ export interface DiplomacyState {
     readonly attack: number;
     readonly defense: number;
     readonly victimDefense: number;
+    /** Durée indépendante du bonus de la victime. */
+    readonly victimTurnsLeft?: number;
   }[];
 }
 

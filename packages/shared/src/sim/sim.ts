@@ -279,6 +279,7 @@ function applyDiplomacyOrder(
         attack,
         defense,
         victimDefense,
+        victimTurnsLeft: gameConfig.diplomacy.betrayal.victimBonusTurns,
       },
     ];
     m.log = [
@@ -1042,7 +1043,19 @@ function expireBetrayalPenalties(m: Mutable): void {
   let next: typeof m.betrayalPenalties = [];
   for (const bp of m.betrayalPenalties) {
     const remaining = bp.turnsLeft - 1;
-    if (remaining > 0) next = next.concat([{ ...bp, turnsLeft: remaining }]);
+    const victimTurnsLeft = Math.max(0, (bp.victimTurnsLeft ?? bp.turnsLeft) - 1);
+    if (remaining > 0 || victimTurnsLeft > 0) {
+      next = next.concat([
+        {
+          ...bp,
+          turnsLeft: remaining,
+          attack: remaining > 0 ? bp.attack : 0,
+          defense: remaining > 0 ? bp.defense : 0,
+          victimDefense: victimTurnsLeft > 0 ? bp.victimDefense : 0,
+          victimTurnsLeft,
+        },
+      ]);
+    }
   }
   m.betrayalPenalties = next;
 }

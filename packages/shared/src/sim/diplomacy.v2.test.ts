@@ -202,3 +202,38 @@ describe('Sortie loyale du PNA', () => {
     expect(state.log.some((entry) => entry.kind === 'noticeEnded')).toBe(true);
   });
 });
+
+describe('Durée des malus de trahison', () => {
+  for (const kind of ['nonAggression', 'alliance'] as const) {
+    it(`D6-${kind} : malus et bonus de victime ont leurs propres durées`, () => {
+      const proposed = must(
+        applyOrder(map, game(), {
+          type: 'diplomacy',
+          player: A,
+          target: B,
+          action: 'propose',
+          kind,
+        }),
+      ).state;
+      const signed = must(
+        applyOrder(map, proposed, { type: 'diplomacy', player: B, target: A, action: 'accept' }),
+      ).state;
+      let state = must(
+        applyOrder(map, signed, { type: 'diplomacy', player: A, target: B, action: 'betray' }),
+      ).state;
+      const traitorTurns = gameConfig.diplomacy.betrayal[kind].turns;
+      const victimTurns = gameConfig.diplomacy.betrayal.victimBonusTurns;
+      for (let i = 0; i < Math.max(traitorTurns, victimTurns); i++) {
+        const penalty = state.diplomacy.betrayalPenalties[0];
+        expect(penalty?.attack ?? 0).toBe(
+          i < traitorTurns ? -gameConfig.diplomacy.betrayal[kind].penalty : 0,
+        );
+        expect(penalty?.victimDefense ?? 0).toBe(
+          i < victimTurns ? gameConfig.diplomacy.betrayal.victimDefenseBonus : 0,
+        );
+        state = advanceTurn(map, state, []).state;
+      }
+      expect(state.diplomacy.betrayalPenalties).toHaveLength(0);
+    });
+  }
+});

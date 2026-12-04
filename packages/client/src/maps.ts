@@ -28,4 +28,10 @@ export function loadMap(id: MapId): SimZoneMap {
 }
 
 export const MAP_IDS: readonly MapId[] = ['vaour', 'gresigne', 'saint-antonin'];
+
+/** Résout l'identifiant de simulation envoyé par le serveur vers la carte du catalogue. */
+export function mapIdForGame(id: string): MapId | null {
+  return MAP_IDS.find((candidate) => loadMap(candidate).id === id) ?? null;
+}
+
 export { DEFAULT_MAP_ID, isMapId } from '@rip/shared';

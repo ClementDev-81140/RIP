@@ -3,13 +3,13 @@
  * reçue, avec un HUD minimal (tour, minuteur, ordres en attente). Les panneaux détaillés
  * (bataille, diplomatie, fiches) viennent dans les pièces suivantes.
  */
-import { type MapId } from '@rip/shared';
 import { useEffect, useRef, useState } from 'react';
 import { ZoneScene } from '../scene/ZoneScene.ts';
-import { loadMap } from '../maps.ts';
+import { loadMap, mapIdForGame } from '../maps.ts';
 import { type RoomClient } from '../net/useRoomClient.ts';
 import { orderErrorText } from '../net/orderTexts.ts';
 import { ZonePanel } from './ZonePanel.tsx';
+import { Communications } from './Communications.tsx';
 
 function formatRemaining(ms: number | null): string {
   if (ms === null) return '—';
@@ -46,7 +46,12 @@ export function Partie({ client }: { client: RoomClient }) {
     const element = hostRef.current;
     const mapId = mapIdRef.current;
     if (element === null || mapId === null) return;
-    const scene = new ZoneScene({ map: loadMap(mapId as MapId), onSelectZone: setSelectedZone });
+    const catalogId = mapIdForGame(mapId);
+    if (catalogId === null) {
+      setSceneError(true);
+      return;
+    }
+    const scene = new ZoneScene({ map: loadMap(catalogId), onSelectZone: setSelectedZone });
     sceneRef.current = scene;
     let active = true;
     void scene.mount(element).catch(() => {
@@ -81,6 +86,8 @@ export function Partie({ client }: { client: RoomClient }) {
 
   if (game === null) return null;
 
+  const catalogId = mapIdForGame(game.view.mapId);
+  if (catalogId === null) return <p role="alert">Carte de partie inconnue.</p>;
   const remaining = game.nextTurnAt === null ? null : Math.max(0, game.nextTurnAt - now);
 
   return (
@@ -101,8 +108,9 @@ export function Partie({ client }: { client: RoomClient }) {
         )}
       </div>
 
+      <Communications client={client} zone={selectedZone} />
       <ZonePanel
-        map={loadMap(game.view.mapId as MapId)}
+        map={loadMap(catalogId)}
         view={game.view}
         client={client}
         zone={selectedZone}

@@ -156,8 +156,24 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   recommencer une partie déjà lancée et effacer sa progression (test S1 sur plusieurs tours).
 - Node 24 installé localement depuis npm ; typecheck et ESLint client/shared, ESLint serveur ciblé,
   Prettier, 97 tests ciblés et build client réussissent. Le gate monorepo dépend encore de Prisma
-  et doit être confirmé par CI. Le panneau, le journal, la roue et le parcours Playwright restent
-  à réaliser avant la fin du morceau 4.
+  et la CI est verte sur `4ac0fae`.
+
+### Interface et vérification navigateur
+
+- Ajout des panneaux repliables de diplomatie, messages prédéfinis/réactions et journal public ;
+  propositions reçues acceptables ou refusables, actions de proposition et trahison, ping vers la
+  zone sélectionnée. Les boutons de messages sont classés par catégorie, pas encore disposés en
+  roue graphique. Les actions attendent la résolution de tour, les messages sont instantanés.
+- Playwright avec Chromium, serveur Socket.io réel en mémoire et deux pages : création du salon,
+  placement, sélection de deux bataillons, déplacement sur la carte jusqu'à la même zone et
+  bataille ; Attaquer, Tenir puis Fuir ont chacun reçu `order: accepted` du serveur. Une seconde
+  partie a vérifié la proposition d'alliance, son acceptation, le message « Merci ! » et sa
+  présence dans le journal. Tests manuels automatisés en local, non ajoutés à la CI.
+- Ce parcours a révélé puis corrigé l'erreur de correspondance entre identifiant de carte de
+  simulation et identifiant du catalogue qui rendait la partie vide ; test des trois cartes ajouté.
+  Typecheck et ESLint client/shared, Prettier, 14 tests client et build client réussissent en local.
+  CI du présent push à confirmer. La partie reste incomplète : réglages, accessibilité, solo hors
+  ligne, parcours de victoire et limites de rendu déjà signalées sont à traiter.
 
 ## Décisions techniques prises
 

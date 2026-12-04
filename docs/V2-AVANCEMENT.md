@@ -365,3 +365,18 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   encore départagé selon tous les critères du GDD. Typecheck/ESLint client/shared, 98 tests
   client/shared, build client et Prettier réussis ; V2-PTS2 réussit aussi séparément. CI de ce
   push à confirmer. Les simulations de bout en bout et parcours solo restent à faire.
+
+### Premières simulations complètes de victoire
+
+- CI `47419981468` verte sur `5e7dffa`. Sur une carte fabriquée, V2-FIN3 crée une partie,
+  émet et résout des ordres de conquête, maintient le seuil douze tours et vérifie l'issue par
+  domination. V2-FIN4 crée une partie où chaque joueur tient un village : 2 points chacun par
+  tour, cible 100, victoire aux points au tour 50 ; aucun ordre n'est nécessaire dans ce scénario.
+  Ce sont des simulations du moteur, pas des parcours navigateur ni des parties avec bots.
+- Les cas « tous les QG » et « dernier en jeu » restent à construire depuis la création réelle.
+  La lecture du moteur a révélé des obstacles : une zone ennemie non défendue n'est pas capturée
+  par simple présence ; l'élimination et le dernier souffle ne sont pas encore mis à jour. Les
+  anciens tests qui modifient artificiellement un propriétaire ne prouvent pas un parcours complet.
+  Les trois parcours solo et le calibrage avec bots restent donc ouverts.
+- Local : typecheck/ESLint client et shared, 101 tests client/shared, build client et Prettier
+  réussis ; CI de ce push à confirmer.

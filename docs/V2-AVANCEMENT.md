@@ -100,10 +100,19 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   de partie, du salon et du choix de position de départ ; affichage initial de la partie V2.
 - Vérifications locales : typecheck et ESLint client et shared, Prettier, 7 tests Vitest client
   et build client réussis. Le sandbox utilise Node 22 malgré Node 24 requis ; le gate complet,
-  notamment Prisma et le serveur, est vérifié en CI. Le build avertit d'un gros fichier JS.
+  notamment Prisma et le serveur, est vérifié en CI. La CI de `870a7ad` est verte. Le build
+  avertit d'un gros fichier JS.
 - À faire : damier et fiches interactifs, bataille, diplomatie et journal, réglages et
   accessibilité, solo hors ligne, tests de bout en bout jusqu'à la victoire. Ce morceau ne
   constitue pas encore une partie jouable complète.
+
+## Client B — préparation du morceau 2 : affichage du damier
+
+- Le canevas Pixi est inséré dans la page et le damier est cadré dans la surface disponible,
+  y compris après redimensionnement. Le démontage pendant l'initialisation asynchrone est pris
+  en compte et une erreur de rendu est affichée au joueur. Test unitaire du cadrage ajouté.
+- Le morceau 2 reste à faire : sélection de zones et bataillons, fiches et ordres interactifs ;
+  le cadrage seul ne rend pas le client jouable. Vérification visuelle réelle encore nécessaire.
 
 ## Décisions techniques prises
 

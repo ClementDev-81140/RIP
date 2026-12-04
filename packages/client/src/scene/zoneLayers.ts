@@ -29,6 +29,21 @@ export interface DamierMetrics {
   readonly gap: number;
 }
 
+/** Échelle et position pour voir l'ensemble du damier dans la surface disponible. */
+export function fitDamier(
+  width: number,
+  height: number,
+  total: number,
+): {
+  scale: number;
+  x: number;
+  y: number;
+} {
+  if (width <= 0 || height <= 0 || total <= 0) return { scale: 1, x: 0, y: 0 };
+  const scale = Math.min(width / total, height / total, 1);
+  return { scale, x: (width - total * scale) / 2, y: (height - total * scale) / 2 };
+}
+
 /** Taille d'une case pixel, centrée sur `size` (Taille en pixels d'un côté de la carte). */
 export function cellPixelSize(size: number, zoneCount: number, metrics: DamierMetrics): number {
   return Math.floor((size - metrics.gap * (zoneCount + 1)) / zoneCount);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ZoneType } from '@rip/shared';
 import {
+  fitDamier,
   isDiscovered,
   isSameTerrain,
   neighborsOf,
@@ -31,6 +32,12 @@ const map = {
 } as unknown as Parameters<typeof isSameTerrain>[0];
 
 describe('rendu du damier de zones', () => {
+  it('cadre le damier dans la surface sans agrandir ni rogner', () => {
+    expect(fitDamier(600, 400, 1000)).toEqual({ scale: 0.4, x: 100, y: 0 });
+    expect(fitDamier(1200, 800, 500)).toEqual({ scale: 1, x: 350, y: 150 });
+    expect(fitDamier(0, 0, 500)).toEqual({ scale: 1, x: 0, y: 0 });
+  });
+
   it('attribue une couleur à chaque type de zone', () => {
     for (const type of Object.keys(ZONE_COLORS) as ZoneType[]) {
       expect(zoneColor(type)).toMatch(/^#[0-9a-f]{6}$/i);

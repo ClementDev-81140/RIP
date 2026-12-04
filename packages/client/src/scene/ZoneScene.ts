@@ -7,6 +7,7 @@ import { Application, Container, Graphics, type Container as ContainerType } fro
 import type { GameView, SimZoneMap, ZoneType } from '@rip/shared';
 import {
   cellPixelSize,
+  fitDamier,
   isSameTerrain,
   neighborsOf,
   zoneOrigin,
@@ -59,6 +60,7 @@ export class ZoneScene {
   private readonly cell: number;
   private readonly originOf: (index: number) => { x: number; y: number };
   private mounted = false;
+  private disposed = false;
   private cleanups: Array<() => void> = [];
 
   constructor(options: ZoneSceneOptions) {
@@ -79,19 +81,26 @@ export class ZoneScene {
       resolution: Math.min(2, host.clientWidth > 800 ? 2 : 1),
       autoDensity: true,
     });
+    if (this.disposed) {
+      this.app.destroy(true, { children: true });
+      return;
+    }
     this.app.stage.addChild(this.world);
-    this.world.position.set(0, 0);
+    host.appendChild(this.app.canvas);
     this.app.renderer.on('resize', () => {
       this.fit();
     });
     this.mounted = true;
+    this.fit();
   }
 
   /** Centre le damier dans la fenêtre. */
   private fit(): void {
     const view = this.app.renderer.screen;
     const total = this.map.size * (this.cell + this.metrics.gap) + this.metrics.gap;
-    this.world.position.set((view.width - total) / 2, (view.height - total) / 2);
+    const fitted = fitDamier(view.width, view.height, total);
+    this.world.scale.set(fitted.scale);
+    this.world.position.set(fitted.x, fitted.y);
   }
 
   /** Rendu statique : zones et frontières (reconstruit une fois au chargement). */
@@ -206,11 +215,14 @@ export class ZoneScene {
 
   /** Détruit la scène et libère les ressources. */
   destroy(): void {
+    this.disposed = true;
     for (const cleanup of this.cleanups) cleanup();
     this.cleanups = [];
     if (this.mounted) {
       this.app.destroy(true, { children: true });
       this.mounted = false;
+    } else {
+      this.world.destroy({ children: true });
     }
   }
 }

@@ -23,6 +23,7 @@ export function Partie({ client }: { client: RoomClient }) {
   const sceneRef = useRef<ZoneScene | null>(null);
   const mapIdRef = useRef<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [sceneError, setSceneError] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -43,8 +44,12 @@ export function Partie({ client }: { client: RoomClient }) {
     if (element === null || mapId === null) return;
     const scene = new ZoneScene({ map: loadMap(mapId as MapId) });
     sceneRef.current = scene;
-    void scene.mount(element);
+    let active = true;
+    void scene.mount(element).catch(() => {
+      if (active) setSceneError(true);
+    });
     return () => {
+      active = false;
       scene.destroy();
       sceneRef.current = null;
     };
@@ -62,6 +67,11 @@ export function Partie({ client }: { client: RoomClient }) {
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-anthracite">
       <div ref={hostRef} className="absolute inset-0" data-testid="map" />
+      {sceneError && (
+        <p role="alert" className="absolute left-2 top-24 rounded bg-red-900 p-2">
+          Impossible d’afficher la carte sur cet appareil.
+        </p>
+      )}
 
       <div className="hud-layer pointer-events-none absolute left-2 top-2 flex flex-col gap-1 rounded-lg bg-black/50 p-2 text-xs">
         <span className="text-base font-semibold">Tour {game.view.turn}</span>

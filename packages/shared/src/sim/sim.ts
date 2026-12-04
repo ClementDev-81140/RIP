@@ -1098,16 +1098,22 @@ function applyConquest(map: SimZoneMap, m: Mutable): void {
     m.owner[cap.zone] = cap.by + 1;
     m.zoneState[cap.zone] = 'owned';
   }
-  // Une zone neutre où un bataillon termine seul le tour est conquise au tour suivant.
+  // Une zone sans ennemi ni garnison où un bataillon finit seul est conquise.
   for (let z = 0; z < map.size; z++) {
     if (m.zoneState[z] === 'disputed') continue;
     const occupants = m.battalions.filter(
       (b) => b.zone === z && totalMen(b.men as Composition) > 0,
     );
-    if (occupants.length === 1 && m.owner[z] === 0 && m.zoneState[z] === 'neutral') {
-      m.owner[z] = at(occupants, 0).owner + 1;
-      m.zoneState[z] = 'owned';
-    }
+    if (occupants.length !== 1) continue;
+    const attacker = at(occupants, 0).owner;
+    const owner = (m.owner[z] ?? 0) - 1;
+    if (owner === attacker || (owner >= 0 && !areHostile(m, attacker, owner))) continue;
+    // Une garnison ennemie vivante empêche la prise. Les milices neutres restent à corriger
+    // avec leur résolution de bataille ; ne pas bloquer sans possibilité de les combattre.
+    if (owner >= 0 && m.garrisons.some((garrison) => garrison.zone === z && garrison.men > 0))
+      continue;
+    m.owner[z] = attacker + 1;
+    m.zoneState[z] = 'owned';
   }
 }
 

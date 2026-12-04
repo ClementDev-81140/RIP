@@ -380,3 +380,15 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   Les trois parcours solo et le calibrage avec bots restent donc ouverts.
 - Local : typecheck/ESLint client et shared, 101 tests client/shared, build client et Prettier
   réussis ; CI de ce push à confirmer.
+
+### Conquête d'une zone ennemie vide
+
+- CI `47420554161` verte sur `49ce82d`. Pour débloquer les scénarios joués de fin, un bataillon
+  seul peut maintenant conquérir une zone ennemie sans défense ni garnison vivante ; il ne prend
+  pas celle d'un partenaire. V2-CONQ1 vérifie un véritable ordre de déplacement et le cas allié.
+  Les garnisons neutres et les batailles ne sont pas encore conformes au GDD ; notamment une
+  milice neutre ne livre pas encore bataille et peut toujours être ignorée. Les prises directes
+  ne sont pas encore ajoutées au rapport de capture ni aux transferts de bâtiments.
+- Local : typecheck/ESLint client et shared, 102 tests client/shared, build client et Prettier
+  réussis ; CI de ce push à confirmer. La simulation des QG et celle du dernier en jeu restent à
+  faire, ainsi que les parcours solo et la mesure du calibrage avec bots.

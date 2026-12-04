@@ -488,3 +488,54 @@ it('V2-PTS2 : sauvegarde antérieure sans compteur et carte sans lieu ne gagnent
   expect(next.outcome).toBeNull();
   expect(next.players.map((player) => player.victoryPoints)).toEqual([0, 0]);
 });
+
+it('V2-CONQ1 : un ordre conquiert une zone ennemie vide, mais pas celle d’un partenaire', () => {
+  const { map, state } = newGame();
+  const battalion = must(
+    state.battalions.find((b) => b.owner === 0),
+    'bataillon absent',
+  );
+  const target = state.owner.findIndex(
+    (owner, z) =>
+      owner === 2 &&
+      !state.battalions.some((b) => b.zone === z) &&
+      !state.garrisons.some((g) => g.zone === z),
+  );
+  expect(target).toBeGreaterThanOrEqual(0);
+  const order = {
+    type: 'move' as const,
+    player: P1,
+    battalion: battalion.id,
+    destination: target,
+    waypoints: [],
+    arrivalPosture: 'hold' as const,
+    fleeThreshold: 0.4,
+  };
+  let current = state;
+  for (let turn = 0; turn < 20 && current.owner[target] !== 1 && current.outcome === null; turn++) {
+    const next = advanceTurn(map, current, turn === 0 ? [order] : []);
+    expect(next.rejected).toEqual([]);
+    current = next.state;
+  }
+  expect(current.owner[target]).toBe(1);
+
+  const allied: GameState = {
+    ...state,
+    diplomacy: {
+      ...state.diplomacy,
+      pacts: [{ a: 0, b: 1, kind: 'alliance', since: 0, endsAt: 100 }],
+    },
+  };
+  current = allied;
+  for (
+    let turn = 0;
+    turn < 20 && current.battalions.find((b) => b.id === battalion.id)?.zone !== target;
+    turn++
+  ) {
+    const next = advanceTurn(map, current, turn === 0 ? [order] : []);
+    expect(next.rejected).toEqual([]);
+    current = next.state;
+  }
+  expect(current.battalions.find((b) => b.id === battalion.id)?.zone).toBe(target);
+  expect(current.owner[target]).toBe(2);
+});

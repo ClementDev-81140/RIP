@@ -13,7 +13,8 @@
     "e2e": "node --conditions=source scripts/e2e.ts",
     "e2e:solo": "node --conditions=source scripts/e2e-solo.ts",
     "e2e:huit": "node --conditions=source scripts/e2e-huit.ts",
-    "e2e:horsligne": "node --conditions=source scripts/e2e-horsligne.ts"
+    "e2e:horsligne": "node --conditions=source scripts/e2e-horsligne.ts",
+    "e2e:cache": "node --conditions=source scripts/e2e-cache.ts"
   },
   "dependencies": {
     "@rip/shared": "workspace:*",

@@ -323,3 +323,19 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   La caméra inclinée et l'évaluation complète d'accessibilité ne sont pas encore rétablies.
 - Typecheck/ESLint client et shared, 18 tests client, Prettier et build client réussis localement ;
   CI du présent push à confirmer. Solo jusqu'à la victoire et cache réseau hors ligne restent à faire.
+
+### Réouverture du solo sans réseau
+
+- CI `47413713481` verte sur `aafd32b`. Le build de production génère un service worker qui met
+  en cache la page, les cartes intégrées et tous les modules, dont le moteur solo chargé à la
+  demande ; il ne met pas les échanges Socket.io en cache. Il faut d'abord visiter le site en
+  HTTPS (ou localhost) et attendre l'installation du cache ; le navigateur peut aussi refuser ou
+  effacer ce stockage. Les mises à jour attendent la fermeture des anciens onglets contrôlés.
+- HL2 (`pnpm --filter @rip/client e2e:cache` contre le build servi) : après installation en ligne,
+  Chromium ferme la page, coupe tout réseau, rouvre le site, crée une partie locale, termine un
+  tour, ferme la page, la rouvre toujours hors ligne, reprend et termine un autre tour. Ce test a
+  réussi ; il ne démontre pas une victoire complète ni la compatibilité de tous les navigateurs.
+  En développement Vite, aucun service worker n'est installé. Les remarques plus haut sur l'absence
+  de cache décrivent les versions précédentes et sont remplacées par cette étape.
+- Local : typecheck/ESLint client et shared, 18 tests client, build client, Prettier et HL2 réussis.
+  CI du présent push à confirmer. Les quatre victoires et les trois parcours solo restent à tester.

@@ -193,7 +193,7 @@ function applyDiplomacyOrder(
     readonly type: 'diplomacy';
     readonly player: PlayerId;
     readonly target: PlayerId;
-    readonly action: 'propose' | 'accept' | 'reject' | 'betray';
+    readonly action: 'propose' | 'accept' | 'reject' | 'notice' | 'betray';
     readonly kind?: 'nonAggression' | 'alliance';
   },
   playerIndex: number,
@@ -210,6 +210,29 @@ function applyDiplomacyOrder(
         (p.a === playerIndex && p.b === targetIndex) ||
         (p.a === targetIndex && p.b === playerIndex),
     );
+
+  if (order.action === 'notice') {
+    const pact = findPact();
+    if (!pact) return { ok: false, error: err('noPact', 'Pas de pacte en cours.') };
+    if (pact.kind !== 'nonAggression' || pact.noticeEndsAt !== undefined)
+      return {
+        ok: false,
+        error: err('invalidChoice', 'Le préavis exige un PNA sans préavis en cours.'),
+      };
+    const noticeEndsAt = m.state.turn + gameConfig.diplomacy.nonAggressionNoticeTurns;
+    m.pacts = m.pacts.map((entry) => (entry === pact ? { ...entry, noticeEndsAt } : entry));
+    m.log = [
+      ...m.log,
+      {
+        kind: 'noticeGiven',
+        turn: m.state.turn + 1,
+        by: playerIndex,
+        other: targetIndex,
+        endsAt: noticeEndsAt,
+      },
+    ];
+    return { ok: true, state: freeze(m) };
+  }
 
   if (order.action === 'betray') {
     const pact = findPact();
@@ -618,12 +641,21 @@ export function advanceTurn(
   const rejected: { order: Order; error: OrderError }[] = [];
 
   // Expiration avant les ordres et combats : aucune reconduction tacite (DÉFAUT Q88).
-  const expired = m.pacts.filter((pact) => pact.endsAt >= 0 && pact.endsAt <= state.turn);
+  const expired = m.pacts.filter(
+    (pact) =>
+      (pact.endsAt >= 0 && pact.endsAt <= state.turn) ||
+      (pact.noticeEndsAt !== undefined && pact.noticeEndsAt <= state.turn),
+  );
   m.pacts = m.pacts.filter((pact) => !expired.includes(pact));
   m.log = [
     ...m.log,
     ...expired.map((pact) => ({
-      kind: 'pactExpired' as const,
+      kind:
+        pact.noticeEndsAt !== undefined &&
+        pact.noticeEndsAt <= state.turn &&
+        pact.noticeEndsAt <= pact.endsAt
+          ? ('noticeEnded' as const)
+          : ('pactExpired' as const),
       turn: state.turn + 1,
       a: pact.a,
       b: pact.b,

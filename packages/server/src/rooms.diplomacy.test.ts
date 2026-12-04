@@ -55,6 +55,23 @@ describe('Diplomatie et communication V2', () => {
     expect(h.game(c).diplomacy.betrayals[0]).toBe(1);
   });
 
+  it('S5 : préavis envoyé au serveur, public et résolu sans trahison', () => {
+    const { h, a, b, c, aId, bId } = start();
+    h.send(a, { type: 'proposePact', to: bId, pact: 'nonAggression' });
+    h.advance(TURN_MS);
+    h.send(b, { type: 'answerPact', from: aId, accept: true });
+    h.advance(TURN_MS);
+    h.send(a, { type: 'breakPact', with: bId, mode: 'notice' });
+    expect(h.last(a, 'order')?.result).toBe('accepted');
+    h.advance(TURN_MS);
+    expect(h.game(c).diplomacy.pacts[0]?.noticeEndsAt).toBeDefined();
+    h.advance(TURN_MS);
+    expect(h.game(c).diplomacy.pacts).toHaveLength(1);
+    h.advance(TURN_MS);
+    expect(h.game(c).diplomacy.pacts).toHaveLength(0);
+    expect(h.game(c).diplomacy.betrayals[0]).toBe(0);
+  });
+
   it('S2 : messages et réactions sont immédiats, privés si destinataire, et limités par joueur', () => {
     const { h, a, b, c, bId } = start();
     h.send(a, { type: 'say', phrase: 'thanks', to: bId });

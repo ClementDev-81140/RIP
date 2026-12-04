@@ -355,6 +355,7 @@ function diplomacyView(diplomacy: DiplomacyState, index: number): DiplomacyView 
       kind: pact.kind,
       sinceTurn: pact.since + 1,
       lastTurn: pact.endsAt,
+      ...(pact.noticeEndsAt === undefined ? {} : { noticeEndsAt: pact.noticeEndsAt }),
     })),
     betrayals: [...diplomacy.betrayals],
     proposals: (legacy.proposals ?? [])

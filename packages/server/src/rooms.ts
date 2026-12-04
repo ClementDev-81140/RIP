@@ -865,7 +865,12 @@ export class RoomManager {
           action: message.accept ? 'accept' : 'reject',
         };
       case 'breakPact':
-        return { type: 'diplomacy', player: playerId, target: message.with, action: 'betray' };
+        return {
+          type: 'diplomacy',
+          player: playerId,
+          target: message.with,
+          action: message.mode ?? 'betray',
+        };
       default:
         throw new Error('ordre inconnu');
     }
@@ -1112,8 +1117,8 @@ export class RoomManager {
       case 'split':
         return { type: 'split', battalion: order.battalion, share: order.share };
       case 'diplomacy':
-        if (order.action === 'betray') {
-          return { type: 'breakPact', with: order.target };
+        if (order.action === 'betray' || order.action === 'notice') {
+          return { type: 'breakPact', with: order.target, mode: order.action };
         }
         if (order.action === 'accept' || order.action === 'reject') {
           return { type: 'answerPact', from: order.target, accept: order.action === 'accept' };

@@ -166,3 +166,39 @@ describe('Durée des pactes V2', () => {
     expect(viewFor(map, state, C).log.some((event) => event.kind === 'pactExpired')).toBe(true);
   });
 });
+
+describe('Sortie loyale du PNA', () => {
+  it('D5 : préavis unilatéral de deux tours avant la fin, sans trahison', () => {
+    const proposed = must(
+      applyOrder(map, game(), {
+        type: 'diplomacy',
+        player: A,
+        target: B,
+        action: 'propose',
+        kind: 'nonAggression',
+      }),
+    ).state;
+    const signed = must(
+      applyOrder(map, proposed, { type: 'diplomacy', player: B, target: A, action: 'accept' }),
+    ).state;
+    let state = must(
+      applyOrder(map, signed, { type: 'diplomacy', player: A, target: B, action: 'notice' }),
+    ).state;
+    expect(state.diplomacy.pacts[0]?.noticeEndsAt).toBe(
+      state.turn + gameConfig.diplomacy.nonAggressionNoticeTurns,
+    );
+    expect(
+      applyOrder(map, state, { type: 'diplomacy', player: B, target: A, action: 'notice' }).ok,
+    ).toBe(false);
+    for (let i = 0; i < gameConfig.diplomacy.nonAggressionNoticeTurns; i++) {
+      state = advanceTurn(map, state, []).state;
+      expect(state.diplomacy.pacts).toHaveLength(1);
+    }
+    state = advanceTurn(map, state, []).state;
+    expect(state.diplomacy.pacts).toHaveLength(0);
+    expect(state.diplomacy.betrayals).toEqual([0, 0, 0]);
+    expect(state.diplomacy.betrayalPenalties).toHaveLength(0);
+    expect(state.log.some((entry) => entry.kind === 'noticeGiven')).toBe(true);
+    expect(state.log.some((entry) => entry.kind === 'noticeEnded')).toBe(true);
+  });
+});

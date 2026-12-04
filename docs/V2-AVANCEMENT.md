@@ -227,3 +227,13 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 - Local : typecheck client/shared, ESLint client/shared, Prettier, 91 tests ciblés et build client
   réussis. Vérification complète monorepo uniquement en CI. Sorties loyales, préavis et reconduite
   des bataillons restent à implémenter et tester avant de démarrer le morceau 5.
+
+### Revue demandée : préavis de PNA (deuxième étape)
+
+- CI `47371274779` verte sur `ce8244a`. Le préavis unilatéral de PNA est désormais transmis par
+  le protocole et le serveur ; il protège deux résolutions, est public et prend fin sans malus.
+  Le client affiche son échéance et distingue le bouton loyal de la trahison. D5 teste la durée
+  et S5 le parcours serveur. L'expiration normale peut intervenir plus tôt que le préavis.
+- Local : typecheck client/shared, ESLint client/shared et serveur ciblé, Prettier, 93 tests ciblés
+  et build client réussis ; CI du présent push à vérifier. Reste le passage unilatéral d'alliance
+  en PNA, avec délai et reconduite des bataillons, avant les morceaux suivants.

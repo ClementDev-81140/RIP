@@ -162,6 +162,8 @@ export interface Pact {
   readonly since: number;
   /** Tour d'état à partir duquel le pacte expire, avant la prochaine résolution. */
   readonly endsAt: number;
+  /** Échéance anticipée du préavis, s’il existe. */
+  readonly noticeEndsAt?: number;
 }
 
 export interface DiplomacyState {
@@ -219,6 +221,14 @@ export type PublicEvent =
       readonly pact: 'nonAggression' | 'alliance';
     }
   | { readonly kind: 'pactExpired'; readonly turn: number; readonly a: number; readonly b: number }
+  | {
+      readonly kind: 'noticeGiven';
+      readonly turn: number;
+      readonly by: number;
+      readonly other: number;
+      readonly endsAt: number;
+    }
+  | { readonly kind: 'noticeEnded'; readonly turn: number; readonly a: number; readonly b: number }
   | {
       readonly kind: 'betrayal';
       readonly turn: number;
@@ -395,7 +405,7 @@ export interface DiplomacyOrder {
   readonly type: 'diplomacy';
   readonly player: PlayerId;
   readonly target: PlayerId;
-  readonly action: 'propose' | 'accept' | 'reject' | 'betray';
+  readonly action: 'propose' | 'accept' | 'reject' | 'notice' | 'betray';
   readonly kind?: 'nonAggression' | 'alliance';
 }
 

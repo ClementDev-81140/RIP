@@ -61,6 +61,10 @@ function eventText(event: PublicEvent, client: RoomClient): string {
       return `${playerName(client, event.a)} et ${playerName(client, event.b)} signent ${event.pact === 'alliance' ? 'une alliance' : 'un PNA'}.`;
     case 'pactExpired':
       return `Le pacte entre ${playerName(client, event.a)} et ${playerName(client, event.b)} arrive à échéance.`;
+    case 'noticeGiven':
+      return `${playerName(client, event.by)} donne un préavis à ${playerName(client, event.other)}.`;
+    case 'noticeEnded':
+      return `Le préavis du pacte entre ${playerName(client, event.a)} et ${playerName(client, event.b)} est terminé.`;
     case 'betrayal':
       return `${playerName(client, event.traitor)} trahit ${playerName(client, event.victim)}.`;
     case 'thresholdAlert':
@@ -120,6 +124,9 @@ export function Communications({ client, zone }: { client: RoomClient; zone: num
                   {pact && ` · échéance après le tour ${String(pact.lastTurn)}`} · trahisons :{' '}
                   {player.betrayals}
                 </p>
+                {pact?.noticeEndsAt !== undefined && (
+                  <p>Préavis : fin après le tour {pact.noticeEndsAt}.</p>
+                )}
                 {incoming && (
                   <div>
                     <p>
@@ -178,6 +185,18 @@ export function Communications({ client, zone }: { client: RoomClient; zone: num
                     >
                       Proposer une alliance
                     </button>
+                    {pact?.kind === 'nonAggression' && pact.noticeEndsAt === undefined && (
+                      <button
+                        disabled={disabled}
+                        type="button"
+                        className="rounded bg-neutral-700 px-2 py-1"
+                        onClick={() => {
+                          client.send({ type: 'breakPact', with: player.id, mode: 'notice' });
+                        }}
+                      >
+                        Rompre avec préavis
+                      </button>
+                    )}
                     {pact && (
                       <button
                         disabled={disabled}

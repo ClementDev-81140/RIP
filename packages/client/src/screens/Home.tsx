@@ -281,18 +281,52 @@ export function Home({ client }: { client: RoomClient }) {
             Lancer en solo hors ligne
           </button>
         )}
-        {client.localSave && (
-          <button
-            type="button"
-            onClick={() => {
-              client.resumeOffline();
-            }}
-            className="rounded-lg bg-neutral-700 px-4 py-2 font-semibold"
-          >
-            Reprendre le solo hors ligne
-          </button>
-        )}
       </section>
+
+      {(client.savedGames.length > 0 || client.localSave) && (
+        <section className="rounded-xl bg-neutral-900/60 p-4">
+          <h2 className="font-semibold">Mes parties</h2>
+          {client.localSave && (
+            <button
+              type="button"
+              className="mt-2 rounded bg-neutral-700 px-3 py-2"
+              onClick={() => {
+                client.resumeOffline();
+              }}
+            >
+              Reprendre le solo hors ligne
+            </button>
+          )}
+          <ul>
+            {client.savedGames.map((game) => (
+              <li key={game.roomId} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <span>
+                  {game.name} · {game.map} · {MODE_LABELS[game.mode]}
+                </span>
+                <button
+                  type="button"
+                  disabled={client.status !== 'online'}
+                  className="rounded bg-emerald-700 px-2 py-1 disabled:opacity-50"
+                  onClick={() => {
+                    client.resumeGame(game);
+                  }}
+                >
+                  Reprendre
+                </button>
+                <button
+                  type="button"
+                  className="rounded bg-neutral-700 px-2 py-1"
+                  onClick={() => {
+                    client.forgetGame(game.roomId);
+                  }}
+                >
+                  Oublier
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="flex items-end gap-2 rounded-xl bg-neutral-900/60 p-4">
         <label className="flex flex-1 flex-col gap-1 text-sm">

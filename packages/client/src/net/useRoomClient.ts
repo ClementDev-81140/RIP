@@ -17,6 +17,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { socketTransport, type Transport } from './transport.ts';
 import { orderErrorText } from './orderTexts.ts';
+import { loadGames, rememberGame, forgetGame, type SavedGame } from './sessions.ts';
 import {
   clearLocalSave,
   hasLocalSave,
@@ -71,6 +72,9 @@ export interface RoomClient {
   readonly local: boolean;
   readonly paused: boolean;
   readonly localSave: boolean;
+  readonly savedGames: readonly SavedGame[];
+  resumeGame(game: SavedGame): void;
+  forgetGame(roomId: string): void;
   startOffline(message: Extract<ClientMessage, { type: 'createSolo' }>): void;
   resumeOffline(): void;
   togglePause(): void;
@@ -118,6 +122,14 @@ export function useRoomClient(): RoomClient {
   const chatId = useRef(1);
   const transportRef = useRef<Transport | null>(null);
   const localRef = useRef<LocalServer | null>(null);
+  const sessionRef = useRef<{ roomId: string; token: string; playerId: PlayerId } | null>(null);
+  const [savedGames, setSavedGames] = useState<SavedGame[]>(() => {
+    try {
+      return loadGames(localStorage);
+    } catch {
+      return [];
+    }
+  });
   const [local, setLocal] = useState(false);
   const [paused, setPaused] = useState(false);
   const [localSave, setLocalSave] = useState(() => {
@@ -131,6 +143,11 @@ export function useRoomClient(): RoomClient {
   const handleMessage = useCallback((message: ServerMessage) => {
     switch (message.type) {
       case 'session':
+        sessionRef.current = {
+          roomId: message.roomId,
+          token: message.token,
+          playerId: message.playerId,
+        };
         if (localRef.current) {
           try {
             saveLocalSession(localStorage, { roomId: message.roomId, token: message.token });
@@ -147,9 +164,33 @@ export function useRoomClient(): RoomClient {
         setRoomId(message.roomId);
         setToken(message.token);
         break;
-      case 'room':
+      case 'room': {
         setRoom(message.room);
+        const session = sessionRef.current;
+        const player = message.room.players.find((p) => p.id === session?.playerId);
+        if (!localRef.current && session && player) {
+          try {
+            setSavedGames(
+              rememberGame(localStorage, {
+                roomId: session.roomId,
+                token: session.token,
+                name: player.name,
+                map: message.room.map,
+                mode: message.room.mode,
+                savedAt: Date.now(),
+              }),
+            );
+          } catch {
+            setNotice({
+              id: noticeId.current++,
+              text: 'Impossible de mémoriser cette partie.',
+              tone: 'error',
+            });
+          }
+        }
+
         break;
+      }
       case 'game':
         setGame({
           view: message.view,
@@ -291,6 +332,9 @@ export function useRoomClient(): RoomClient {
   const returnHome = useCallback(() => {
     localRef.current?.dispose();
     localRef.current = null;
+    transportRef.current?.close();
+    transportRef.current = null;
+    sessionRef.current = null;
     setLocal(false);
     setPaused(false);
     setGame(null);
@@ -311,6 +355,21 @@ export function useRoomClient(): RoomClient {
       message: handleMessage,
     });
   }, [handleMessage]);
+
+  const resumeGame = useCallback((game: SavedGame) => {
+    transportRef.current?.send({ type: 'resume', roomId: game.roomId, token: game.token });
+  }, []);
+  const removeGame = useCallback((roomId: string) => {
+    try {
+      setSavedGames(forgetGame(localStorage, roomId));
+    } catch {
+      setNotice({
+        id: noticeId.current++,
+        text: 'Impossible de modifier la liste des parties.',
+        tone: 'error',
+      });
+    }
+  }, []);
 
   const send = useCallback((message: ClientMessage) => {
     if (localRef.current) localRef.current.send(message);
@@ -353,6 +412,9 @@ export function useRoomClient(): RoomClient {
     local,
     paused,
     localSave,
+    savedGames,
+    resumeGame,
+    forgetGame: removeGame,
     startOffline,
     resumeOffline,
     togglePause,

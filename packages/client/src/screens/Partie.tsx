@@ -139,6 +139,17 @@ export function Partie({ client }: { client: RoomClient }) {
           </button>
         </div>
       )}
+      {!client.local && (
+        <button
+          type="button"
+          className="absolute left-2 top-20 rounded bg-neutral-700 p-2 text-xs"
+          onClick={() => {
+            client.returnHome();
+          }}
+        >
+          Accueil
+        </button>
+      )}
       <Communications client={client} zone={selectedZone} />
       <ZonePanel
         map={loadMap(catalogId)}

@@ -686,7 +686,7 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).
 
-### Q88. Durée et échéance des pactes en V2
+### Q93. Durée et échéance des pactes en V2
 
 - **GDD v2** : les propositions durent trois tours ; aucun passage ne chiffre la durée d'un pacte
   signé ni ne prévoit sa reconduction. La reconduite mentionnée en sortie d'alliance concerne les
@@ -698,7 +698,7 @@ Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense
   pacte nécessite une nouvelle proposition et acceptation. Ce défaut numérique reste à confirmer.
 - **Statut** : défaut de 12 tours accepté par le propriétaire ; expiration sans reconduction tranchée.
 
-### Q89. Cas limites diplomatiques V2 reportés
+### Q94. Cas limites diplomatiques V2 reportés
 
 - **GDD v2** : un PNA signé en pleine bataille sépare les bataillons sans tir de poursuite ; le
   partenaire d'un joueur inactif peut quitter son pacte immédiatement et sans malus.

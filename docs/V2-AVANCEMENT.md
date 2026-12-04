@@ -218,7 +218,7 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 ### Revue demandée : durée des pactes (première étape)
 
 - Le GDD ne fixe ni durée de pacte ni renouvellement ; le propriétaire a choisi une durée fixe,
-  avec expiration et sans reconduction. Q88 documente le défaut numérique provisoire de 12 tours,
+  avec expiration et sans reconduction. Q93 documente le défaut numérique provisoire de 12 tours,
   configurable, à confirmer. Les 3 tours concernent seulement la proposition.
 - Expiration avant la résolution qui suit les 12 tours protégés, sans pénalité, avec événement
   public et échéance affichée. Test numéroté D4 : durée, expiration, absence de renouvellement et
@@ -263,7 +263,7 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 
 ## Morceau 5 — premier palier solo contre bots
 
-- CI `47372973783` verte sur `30cacb9`. Q88 confirme le défaut de 12 tours accepté ; Q89 reporte
+- CI `47372973783` verte sur `30cacb9`. Q93 confirme le défaut de 12 tours accepté ; Q94 reporte
   explicitement cessez-le-feu et sortie pour inactivité, avec les défauts Q70/Q79 non implémentés.
 - Solo en ligne : identifiants et couleurs uniques pour le joueur et les bots, début dès que le
   joueur a choisi sa position, attribution des positions restantes et respect de la capacité de
@@ -297,3 +297,15 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   hors ligne installable. Réglages, liste complète « Mes parties », robots plus complets et victoire
   restent à faire. Local : typecheck client/shared, ESLint client/shared et serveur ciblé, 21 tests
   ciblés et build client réussis ; CI du présent push à confirmer.
+
+### Mes parties
+
+- CI `47411988889` verte sur `d579e14`. L'accueil liste les salons en ligne mémorisés dans le
+  navigateur (huit au plus), permet de les reprendre ou de les oublier, et présente la reprise du
+  solo local. Retour à l'accueil sans abandonner la partie ; MP1 couvre mémorisation et oubli.
+  Playwright a repris une partie solo en ligne après rechargement, avec damier affiché. Les salons
+  en mémoire sur un serveur sans base restent perdus si ce serveur redémarre ; supprimer de la
+  liste n'abandonne pas le salon. Local : typecheck/ESLint client et shared, Prettier, 17 tests
+  ciblés et build client réussis ; CI du présent push à confirmer.
+- Les numéros des questions diplomatiques passent de Q88/Q89 à Q93/Q94 pour éviter la collision
+  avec les références existantes aux cartes dans le code ; les valeurs et décisions sont inchangées.

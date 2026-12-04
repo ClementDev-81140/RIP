@@ -693,7 +693,7 @@ export function advanceTurn(
   const m = toMutable(state);
   const rejected: { order: Order; error: OrderError }[] = [];
 
-  // Expiration avant les ordres et combats : aucune reconduction tacite (DÉFAUT Q88).
+  // Expiration avant les ordres et combats : aucune reconduction tacite (DÉFAUT Q93).
   const expired = m.pacts.filter(
     (pact) =>
       (pact.endsAt >= 0 && pact.endsAt <= state.turn) ||

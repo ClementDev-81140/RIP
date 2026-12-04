@@ -77,6 +77,7 @@ interface Mutable {
     hqZone: number;
     lastStand: number;
     dominationTurns: number;
+    victoryPoints: number;
     eliminatedTurn: number;
     startIndex: number;
   }[];
@@ -117,6 +118,7 @@ function toMutable(state: GameState): Mutable {
       hqZone: p.hqZone,
       lastStand: p.lastStand,
       dominationTurns: p.dominationTurns ?? 0,
+      victoryPoints: p.victoryPoints ?? 0,
       eliminatedTurn: p.eliminatedTurn,
       startIndex: p.startIndex,
     })),
@@ -754,6 +756,7 @@ export function advanceTurn(
   applyReinforcements(map, m);
   // GDD v2 « Victoire et fin de partie » : douze tours consécutifs au seuil, jamais cumulés.
   updateDomination(map, m);
+  accumulateVictoryPoints(map, m);
   const outcome = checkVictory(map, m, state.turn + 1);
 
   for (let i = 0; i < m.players.length; i++) {
@@ -1261,21 +1264,41 @@ function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | 
   }
   // 4. Points de victoire.
   for (let p = 0; p < numPlayers; p++) {
-    const pts = victoryPoints(m, p);
+    const pts = at(m.players, p).victoryPoints;
     const target = victoryTarget(map);
-    if (pts >= target) return makeOutcome(m, p, 'victoryPoints', turn);
+    if (target > 0 && pts >= target) return makeOutcome(m, p, 'victoryPoints', turn);
   }
   return null;
 }
 
-/** Cible de points de victoire : 25 × somme des points par tour des lieux (GDD v2 « Points »). */
+/** Barème des lieux de la carte ; les QG sont comptés séparément. */
+function placeVictoryPoints(type: SimZoneMap['places'][number]['type']): number {
+  return type === 'hq' ? 0 : gameConfig.v2.victory.placePoints[type];
+}
+
+/** Cible : 25 × somme des lieux de la carte, sans compter les QG (GDD v2 « Points de victoire »). */
 function victoryTarget(map: SimZoneMap): number {
-  const pointsByType = gameConfig.v2.victory.placePoints;
-  let total = 0;
+  return Math.ceil(
+    map.places.reduce((sum, place) => sum + placeVictoryPoints(place.type), 0) *
+      gameConfig.v2.victory.targetMultiple,
+  );
+}
+
+/** Ajoute les points des lieux et QG adverses tenus et reliés après la résolution du tour. */
+function accumulateVictoryPoints(map: SimZoneMap, m: Mutable): void {
   for (const place of map.places) {
-    total += pointsByType[place.type as keyof typeof pointsByType];
+    const owner = (m.owner[place.zone] ?? 0) - 1;
+    if (owner >= 0 && owner < m.players.length && m.cutTurns[place.zone] === 0) {
+      at(m.players, owner).victoryPoints += placeVictoryPoints(place.type);
+    }
   }
-  return Math.ceil(total * gameConfig.v2.victory.targetMultiple);
+  for (let p = 0; p < m.players.length; p++) {
+    const hq = at(m.players, p).hqZone;
+    const owner = (m.owner[hq] ?? 0) - 1;
+    if (owner >= 0 && owner < m.players.length && owner !== p && m.cutTurns[hq] === 0) {
+      at(m.players, owner).victoryPoints += gameConfig.v2.victory.placePoints.enemyHq;
+    }
+  }
 }
 
 function countZones(m: Mutable, playerId: PlayerId): number {
@@ -1290,17 +1313,6 @@ function hasBattalion(m: Mutable, playerId: PlayerId): boolean {
   return m.battalions.some((b) => b.owner === idx && totalMen(b.men as Composition) > 0);
 }
 
-function victoryPoints(m: Mutable, playerIndex: number): number {
-  let pts = 0;
-  const pointsByType = gameConfig.v2.victory.placePoints;
-  for (const g of m.garrisons) {
-    if (m.owner[g.zone] === playerIndex + 1 && m.cutTurns[g.zone] === 0) {
-      pts += pointsByType[g.type as keyof typeof pointsByType];
-    }
-  }
-  return pts;
-}
-
 function makeOutcome(
   m: Mutable,
   playerIndex: number,
@@ -1312,7 +1324,7 @@ function makeOutcome(
     rank: i + 1,
     zoneShare: m.owner.filter((o) => o === i + 1).length / Math.max(1, m.owner.length),
     hqs: 0,
-    victoryPoints: victoryPoints(m, i),
+    victoryPoints: p.victoryPoints,
     eliminatedTurn: p.eliminatedTurn,
   }));
   return { winner: playerIndex, reason, turn, ranking };

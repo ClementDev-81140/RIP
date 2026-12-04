@@ -332,6 +332,7 @@ function defaultRanking(state: GameState, map: SimZoneMap): RankingEntry[] {
     zoneShare: zoneShareOf(state, map, i),
     zones: zoneCountOf(state, map, i),
     eliminatedTurn: player.eliminatedTurn,
+    victoryPoints: player.victoryPoints ?? 0,
   }));
   entries.sort((a, b) => b.zones - a.zones || a.eliminatedTurn - b.eliminatedTurn);
   return entries.map((entry, rank) => ({
@@ -339,7 +340,7 @@ function defaultRanking(state: GameState, map: SimZoneMap): RankingEntry[] {
     rank: rank + 1,
     zoneShare: entry.zoneShare,
     hqs: 0,
-    victoryPoints: 0,
+    victoryPoints: entry.victoryPoints,
     eliminatedTurn: entry.eliminatedTurn,
   }));
 }

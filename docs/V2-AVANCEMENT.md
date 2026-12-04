@@ -351,3 +351,17 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   CI de ce push à confirmer. Les points cumulés, simulations des quatre victoires et parcours solo
   jusqu'à victoire restent à faire ; l'ancien test d'intégration qui accepte une limite de 200 tours
   sans issue ne démontre pas une victoire.
+
+### Victoire — points cumulés
+
+- CI `47419421896` verte sur `2e30700`. GDD v2 « Points de victoire » : à chaque résolution,
+  les lieux et QG adverses tenus et reliés rapportent les valeurs de `gameConfig.v2.victory` ;
+  la cible vaut 25 fois le total des lieux, sans QG. V2-PTS1 vérifie les quatre types de lieux,
+  le QG adverse, le lieu isolé, le cumul sauvegardé, la cible 400 et la victoire au vingtième
+  tour dans un état de test préparé. V2-PTS2 couvre l'absence d'ancien compteur et une carte sans
+  lieu (pas de victoire automatique à zéro). Sur une ancienne sauvegarde, les points antérieurs
+  ne peuvent pas être reconstruits : le cumul démarre à zéro après la mise à jour.
+- Les points figurent dans le classement transmis ; le classement par limite de tours n'est pas
+  encore départagé selon tous les critères du GDD. Typecheck/ESLint client/shared, 98 tests
+  client/shared, build client et Prettier réussis ; V2-PTS2 réussit aussi séparément. CI de ce
+  push à confirmer. Les simulations de bout en bout et parcours solo restent à faire.

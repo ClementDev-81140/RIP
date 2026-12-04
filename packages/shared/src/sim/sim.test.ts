@@ -387,3 +387,104 @@ describe('simulation V2 : durée de domination', () => {
     expect(current.players[0]?.dominationTurns).toBe(12);
   });
 });
+
+describe('simulation V2 : points de victoire', () => {
+  it('V2-PTS1 : lieux et QG adverse reliés cumulés, lieu coupé ignoré et cible à 25 fois les lieux', () => {
+    const baseMap = testMap();
+    const result = createGame(
+      baseMap,
+      [
+        { id: P1, startIndex: 0 },
+        { id: P2, startIndex: 1 },
+        { id: 'p3' as PlayerId, startIndex: 2 },
+      ],
+      42,
+    );
+    if (!result.ok) throw new Error(result.error.message);
+    const state = result.state;
+    const ownHq = must(state.players[0], 'joueur absent').hqZone;
+    const capturedHq = must(state.players[1], 'joueur absent').hqZone;
+    const thirdHq = must(state.players[2], 'joueur absent').hqZone;
+    const passable = baseMap.passable.slice();
+    passable[thirdHq] = 0;
+    const path = must(
+      findPath({ ...baseMap, passable }, ownHq, capturedHq, 'infantry'),
+      'chemin absent',
+    );
+    const network = new Set([ownHq, ...path]);
+    const cut = Array.from({ length: baseMap.size }, (_, z) => z).find((z) => {
+      const far = [...network, thirdHq].every(
+        (hq) =>
+          Math.abs((z % baseMap.width) - (hq % baseMap.width)) +
+            Math.abs(Math.floor(z / baseMap.width) - Math.floor(hq / baseMap.width)) >
+          1,
+      );
+      return baseMap.passable[z] === 1 && far && !state.garrisons.some((g) => g.zone === z);
+    });
+    expect(cut).toBeDefined();
+    const isolated = must(cut, 'zone isolée absente');
+    const place = (zone: number, type: 'hamlet' | 'village' | 'town' | 'vaour') => ({
+      zone,
+      type,
+      name: type,
+      cell: 0,
+    });
+    const map = {
+      ...baseMap,
+      places: [
+        place(ownHq, 'hamlet'),
+        place(ownHq, 'village'),
+        place(ownHq, 'town'),
+        place(ownHq, 'vaour'),
+        place(isolated, 'hamlet'),
+      ],
+    };
+    const owner = Array.from({ length: map.size }, (_, z) =>
+      network.has(z) || z === isolated ? 1 : z === thirdHq ? 3 : 0,
+    );
+    let current: GameState = {
+      ...state,
+      owner,
+      zoneState: owner.map((o) => (o === 0 ? 'neutral' : 'owned')),
+    };
+    const perTurn =
+      gameConfig.v2.victory.placePoints.hamlet +
+      gameConfig.v2.victory.placePoints.village +
+      gameConfig.v2.victory.placePoints.town +
+      gameConfig.v2.victory.placePoints.vaour +
+      gameConfig.v2.victory.placePoints.enemyHq;
+    const target =
+      (perTurn -
+        gameConfig.v2.victory.placePoints.enemyHq +
+        gameConfig.v2.victory.placePoints.hamlet) *
+      gameConfig.v2.victory.targetMultiple;
+    expect(perTurn).toBe(20);
+    expect(target).toBe(400);
+    for (let turn = 1; turn < target / perTurn; turn++) {
+      current = advanceTurn(map, current, []).state;
+      expect(current.outcome).toBeNull();
+      expect(current.players[0]?.victoryPoints).toBe(turn * perTurn);
+      if (turn === 2) current = JSON.parse(JSON.stringify(current)) as GameState;
+    }
+    current = advanceTurn(map, current, []).state;
+    expect(current.players[0]?.victoryPoints).toBe(target);
+    expect(current.outcome?.reason).toBe('victoryPoints');
+    expect(current.outcome?.winner).toBe(0);
+    expect(current.outcome?.ranking[0]?.victoryPoints).toBe(target);
+  });
+});
+
+it('V2-PTS2 : sauvegarde antérieure sans compteur et carte sans lieu ne gagnent pas à zéro point', () => {
+  const { map, state } = newGame();
+  const legacy: GameState = {
+    ...state,
+    players: state.players.map((player) => {
+      const copy = { ...player };
+      delete copy.victoryPoints;
+      return copy;
+    }),
+  };
+  const next = advanceTurn({ ...map, places: [] }, legacy, []).state;
+  expect(next.outcome).toBeNull();
+  expect(next.players.map((player) => player.victoryPoints)).toEqual([0, 0]);
+});

@@ -69,6 +69,7 @@ export function createGame(
       hqZone,
       lastStand: -1,
       dominationTurns: 0,
+      victoryPoints: 0,
       eliminatedTurn: -1,
       startIndex: at(players, i).startIndex,
     });

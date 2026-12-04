@@ -150,6 +150,8 @@ export interface PlayerState {
   readonly lastStand: number;
   /** Tours consécutifs à au moins 60 % des zones franchissables (absent dans les anciennes sauvegardes). */
   readonly dominationTurns?: number;
+  /** Points de victoire accumulés en fin de tour ; zéro pour une sauvegarde antérieure. */
+  readonly victoryPoints?: number;
   /** Tour où le joueur a été éliminé, -1 s'il est encore en jeu. */
   readonly eliminatedTurn: number;
   /** Position de départ choisie (index dans `SimZoneMap.startPositions`), -1 si non choisie. */

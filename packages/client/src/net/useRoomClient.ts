@@ -15,6 +15,7 @@ import {
 } from '@rip/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { socketTransport, type Transport } from './transport.ts';
+import { orderErrorText } from './orderTexts.ts';
 
 export interface GameState {
   readonly view: GameView;
@@ -65,14 +66,18 @@ export interface RoomClient {
 }
 
 /** Construit un ordre de déplacement V2 (message client, sans `player`). */
-export function moveOrder(battalion: number, destination: number): ClientMessage {
+export function moveOrder(
+  battalion: number,
+  destination: number,
+  fleeThreshold: number,
+): ClientMessage {
   return {
     type: 'move',
     battalion,
     destination,
     waypoints: [],
     arrivalPosture: 'hold',
-    fleeThreshold: 0.4,
+    fleeThreshold,
   };
 }
 
@@ -124,8 +129,19 @@ export function useRoomClient(): RoomClient {
           ),
         );
         break;
+      case 'order':
+        setNotice({
+          id: noticeId.current++,
+          text: message.result === 'accepted' ? 'Ordre accepté.' : orderErrorText(message.code),
+          tone: message.result === 'accepted' ? 'info' : 'error',
+        });
+        break;
       case 'error':
-        setNotice({ id: noticeId.current++, text: message.code, tone: 'error' });
+        setNotice({
+          id: noticeId.current++,
+          text: 'Le serveur a refusé la demande.',
+          tone: 'error',
+        });
         break;
       default:
         break;

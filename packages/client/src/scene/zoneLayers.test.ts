@@ -7,6 +7,7 @@ import {
   neighborsOf,
   visibleZones,
   zoneColor,
+  zoneAtPoint,
   zoneOrigin,
   ZONE_COLORS,
   type DamierMetrics,
@@ -56,6 +57,14 @@ describe('rendu du damier de zones', () => {
     expect(isSameTerrain(map, 0, 1)).toBe(false); // plain / forest
     expect(isSameTerrain(map, 0, 3)).toBe(false); // plain / forest
     expect(isSameTerrain(map, 0, 2)).toBe(true); // plain / plain
+  });
+
+  it('repère les cases et ignore les marges et les interstices', () => {
+    expect(zoneAtPoint(2, 2, 3, metrics, 48)).toBe(0);
+    expect(zoneAtPoint(54, 54, 3, metrics, 48)).toBe(4);
+    expect(zoneAtPoint(1, 2, 3, metrics, 48)).toBeNull();
+    expect(zoneAtPoint(50, 54, 3, metrics, 48)).toBeNull();
+    expect(zoneAtPoint(152, 54, 3, metrics, 48)).toBeNull();
   });
 
   it(`calcule l'origine pixel d'une zone`, () => {

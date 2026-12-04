@@ -64,6 +64,25 @@ export function zoneOrigin(
   };
 }
 
+/** Retrouve une case depuis les coordonnées locales du damier ; les interstices ne sont pas des cases. */
+export function zoneAtPoint(
+  x: number,
+  y: number,
+  zoneCount: number,
+  metrics: DamierMetrics,
+  cell: number,
+): number | null {
+  const pitch = cell + metrics.gap;
+  const dx = x - metrics.gap;
+  const dy = y - metrics.gap;
+  if (dx < 0 || dy < 0 || pitch <= 0) return null;
+  const column = Math.floor(dx / pitch);
+  const row = Math.floor(dy / pitch);
+  if (column >= zoneCount || row >= zoneCount || dx % pitch >= cell || dy % pitch >= cell)
+    return null;
+  return row * zoneCount + column;
+}
+
 /** Les 4 voisins d'une zone (pas de diagonale, GDD v2 « Carte et damier »). */
 export function neighborsOf(index: number, zoneCount: number): readonly number[] {
   const zx = index % zoneCount;

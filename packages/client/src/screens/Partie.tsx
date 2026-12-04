@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ZoneScene } from '../scene/ZoneScene.ts';
 import { loadMap } from '../maps.ts';
 import { type RoomClient } from '../net/useRoomClient.ts';
+import { orderErrorText } from '../net/orderTexts.ts';
+import { ZonePanel } from './ZonePanel.tsx';
 
 function formatRemaining(ms: number | null): string {
   if (ms === null) return '—';
@@ -24,6 +26,8 @@ export function Partie({ client }: { client: RoomClient }) {
   const mapIdRef = useRef<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [sceneError, setSceneError] = useState(false);
+  const [selectedZone, setSelectedZone] = useState<number | null>(null);
+  const [selectedBattalion, setSelectedBattalion] = useState<number | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -42,7 +46,7 @@ export function Partie({ client }: { client: RoomClient }) {
     const element = hostRef.current;
     const mapId = mapIdRef.current;
     if (element === null || mapId === null) return;
-    const scene = new ZoneScene({ map: loadMap(mapId as MapId) });
+    const scene = new ZoneScene({ map: loadMap(mapId as MapId), onSelectZone: setSelectedZone });
     sceneRef.current = scene;
     let active = true;
     void scene.mount(element).catch(() => {
@@ -59,6 +63,21 @@ export function Partie({ client }: { client: RoomClient }) {
   useEffect(() => {
     if (game !== null) sceneRef.current?.setGameView(game.view);
   }, [game]);
+
+  useEffect(() => {
+    sceneRef.current?.setSelectedZone(selectedZone);
+  }, [selectedZone]);
+
+  useEffect(() => {
+    const battalion = game?.view.battalions.find((item) => item.id === selectedBattalion);
+    const pending = game?.pending.find(
+      (item) => item.type === 'move' && item.battalion === selectedBattalion,
+    );
+    sceneRef.current?.setPath(
+      battalion?.zone ?? null,
+      pending?.type === 'move' ? pending.path : (battalion?.path ?? []),
+    );
+  }, [game, selectedBattalion]);
 
   if (game === null) return null;
 
@@ -78,12 +97,28 @@ export function Partie({ client }: { client: RoomClient }) {
         <span>Prochain tour : {formatRemaining(remaining ?? game.nextTurnInMs)}</span>
         <span>Ordres en attente : {game.pending.length}</span>
         {game.rejected.length > 0 && (
-          <span className="text-red-400">Refusés : {game.rejected.join(', ')}</span>
+          <span className="text-red-400">{game.rejected.map(orderErrorText).join(' ')}</span>
         )}
       </div>
 
+      <ZonePanel
+        map={loadMap(game.view.mapId as MapId)}
+        view={game.view}
+        client={client}
+        zone={selectedZone}
+        selectedId={selectedBattalion}
+        onSelectBattalion={(id) => {
+          setSelectedBattalion(id);
+          const unit = game.view.battalions.find((battalion) => battalion.id === id);
+          if (unit !== undefined) setSelectedZone(unit.zone);
+        }}
+      />
+
       {client.notice && (
-        <div className="absolute bottom-2 left-2 rounded bg-red-900/70 px-2 py-1 text-xs text-red-100">
+        <div
+          role="status"
+          className="absolute bottom-2 left-2 rounded bg-neutral-900 px-2 py-1 text-xs text-white"
+        >
           {client.notice.text}
         </div>
       )}

@@ -4,35 +4,26 @@
  * guerre. Tout est construit une fois ; une image ne fait que refléter l'état de partie V2.
  */
 import { Application, Container, Graphics, type Container as ContainerType } from 'pixi.js';
-import type { GameView, SimZoneMap, ZoneType } from '@rip/shared';
+import { decodeRuns, type GameView, type SimZoneMap, type ZoneType } from '@rip/shared';
+import { playerColor } from '../theme.ts';
 import {
   cellPixelSize,
   fitDamier,
   isSameTerrain,
   neighborsOf,
   zoneOrigin,
+  zoneAtPoint,
   type DamierMetrics,
 } from './zoneLayers.ts';
 
 const DAME_GAP = 2;
 const DAME_CELL_BASE = 48;
 
-/** Couleur d'un camp, par index de joueur (0-7). */
-const OWNER_COLORS: Record<number, string> = {
-  0: '#c8443a',
-  1: '#3a78c8',
-  2: '#3ac848',
-  3: '#c8a23a',
-  4: '#a23ac8',
-  5: '#3ac8c8',
-  6: '#c8703a',
-  7: '#a8a8a8',
-};
-
 export interface ZoneSceneOptions {
   readonly map: SimZoneMap;
   readonly cellSize?: number;
   readonly gap?: number;
+  readonly onSelectZone?: (zone: number) => void;
 }
 
 /** Palette d'affichage (plus lisible que les couleurs brutes, fond sombre). */
@@ -55,6 +46,10 @@ export class ZoneScene {
   private readonly bordersLayer = new Container({ label: 'borders' });
   private readonly unitsLayer = new Container({ label: 'units' });
   private readonly fogLayer = new Container({ label: 'fog' });
+  private readonly ownersLayer = new Container({ label: 'owners' });
+  private readonly selectionLayer = new Container({ label: 'selection' });
+  private readonly pathLayer = new Container({ label: 'path' });
+  private readonly onSelectZone: ((zone: number) => void) | undefined;
   private readonly map: SimZoneMap;
   private readonly metrics: DamierMetrics;
   private readonly cell: number;
@@ -65,10 +60,19 @@ export class ZoneScene {
 
   constructor(options: ZoneSceneOptions) {
     this.map = options.map;
+    this.onSelectZone = options.onSelectZone;
     this.metrics = { cellSize: options.cellSize ?? DAME_CELL_BASE, gap: options.gap ?? DAME_GAP };
-    this.cell = cellPixelSize(this.map.size * this.metrics.cellSize, this.map.size, this.metrics);
-    this.originOf = (index: number) => zoneOrigin(index, this.map.size, this.metrics, this.cell);
-    this.world.addChild(this.zonesLayer, this.bordersLayer, this.unitsLayer, this.fogLayer);
+    this.cell = cellPixelSize(this.map.width * this.metrics.cellSize, this.map.width, this.metrics);
+    this.originOf = (index: number) => zoneOrigin(index, this.map.width, this.metrics, this.cell);
+    this.world.addChild(
+      this.zonesLayer,
+      this.bordersLayer,
+      this.fogLayer,
+      this.ownersLayer,
+      this.unitsLayer,
+      this.pathLayer,
+      this.selectionLayer,
+    );
     this.buildStaticLayers();
   }
 
@@ -87,6 +91,22 @@ export class ZoneScene {
     }
     this.app.stage.addChild(this.world);
     host.appendChild(this.app.canvas);
+    const canvas = this.app.canvas;
+    const onClick = (event: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const screen = this.app.renderer.screen;
+      const x = ((event.clientX - rect.left) * screen.width) / rect.width;
+      const y = ((event.clientY - rect.top) * screen.height) / rect.height;
+      const localX = (x - this.world.position.x) / this.world.scale.x;
+      const localY = (y - this.world.position.y) / this.world.scale.y;
+      const zone = zoneAtPoint(localX, localY, this.map.width, this.metrics, this.cell);
+      if (zone !== null) this.onSelectZone?.(zone);
+    };
+    canvas.addEventListener('click', onClick);
+    this.cleanups.push(() => {
+      canvas.removeEventListener('click', onClick);
+    });
     this.app.renderer.on('resize', () => {
       this.fit();
     });
@@ -97,7 +117,7 @@ export class ZoneScene {
   /** Centre le damier dans la fenêtre. */
   private fit(): void {
     const view = this.app.renderer.screen;
-    const total = this.map.size * (this.cell + this.metrics.gap) + this.metrics.gap;
+    const total = this.map.width * (this.cell + this.metrics.gap) + this.metrics.gap;
     const fitted = fitDamier(view.width, view.height, total);
     this.world.scale.set(fitted.scale);
     this.world.position.set(fitted.x, fitted.y);
@@ -112,7 +132,7 @@ export class ZoneScene {
     }
     const borders = new Graphics();
     for (let i = 0; i < this.map.zoneType.length; i++) {
-      for (const neighbor of neighborsOf(i, this.map.size)) {
+      for (const neighbor of neighborsOf(i, this.map.width)) {
         if (neighbor > i && !isSameTerrain(this.map, i, neighbor)) {
           this.drawBorder(borders, i, neighbor);
         }
@@ -166,29 +186,70 @@ export class ZoneScene {
 
   /** Met à jour les bataillons et le brouillard d'après une vue de partie V2. */
   setGameView(view: GameView): void {
-    this.unitsLayer.removeChildren();
+    for (const child of this.unitsLayer.removeChildren()) child.destroy();
+    for (const child of this.ownersLayer.removeChildren()) child.destroy();
+    const owners = decodeRuns(view.ownerRuns, this.map.zoneType.length);
+    const borders = new Graphics();
+    if (owners !== null) {
+      owners.forEach((owner, zone) => {
+        if (owner === 0) return;
+        const origin = this.originOf(zone);
+        borders.rect(origin.x + 1, origin.y + 1, this.cell - 2, this.cell - 2);
+        borders.stroke({ width: 3, color: playerColor(owner - 1) });
+      });
+    }
+    this.ownersLayer.addChild(borders);
     const playerIndex = view.own?.index ?? 0;
+    const counts = new Map<number, number>();
     const draw = (zone: number, owner: number) => {
       const origin = this.originOf(zone);
+      const index = counts.get(zone) ?? 0;
+      counts.set(zone, index + 1);
       const graphics = new Graphics();
       graphics.circle(
-        origin.x + this.cell / 2,
-        origin.y + this.cell / 2,
-        Math.max(6, this.cell / 4),
+        origin.x + this.cell * (0.27 + (index % 2) * 0.46),
+        origin.y + this.cell * (0.27 + (Math.floor(index / 2) % 2) * 0.46),
+        Math.max(4, this.cell / 6),
       );
-      graphics.fill(OWNER_COLORS[owner] ?? '#888888');
+      graphics.fill(playerColor(owner));
+      graphics.stroke({ width: 2, color: '#ffffff' });
       this.unitsLayer.addChild(graphics);
     };
-    // Ses bataillons + ceux des alliés (vision partagée).
-    for (const battalion of view.battalions) draw(battalion.zone, playerIndex + 1);
+    for (const battalion of view.battalions) draw(battalion.zone, playerIndex);
     for (const ally of view.allies) draw(ally.zone, ally.owner);
     for (const seen of view.seen) if (seen.zone >= 0) draw(seen.zone, seen.owner);
     this.buildFog(view);
   }
 
+  /** Trace l'itinéraire reçu du serveur, sans calculer d'ordre côté client. */
+  setPath(start: number | null, path: readonly number[]): void {
+    for (const child of this.pathLayer.removeChildren()) child.destroy();
+    if (start === null || path.length === 0) return;
+    const line = new Graphics();
+    const first = this.originOf(start);
+    line.moveTo(first.x + this.cell / 2, first.y + this.cell / 2);
+    for (const zone of path) {
+      const point = this.originOf(zone);
+      line.lineTo(point.x + this.cell / 2, point.y + this.cell / 2);
+    }
+    line.stroke({ width: 3, color: '#ffffff' });
+    this.pathLayer.addChild(line);
+  }
+
+  /** Entoure la zone choisie, ou efface la sélection. */
+  setSelectedZone(zone: number | null): void {
+    for (const child of this.selectionLayer.removeChildren()) child.destroy();
+    if (zone === null || zone < 0 || zone >= this.map.zoneType.length) return;
+    const origin = this.originOf(zone);
+    const outline = new Graphics();
+    outline.rect(origin.x, origin.y, this.cell, this.cell);
+    outline.stroke({ width: 3, color: '#ffffff' });
+    this.selectionLayer.addChild(outline);
+  }
+
   /** Brouillard de guerre : les zones non découvertes sont masquées. */
   private buildFog(view: GameView): void {
-    this.fogLayer.removeChildren();
+    for (const child of this.fogLayer.removeChildren()) child.destroy();
     const seen = new Set<number>();
     for (const battalion of view.battalions) seen.add(battalion.zone);
     for (const ally of view.allies) seen.add(ally.zone);
@@ -197,7 +258,7 @@ export class ZoneScene {
     // Vision partagée : zones adjacentes à un bataillon allié sont découvertes.
     const discovered = new Set<number>(seen);
     for (const index of seen) {
-      for (const neighbor of neighborsOf(index, this.map.size)) discovered.add(neighbor);
+      for (const neighbor of neighborsOf(index, this.map.width)) discovered.add(neighbor);
     }
     if (view.spectator) {
       // Spectateur ou éliminé : tout est découvert.

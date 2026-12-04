@@ -47,4 +47,4 @@ export * from './net/protocol.ts';
 export * from './net/roomProtocol.ts';
 export * from './net/phrases.ts';
 export { parseClientMessage } from './net/validate.ts';
-export { approximateStrength, viewFor, zoneCountOf, zoneShareOf } from './net/view.ts';
+export { approximateStrength, decodeRuns, viewFor, zoneCountOf, zoneShareOf } from './net/view.ts';

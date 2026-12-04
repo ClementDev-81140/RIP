@@ -111,8 +111,23 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 - Le canevas Pixi est inséré dans la page et le damier est cadré dans la surface disponible,
   y compris après redimensionnement. Le démontage pendant l'initialisation asynchrone est pris
   en compte et une erreur de rendu est affichée au joueur. Test unitaire du cadrage ajouté.
-- Le morceau 2 reste à faire : sélection de zones et bataillons, fiches et ordres interactifs ;
-  le cadrage seul ne rend pas le client jouable. Vérification visuelle réelle encore nécessaire.
+- La CI de `b79f650` est verte. Le cadrage seul ne rendait pas le client jouable.
+
+## Client B — morceau 2 : interactions et fiches
+
+- Correction du rendu qui utilisait le nombre total de zones au lieu de la largeur du damier.
+  Les cases sont sélectionnables ; les propriétaires publics, bataillons visibles et l'itinéraire
+  confirmé par le serveur sont dessinés. La fiche affiche terrain, propriétaire, lieux et bâtiments
+  connus, et la liste permet de sélectionner ses bataillons et consulter leur composition et état.
+  Un ordre de déplacement est envoyé vers la case choisie, avec retour du serveur et estimation
+  de durée fondée sur le calcul partagé. Aucun ennemi invisible n'est ajouté par le client.
+- Vérifications locales : typecheck et ESLint client/shared, Prettier, 11 tests client et build
+  client ; test de fiche sur la vraie carte et tests de repérage des cases. Node 22 au lieu de 24.
+  Le gate complet, dont Prisma et le serveur, reste à confirmer en CI.
+- Limites : clic sur une case puis sélection par la liste, plutôt que clic direct sur le jeton ;
+  boutons de recrutement/construction, zoom, formes et effectifs sur jetons, fiche de zone complète
+  et représentation exacte de la visibilité restent à adapter. Les interactions réelles en
+  navigateur n'ont pas été vérifiées ici. Morceaux 3 à 6 et tests de victoire restent à faire.
 
 ## Décisions techniques prises
 

@@ -748,12 +748,14 @@ export class RoomManager {
       return;
     }
     const order: Order = this.toOrder(message, player.id);
-    const result = applyOrder(this.mapOf(room), room.state, order);
+    // Valide l'ordre sur l'état prévisionnel (ordres déjà en attente du joueur appliqués), sans
+    // jamais écrire room.state : seule advanceTurn modifie l'état (sinon double application).
+    const base = this.previewState(room.state, room, player.id);
+    const result = applyOrder(this.mapOf(room), base, order);
     if (!result.ok) {
       this.options.send(connection, { type: 'order', result: 'rejected', code: result.error.code });
       return;
     }
-    room.state = result.state;
     const list = room.pending.get(player.id) ?? [];
     room.pending.set(player.id, [...list, order]);
     this.options.send(connection, { type: 'order', result: 'accepted' });
@@ -913,11 +915,13 @@ export class RoomManager {
     for (const player of room.players) {
       if (player.bot !== null || (player.connection === null && !player.left)) {
         const role: BotRole = player.bot ?? 'guardian';
-        const botOrders = decide(map, room.state, this.playerIndex(room, player.id), role);
+        const base = this.previewState(room.state, room, player.id);
+        const botOrders = decide(map, base, this.playerIndex(room, player.id), role);
+        let working = base;
         for (const order of botOrders) {
-          const result = applyOrder(map, room.state, order);
+          const result = applyOrder(map, working, order);
           if (result.ok) {
-            room.state = result.state;
+            working = result.state;
             const list = room.pending.get(player.id) ?? [];
             room.pending.set(player.id, [...list, order]);
           }
@@ -957,6 +961,20 @@ export class RoomManager {
 
   private playerIndex(room: Room, playerId: PlayerId): number {
     return room.players.findIndex((p) => p.id === playerId);
+  }
+
+  /**
+   * État prévisionnel d'un joueur : `state` avec ses ordres déjà en attente appliqués. Sert à
+   * valider un nouvel ordre contre l'état qui existera à la résolution, sans jamais écrire
+   * `room.state` (seule `advanceTurn` modifie l'état, ce qui évite la double application).
+   */
+  private previewState(state: GameState, room: Room, playerId: PlayerId): GameState {
+    let current = state;
+    for (const order of room.pending.get(playerId) ?? []) {
+      const result = applyOrder(this.mapOf(room), current, order);
+      if (result.ok) current = result.state;
+    }
+    return current;
   }
 
   // -------------------------------------------------------------------------------------------

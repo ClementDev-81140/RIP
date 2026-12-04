@@ -66,6 +66,31 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   conservés, adaptation nécessite la portée de l'UI V2). Commit `484d64c`, poussé.
 - [ ] **PR finale vers `main`** : résumé, `docs/AUTONOMIE.md` (existant), liste des tests par règle GDD v2.
 
+## Correctif A — bug de double application des ordres (2026-12-04)
+
+- **Branche de travail** : `arena/9e13370b-rip`, repartie de `origin/v2-damier` (`77fa5da`) par
+  *fast-forward* (pas de `git reset --hard`, pas de bascule de branche). La branche contient donc
+  tout le socle V2 + ce correctif.
+- **Bug (signalé)** : dans `packages/server/src/rooms.ts`, `order()` et la boucle des bots autour de
+  `applyOrder` écrivaient `room.state = applyOrder(map, room.state, order)` **puis** stockaient l'ordre
+  dans `pending`. `resolveTurn` appelle ensuite `advanceTurn(map, room.state, allOrders)` qui
+  **ré-applique** chaque ordre en attente : coût d'un recrutement prélevé deux fois, recrue dupliquée,
+  déplacement appliqué deux fois.
+- **Correctif** : `order()` et la boucle des bots valident désormais l'ordre sur un **état prévisionnel**
+  (`previewState`, qui applique les ordres déjà en attente du joueur) **sans jamais écrire `room.state`** ;
+  seul `advanceTurn` modifie l'état. La boucle des bots valide ses propres ordres successifs les uns
+  par rapport aux autres (cumul dans `working`). Aucun log de debug ajouté.
+- **Tests de non-régression** (nouveau `packages/server/src/rooms.orders.test.ts`, 3 tests, tous verts) :
+  un recrutement coûte son prix **une seule fois** et la recrue apparaît à la résolution (témoin sans
+  ordre pour isoler le revenu) ; deux recrutements dépassant l'argent voient le **second refusé** ;
+  un déplacement n'est **appliqué qu'une fois** (bataillon présent, non dupliqué, et bien déplacé).
+- **Gate (sandbox hors-ligne)** : `eslint` + `prettier --check` **OK** sur les fichiers modifiés ;
+  `pnpm test` serveur = 22 verts (seule `store.pg.test.ts` échoue, à l'import de `prismaStore`, car
+  `prisma generate` est impossible sans réseau — sans rapport avec le correctif) ; shared = 67 verts.
+  `pnpm lint` / `pnpm typecheck` / `pnpm build` du serveur échouent **uniquement** sur
+  `prismaStore.ts` (client Prisma non généré, pas de réseau vers `binaries.prisma.sh`) ; c'est
+  préexistant et indépendant du correctif. En CI (réseau), ces étapes passent.
+
 ## Décisions techniques prises
 
 - **Découpage** : une zone de 100 m = bloc 4 × 4 de cellules de 25 m. Vaour 140/4 = 35 zones,

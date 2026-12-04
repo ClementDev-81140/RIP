@@ -6,6 +6,7 @@ import {
   applyOrder,
   createGame,
   prepareZoneMap,
+  viewFor,
   type BotProfile,
   type GameState,
   type PlayerId,
@@ -48,7 +49,7 @@ function newGame(): GameState {
 }
 
 const ordersOf = (state: GameState, player: number, role: BotRole) =>
-  decide(map, state, player, role);
+  decide(map, viewFor(map, state, state.players[player]?.id ?? null), role);
 
 describe('cerveau de bot V2', () => {
   it('propose des ordres valides pour un bot qui conquiert des zones', () => {
@@ -86,12 +87,28 @@ describe('cerveau de bot V2', () => {
     expect(choices[0]?.type === 'battleChoice' ? choices[0].choice : 'hold').toBe('attack');
   });
 
-  it(`recrute un bataillon quand l'Argent le permet`, () => {
+  it('les destinations proposées sont distinctes et les ordres de mouvement acceptés', () => {
     const state = newGame();
-    const orders = ordersOf(state, 0, bot('strategist'));
-    const recruits = orders.filter((o) => o.type === 'recruit');
-    // Le bot a 200 Argent au départ et le recrutement d'infanterie est possible.
-    expect(recruits.length).toBeGreaterThan(0);
+    const moves = ordersOf(state, 0, bot('strategist')).filter((order) => order.type === 'move');
+    expect(new Set(moves.map((move) => move.destination)).size).toBe(moves.length);
+    expect(moves.length).toBeGreaterThan(0);
+    for (const move of moves) expect(applyOrder(map, state, move).ok).toBe(true);
+  });
+
+  it('les unités cachées ne modifient pas les décisions', () => {
+    const state = newGame();
+    const distant = state.battalions.find((b) => b.owner === 1);
+    if (!distant) throw new Error('bataillon absent');
+    const changed = {
+      ...state,
+      battalions: state.battalions.map((b) =>
+        b.id === distant.id ? { ...b, men: { ...b.men, infantry: 999 } } : b,
+      ),
+    };
+    expect(viewFor(map, state, ME).seen.some((b) => b.id === distant.id)).toBe(false);
+    expect(ordersOf(changed, 0, bot('opportunist'))).toEqual(
+      ordersOf(state, 0, bot('opportunist')),
+    );
   });
 
   it('le gardien ne conquiert pas les zones ennemies', () => {

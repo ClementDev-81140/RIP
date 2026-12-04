@@ -3,7 +3,13 @@
  * puis création d'une partie (humains) ou d'une partie solo contre des bots. Rejoindre un salon
  * existant par son code. Les options de partie sont conservées de la v1 (GDD v2 « À conserver »).
  */
-import { type BotDifficulty, type BotPersonality, type GameMode, type MapId } from '@rip/shared';
+import {
+  mapCapacity,
+  type BotDifficulty,
+  type BotPersonality,
+  type GameMode,
+  type MapId,
+} from '@rip/shared';
 import { useState } from 'react';
 import { DEFAULT_MAP_ID, MAP_IDS } from '../maps.ts';
 import { type RoomClient } from '../net/useRoomClient.ts';
@@ -16,6 +22,11 @@ const BOT_PERSONALITIES: readonly BotPersonality[] = [
   'strategist',
 ];
 const BOT_DIFFICULTIES: readonly BotDifficulty[] = ['easy', 'normal', 'hard'];
+const DIFFICULTY_LABELS: Record<BotDifficulty, string> = {
+  easy: 'Facile',
+  normal: 'Normal',
+  hard: 'Difficile',
+};
 
 const BOT_LABELS: Record<BotPersonality, string> = {
   pacifist: 'Pacifiste',
@@ -109,7 +120,10 @@ export function Home({ client }: { client: RoomClient }) {
             className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1"
             value={map}
             onChange={(e) => {
-              setMap(e.target.value as MapId);
+              const next = e.target.value as MapId;
+              setMap(next);
+              setBotCount((count) => Math.min(count, mapCapacity(next) - 1));
+              setMaxPlayers((count) => Math.min(count, mapCapacity(next)));
             }}
           >
             {MAP_IDS.map((id) => (
@@ -144,11 +158,13 @@ export function Home({ client }: { client: RoomClient }) {
               <input
                 type="number"
                 min={2}
-                max={8}
+                max={mapCapacity(map)}
                 className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1"
                 value={maxPlayers}
                 onChange={(e) => {
-                  setMaxPlayers(Math.max(2, Math.min(8, Number(e.target.value) || 2)));
+                  setMaxPlayers(
+                    Math.max(2, Math.min(mapCapacity(map), Number(e.target.value) || 2)),
+                  );
                 }}
               />
             </label>
@@ -187,11 +203,13 @@ export function Home({ client }: { client: RoomClient }) {
               <input
                 type="number"
                 min={1}
-                max={7}
+                max={mapCapacity(map) - 1}
                 className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1"
                 value={botCount}
                 onChange={(e) => {
-                  setBotCount(Math.max(1, Math.min(7, Number(e.target.value) || 1)));
+                  setBotCount(
+                    Math.max(1, Math.min(mapCapacity(map) - 1, Number(e.target.value) || 1)),
+                  );
                 }}
               />
             </label>
@@ -222,7 +240,7 @@ export function Home({ client }: { client: RoomClient }) {
               >
                 {BOT_DIFFICULTIES.map((d) => (
                   <option key={d} value={d}>
-                    {d}
+                    {DIFFICULTY_LABELS[d]}
                   </option>
                 ))}
               </select>

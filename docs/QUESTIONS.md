@@ -696,4 +696,14 @@ Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense
   indiqué. Le pacte prend effet à la résolution de son acceptation, protège douze résolutions et
   expire avant les ordres et combats de la suivante ; sa fin est publique et sans malus. Un nouveau
   pacte nécessite une nouvelle proposition et acceptation. Ce défaut numérique reste à confirmer.
-- **Statut** : ouverte pour le nombre de tours ; expiration sans reconduction tranchée.
+- **Statut** : défaut de 12 tours accepté par le propriétaire ; expiration sans reconduction tranchée.
+
+### Q89. Cas limites diplomatiques V2 reportés
+
+- **GDD v2** : un PNA signé en pleine bataille sépare les bataillons sans tir de poursuite ; le
+  partenaire d'un joueur inactif peut quitter son pacte immédiatement et sans malus.
+- **Défaut prévu** : reprendre Q70 pour le cessez-le-feu (chaque bataillon rejoint une zone voisine
+  franchissable, de préférence de son côté, sans poursuite) et Q79 pour l'inactivité (ordre explicite
+  de sortie immédiate, sans préavis ni malus, seulement tant que le partenaire est inactif).
+- **Statut** : ces comportements ne sont pas encore implémentés en V2 et sont reportés après le solo
+  et la victoire ; ne pas les considérer comme garantis par l'interface actuelle.

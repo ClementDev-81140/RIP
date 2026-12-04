@@ -196,7 +196,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const color = raw.color;
       if (!isPlayerColor(color)) return null;
       const bots = raw.bots;
-      if (!Array.isArray(bots)) return null;
+      if (
+        !Array.isArray(bots) ||
+        bots.length < gameConfig.players.min - 1 ||
+        bots.length > mapCapacity(map) - 1
+      )
+        return null;
       const profiles: BotProfile[] = [];
       for (const bot of bots) {
         const profile = parseBotProfile(bot);

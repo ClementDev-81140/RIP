@@ -352,8 +352,9 @@ export class RoomManager {
       return;
     }
     const roomId = this.options.security.randomId(gameConfig.server.roomIdBytes);
+    const firstPlayerNumber = this.nextNumber();
     const creator = this.newPlayer(
-      `p${String(this.nextNumber())}` as PlayerId,
+      `p${String(firstPlayerNumber)}` as PlayerId,
       message.name,
       message.color,
       null,
@@ -362,9 +363,10 @@ export class RoomManager {
     const players: Player[] = [creator];
     let color = 0;
     for (const profile of message.bots) {
+      while (players.some((player) => player.color === color)) color++;
       const bot = this.newPlayer(
-        `p${String(this.nextNumber())}` as PlayerId,
-        'Bot',
+        `p${String(firstPlayerNumber + players.length)}` as PlayerId,
+        `Bot ${String(players.length)}`,
         color,
         profile,
       );
@@ -664,6 +666,11 @@ export class RoomManager {
     }
     player.ready = message.ready && player.startIndex >= 0;
     if (this.allReady(room)) this.startGame(room);
+    else if (
+      room.players.some((p) => p.bot !== null) &&
+      room.players.every((p) => p.bot !== null || p.ready)
+    )
+      this.autoStart(room);
     else this.broadcastRoom(room);
     this.persist(room);
   }
@@ -979,7 +986,7 @@ export class RoomManager {
       if (player.bot !== null || (player.connection === null && !player.left)) {
         const role: BotRole = player.bot ?? 'guardian';
         const base = this.previewState(room.state, room, player.id);
-        const botOrders = decide(map, base, this.playerIndex(room, player.id), role);
+        const botOrders = decide(map, viewFor(map, base, player.id), role);
         let working = base;
         for (const order of botOrders) {
           const result = applyOrder(map, working, order);

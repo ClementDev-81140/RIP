@@ -260,3 +260,23 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   Le passage automatique par PNA pour ces cas n'est pas déclaré complet. Les morceaux 5 et 6 ne
   sont pas commencés. Local : typecheck client/shared, ESLint client/shared et serveur ciblé,
   Prettier, 97 tests ciblés et build client réussis ; CI du présent push à vérifier.
+
+## Morceau 5 — premier palier solo contre bots
+
+- CI `47372973783` verte sur `30cacb9`. Q88 confirme le défaut de 12 tours accepté ; Q89 reporte
+  explicitement cessez-le-feu et sortie pour inactivité, avec les défauts Q70/Q79 non implémentés.
+- Solo en ligne : identifiants et couleurs uniques pour le joueur et les bots, début dès que le
+  joueur a choisi sa position, attribution des positions restantes et respect de la capacité de
+  chaque carte. L'interface limite le nombre de bots et traduit les difficultés.
+- Bots : décident à partir de leur vue `viewFor` seulement, proposent des déplacements distincts
+  et des choix de bataille ; le gardien n'attaque ni ne conquiert. SO1 vérifie démarrage et
+  conquête, et un test vérifie qu'une unité ennemie cachée n'influence pas les décisions. Ce cerveau
+  est volontairement minimal : pas encore de recrutement, construction ni vraie différenciation
+  de difficulté, et la qualité stratégique et une victoire complète ne sont pas garanties.
+- Playwright local avec Chromium et serveur réel accéléré : création solo à trois bots, placement,
+  damier affiché, tour 1 et changement public de zones appartenant aux bots. Ce contrôle ponctuel
+  n'est pas encore un e2e de victoire ni un test CI. Typecheck client/shared, ESLint client/shared
+  et serveur ciblé, 20 tests client/bots/solo, Prettier et build client réussis ; la gate complète
+  monorepo reste vérifiée en CI. CI du présent push à confirmer.
+- À poursuivre : solo hors ligne, paramètres et accessibilité, Mes parties, bots plus complets,
+  tests des quatre conditions et e2e de victoire sur les trois cartes. La PR reste en brouillon.

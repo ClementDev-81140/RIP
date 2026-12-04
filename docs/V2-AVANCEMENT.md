@@ -309,3 +309,17 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   ciblés et build client réussis ; CI du présent push à confirmer.
 - Les numéros des questions diplomatiques passent de Q88/Q89 à Q93/Q94 pour éviter la collision
   avec les références existantes aux cartes dans le code ; les valeurs et décisions sont inchangées.
+
+### Réglages et accessibilité — premier palier
+
+- CI `47412507626` verte sur `c80f69d`. Réglages persistants accessibles depuis l'accueil et la
+  partie : taille du texte, animations réduites, volume, coupure du son et motifs distincts pour
+  les huit couleurs sur territoires et jetons. Le rendu utilise maintenant la couleur réellement
+  choisie dans le salon. Sons synthétisés pour clic, ordre accepté, tour, contact et victoire.
+- A1 vérifie les bornes des réglages ; A2 les huit géométries distinctes. Playwright a vérifié
+  les réglages en partie, l'application de la taille et leur persistance après rechargement. Les
+  captures automatisées du canevas avec Chromium logiciel ont expiré : l'apparence et le contraste
+  réels des motifs, ainsi que les sons audibles, restent à vérifier sur un appareil utilisateur.
+  La caméra inclinée et l'évaluation complète d'accessibilité ne sont pas encore rétablies.
+- Typecheck/ESLint client et shared, 18 tests client, Prettier et build client réussis localement ;
+  CI du présent push à confirmer. Solo jusqu'à la victoire et cache réseau hors ligne restent à faire.

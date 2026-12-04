@@ -6,6 +6,7 @@
 import { Application, Container, Graphics, type Container as ContainerType } from 'pixi.js';
 import { decodeRuns, type GameView, type SimZoneMap, type ZoneType } from '@rip/shared';
 import { playerColor } from '../theme.ts';
+import { playerPattern } from './playerPatterns.ts';
 import {
   cellPixelSize,
   fitDamier,
@@ -185,7 +186,7 @@ export class ZoneScene {
   }
 
   /** Met à jour les bataillons et le brouillard d'après une vue de partie V2. */
-  setGameView(view: GameView): void {
+  setGameView(view: GameView, patterns = false, colors: readonly number[] = []): void {
     for (const child of this.unitsLayer.removeChildren()) child.destroy();
     for (const child of this.ownersLayer.removeChildren()) child.destroy();
     const owners = decodeRuns(view.ownerRuns, this.map.zoneType.length);
@@ -195,7 +196,9 @@ export class ZoneScene {
         if (owner === 0) return;
         const origin = this.originOf(zone);
         borders.rect(origin.x + 1, origin.y + 1, this.cell - 2, this.cell - 2);
-        borders.stroke({ width: 3, color: playerColor(owner - 1) });
+        const color = colors[owner - 1] ?? owner - 1;
+        borders.stroke({ width: 3, color: playerColor(color) });
+        if (patterns) this.drawPattern(borders, origin.x + 4, origin.y + 4, this.cell - 8, color);
       });
     }
     this.ownersLayer.addChild(borders);
@@ -211,14 +214,34 @@ export class ZoneScene {
         origin.y + this.cell * (0.27 + (Math.floor(index / 2) % 2) * 0.46),
         Math.max(4, this.cell / 6),
       );
-      graphics.fill(playerColor(owner));
+      const color = colors[owner] ?? owner;
+      graphics.fill(playerColor(color));
       graphics.stroke({ width: 2, color: '#ffffff' });
+      if (patterns) {
+        const x = origin.x + this.cell * (0.27 + (index % 2) * 0.46);
+        const y = origin.y + this.cell * (0.27 + (Math.floor(index / 2) % 2) * 0.46);
+        const size = Math.max(4, this.cell / 6) * 1.1;
+        this.drawPattern(graphics, x - size / 2, y - size / 2, size, color);
+      }
       this.unitsLayer.addChild(graphics);
     };
     for (const battalion of view.battalions) draw(battalion.zone, playerIndex);
     for (const ally of view.allies) draw(ally.zone, ally.owner);
     for (const seen of view.seen) if (seen.zone >= 0) draw(seen.zone, seen.owner);
     this.buildFog(view);
+  }
+
+  private drawPattern(graphics: Graphics, x: number, y: number, size: number, color: number): void {
+    const pattern = playerPattern(color);
+    for (const [x1, y1, x2, y2] of pattern.lines) {
+      graphics.moveTo(x + x1 * size, y + y1 * size);
+      graphics.lineTo(x + x2 * size, y + y2 * size);
+      graphics.stroke({ width: 1.5, color: '#ffffff', alpha: 0.85 });
+    }
+    for (const [px, py] of pattern.dots) {
+      graphics.circle(x + px * size, y + py * size, Math.max(1, size * 0.04));
+      graphics.fill({ color: '#ffffff', alpha: 0.85 });
+    }
   }
 
   /** Trace l'itinéraire reçu du serveur, sans calculer d'ordre côté client. */

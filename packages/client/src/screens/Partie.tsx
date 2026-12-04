@@ -10,6 +10,7 @@ import { type RoomClient } from '../net/useRoomClient.ts';
 import { orderErrorText } from '../net/orderTexts.ts';
 import { ZonePanel } from './ZonePanel.tsx';
 import { Communications } from './Communications.tsx';
+import { useSettings } from '../settings.ts';
 
 function formatRemaining(ms: number | null): string {
   if (ms === null) return '—';
@@ -21,6 +22,7 @@ function formatRemaining(ms: number | null): string {
 
 export function Partie({ client }: { client: RoomClient }) {
   const game = client.game;
+  const settings = useSettings();
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ZoneScene | null>(null);
   const mapIdRef = useRef<string | null>(null);
@@ -66,8 +68,13 @@ export function Partie({ client }: { client: RoomClient }) {
   }, []);
 
   useEffect(() => {
-    if (game !== null) sceneRef.current?.setGameView(game.view);
-  }, [game]);
+    if (game !== null) {
+      const colors = game.view.players.map(
+        (player, index) => client.room?.players.find((p) => p.id === player.id)?.color ?? index,
+      );
+      sceneRef.current?.setGameView(game.view, settings.patterns, colors);
+    }
+  }, [game, client.room, settings.patterns]);
 
   useEffect(() => {
     sceneRef.current?.setSelectedZone(selectedZone);

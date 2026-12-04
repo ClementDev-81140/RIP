@@ -17,6 +17,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { socketTransport, type Transport } from './transport.ts';
 import { orderErrorText } from './orderTexts.ts';
+import { playSound } from '../audio/sounds.ts';
 import { loadGames, rememberGame, forgetGame, type SavedGame } from './sessions.ts';
 import {
   clearLocalSave,
@@ -120,6 +121,8 @@ export function useRoomClient(): RoomClient {
   const [chats, setChats] = useState<ChatEntry[]>([]);
   const noticeId = useRef(1);
   const chatId = useRef(1);
+  const previousTurn = useRef<number | null>(null);
+  const previousOver = useRef(false);
   const transportRef = useRef<Transport | null>(null);
   const localRef = useRef<LocalServer | null>(null);
   const sessionRef = useRef<{ roomId: string; token: string; playerId: PlayerId } | null>(null);
@@ -192,6 +195,12 @@ export function useRoomClient(): RoomClient {
         break;
       }
       case 'game':
+        if (previousTurn.current !== null && message.view.turn > previousTurn.current) {
+          playSound(message.view.battles.length > 0 ? 'contact' : 'turn');
+        }
+        if (message.view.over && !previousOver.current) playSound('victory');
+        previousTurn.current = message.view.turn;
+        previousOver.current = message.view.over;
         setGame({
           view: message.view,
           pending: message.pending,
@@ -211,6 +220,7 @@ export function useRoomClient(): RoomClient {
         );
         break;
       case 'order':
+        if (message.result === 'accepted') playSound('validate');
         setNotice({
           id: noticeId.current++,
           text: message.result === 'accepted' ? 'Ordre accepté.' : orderErrorText(message.code),
@@ -344,6 +354,8 @@ export function useRoomClient(): RoomClient {
     setToken(null);
     setPlacement(null);
     setChats([]);
+    previousTurn.current = null;
+    previousOver.current = false;
     setStatus('connecting');
     transportRef.current = socketTransport({
       connect: () => {

@@ -1,0 +1,82 @@
+/**
+ * Écran de partie V2 : monte la scène du damier de zones (PixiJS) et l'alimente à chaque vue
+ * reçue, avec un HUD minimal (tour, minuteur, ordres en attente). Les panneaux détaillés
+ * (bataille, diplomatie, fiches) viennent dans les pièces suivantes.
+ */
+import { type MapId } from '@rip/shared';
+import { useEffect, useRef, useState } from 'react';
+import { ZoneScene } from '../scene/ZoneScene.ts';
+import { loadMap } from '../maps.ts';
+import { type RoomClient } from '../net/useRoomClient.ts';
+
+function formatRemaining(ms: number | null): string {
+  if (ms === null) return '—';
+  const seconds = Math.ceil(ms / 1000);
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m > 0 ? `${String(m)}m${String(s).padStart(2, '0')}` : `${String(s)}s`;
+}
+
+export function Partie({ client }: { client: RoomClient }) {
+  const game = client.game;
+  const hostRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<ZoneScene | null>(null);
+  const mapIdRef = useRef<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setNow(Date.now());
+    }, 500);
+    return () => {
+      clearInterval(id);
+    };
+  }, []);
+
+  useEffect(() => {
+    mapIdRef.current = game?.view.mapId ?? null;
+  }, [game]);
+
+  useEffect(() => {
+    const element = hostRef.current;
+    const mapId = mapIdRef.current;
+    if (element === null || mapId === null) return;
+    const scene = new ZoneScene({ map: loadMap(mapId as MapId) });
+    sceneRef.current = scene;
+    void scene.mount(element);
+    return () => {
+      scene.destroy();
+      sceneRef.current = null;
+    };
+    // Monté une seule fois : la carte ne change pas en cours de partie.
+  }, []);
+
+  useEffect(() => {
+    if (game !== null) sceneRef.current?.setGameView(game.view);
+  }, [game]);
+
+  if (game === null) return null;
+
+  const remaining = game.nextTurnAt === null ? null : Math.max(0, game.nextTurnAt - now);
+
+  return (
+    <main className="relative h-screen w-screen overflow-hidden bg-anthracite">
+      <div ref={hostRef} className="absolute inset-0" data-testid="map" />
+
+      <div className="hud-layer pointer-events-none absolute left-2 top-2 flex flex-col gap-1 rounded-lg bg-black/50 p-2 text-xs">
+        <span className="text-base font-semibold">Tour {game.view.turn}</span>
+        <span>Prochain tour : {formatRemaining(remaining ?? game.nextTurnInMs)}</span>
+        <span>Ordres en attente : {game.pending.length}</span>
+        {game.rejected.length > 0 && (
+          <span className="text-red-400">Refusés : {game.rejected.join(', ')}</span>
+        )}
+      </div>
+
+      {client.notice && (
+        <div className="absolute bottom-2 left-2 rounded bg-red-900/70 px-2 py-1 text-xs text-red-100">
+          {client.notice.text}
+        </div>
+      )}
+    </main>
+  );
+}

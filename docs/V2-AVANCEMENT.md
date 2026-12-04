@@ -91,7 +91,19 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   `prismaStore.ts` (client Prisma non généré, pas de réseau vers `binaries.prisma.sh`) ; c'est
   préexistant et indépendant du correctif. La CI de `7162eb1` a échoué sur `pnpm lint` ; ses
   journaux détaillés ne sont pas accessibles depuis le sandbox. Un défaut Prettier dans le test
-  du correctif a été reproduit localement et corrigé ; le résultat de la nouvelle CI reste à vérifier.
+  du correctif a été reproduit localement et corrigé. La CI du commit `2e19121` est verte :
+  installation, lint, typecheck, tests et build.
+
+## Client B — morceau 1 : accueil, salon et options
+
+- Ajout d'un routeur d'écrans, d'un accueil de création ou de rejoindre un salon, des options
+  de partie, du salon et du choix de position de départ ; affichage initial de la partie V2.
+- Vérifications locales : typecheck et ESLint client et shared, Prettier, 7 tests Vitest client
+  et build client réussis. Le sandbox utilise Node 22 malgré Node 24 requis ; le gate complet,
+  notamment Prisma et le serveur, est vérifié en CI. Le build avertit d'un gros fichier JS.
+- À faire : damier et fiches interactifs, bataille, diplomatie et journal, réglages et
+  accessibilité, solo hors ligne, tests de bout en bout jusqu'à la victoire. Ce morceau ne
+  constitue pas encore une partie jouable complète.
 
 ## Décisions techniques prises
 

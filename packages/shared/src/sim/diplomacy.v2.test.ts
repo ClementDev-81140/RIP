@@ -237,3 +237,56 @@ describe('Durée des malus de trahison', () => {
     });
   }
 });
+
+describe('Sortie d’alliance', () => {
+  it('D7 : passage unilatéral en PNA, deux tours de sortie puis reconduite sans combat', () => {
+    const proposed = must(
+      applyOrder(map, game(), {
+        type: 'diplomacy',
+        player: A,
+        target: B,
+        action: 'propose',
+        kind: 'alliance',
+      }),
+    ).state;
+    let state = must(
+      applyOrder(map, proposed, { type: 'diplomacy', player: B, target: A, action: 'accept' }),
+    ).state;
+    const guest = state.battalions.find((b) => b.owner === 0);
+    if (!guest) throw new Error('Bataillon absent');
+    const partnerZone = state.players[1]?.hqZone;
+    if (partnerZone === undefined) throw new Error('QG absent');
+    const otherZone = partnerZone + 1;
+    state = {
+      ...state,
+      battalions: state.battalions.map((b) => (b.id === guest.id ? { ...b, zone: otherZone } : b)),
+    };
+    expect(state.owner[otherZone]).toBe(2);
+    state = must(
+      applyOrder(map, state, { type: 'diplomacy', player: A, target: B, action: 'downgrade' }),
+    ).state;
+    expect(state.diplomacy.pacts[0]?.kind).toBe('nonAggression');
+    expect(state.diplomacy.betrayals[0]).toBe(0);
+    for (let i = 0; i < gameConfig.diplomacy.allianceExitGraceTurns; i++) {
+      state = advanceTurn(map, state, []).state;
+      expect(state.battalions.find((b) => b.id === guest.id)?.zone).toBe(otherZone);
+    }
+    state = advanceTurn(map, state, []).state;
+    const moved = state.battalions.find((b) => b.id === guest.id);
+    if (!moved) throw new Error('Bataillon disparu');
+    expect(state.owner[moved.zone]).not.toBe(2);
+    expect(moved.path).toEqual([]);
+    expect(state.log.some((e) => e.kind === 'allianceDowngraded')).toBe(true);
+    expect(
+      applyOrder(map, state, {
+        type: 'move',
+        player: A,
+        battalion: guest.id,
+        destination: otherZone,
+        waypoints: [],
+        arrivalPosture: 'hold',
+        fleeThreshold: 0.5,
+      }).ok,
+    ).toBe(false);
+  });
+});

@@ -18,7 +18,7 @@ import {
   terrainDefense,
   zoneMovementCost,
 } from './battalions.ts';
-import { findPath } from './pathfinding.ts';
+import { findPath, stepCost } from './pathfinding.ts';
 import { forEachZoneNeighbor, type SimZoneMap } from './zoneMap.ts';
 import type {
   BattleReport,
@@ -86,6 +86,7 @@ interface Mutable {
   betrayals: number[];
   inactive: boolean[];
   pacts: GameState['diplomacy']['pacts'];
+  exitGraces: NonNullable<GameState['diplomacy']['exitGraces']>;
   proposals: GameState['diplomacy']['proposals'];
   proposalCooldowns: GameState['diplomacy']['proposalCooldowns'];
   betrayalCooldowns: GameState['diplomacy']['betrayalCooldowns'];
@@ -124,6 +125,7 @@ function toMutable(state: GameState): Mutable {
     betrayals: [...state.diplomacy.betrayals],
     inactive: [...state.diplomacy.inactive],
     pacts: [...state.diplomacy.pacts],
+    exitGraces: [...(legacy.exitGraces ?? [])],
     proposals: [...(legacy.proposals ?? [])],
     proposalCooldowns: [...(legacy.proposalCooldowns ?? [])],
     betrayalCooldowns: [...(legacy.betrayalCooldowns ?? [])],
@@ -153,6 +155,7 @@ function freeze(m: Mutable, overrides: Partial<GameState> = {}): GameState {
     log: m.log,
     diplomacy: {
       pacts: m.pacts,
+      exitGraces: m.exitGraces,
       proposals: m.proposals,
       proposalCooldowns: m.proposalCooldowns,
       betrayalCooldowns: m.betrayalCooldowns,
@@ -171,6 +174,31 @@ function areHostile(m: Mutable, a: number, b: number): boolean {
   if (a === b) return false;
   const pact = m.pacts.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
   return !pact;
+}
+
+/** Délai bilatéral de sortie, non transitif (DÉFAUT Q70). */
+function startExitGrace(m: Mutable, a: number, b: number): void {
+  m.exitGraces = [
+    ...m.exitGraces.filter(
+      (grace) => !((grace.a === a && grace.b === b) || (grace.a === b && grace.b === a)),
+    ),
+    { a, b, until: m.state.turn + gameConfig.diplomacy.allianceExitGraceTurns },
+  ];
+}
+function clearExitGrace(m: Mutable, a: number, b: number): void {
+  m.exitGraces = m.exitGraces.filter(
+    (grace) => !((grace.a === a && grace.b === b) || (grace.a === b && grace.b === a)),
+  );
+}
+
+/** Le partenaire d'un PNA peut quitter sa zone mais ne peut y entrer de nouveau (Q70). */
+function mayEnterZone(m: Mutable, from: number, to: number, player: number): boolean {
+  const territory = (m.owner[to] ?? 0) - 1;
+  if (territory < 0 || territory === player) return true;
+  const pact = m.pacts.find(
+    (p) => (p.a === player && p.b === territory) || (p.b === player && p.a === territory),
+  );
+  return pact?.kind !== 'nonAggression' || m.owner[from] === territory + 1;
 }
 
 /** Coût en Argent d'une composition. */
@@ -193,7 +221,7 @@ function applyDiplomacyOrder(
     readonly type: 'diplomacy';
     readonly player: PlayerId;
     readonly target: PlayerId;
-    readonly action: 'propose' | 'accept' | 'reject' | 'notice' | 'betray';
+    readonly action: 'propose' | 'accept' | 'reject' | 'notice' | 'downgrade' | 'betray';
     readonly kind?: 'nonAggression' | 'alliance';
   },
   playerIndex: number,
@@ -210,6 +238,21 @@ function applyDiplomacyOrder(
         (p.a === playerIndex && p.b === targetIndex) ||
         (p.a === targetIndex && p.b === playerIndex),
     );
+
+  if (order.action === 'downgrade') {
+    const pact = findPact();
+    if (!pact || pact.kind !== 'alliance')
+      return { ok: false, error: err('noPact', 'Aucune alliance à quitter.') };
+    m.pacts = m.pacts.map((entry) =>
+      entry === pact ? { ...entry, kind: 'nonAggression' as const } : entry,
+    );
+    startExitGrace(m, playerIndex, targetIndex);
+    m.log = [
+      ...m.log,
+      { kind: 'allianceDowngraded', turn: m.state.turn + 1, by: playerIndex, other: targetIndex },
+    ];
+    return { ok: true, state: freeze(m) };
+  }
 
   if (order.action === 'notice') {
     const pact = findPact();
@@ -239,6 +282,7 @@ function applyDiplomacyOrder(
     if (pact === undefined)
       return { ok: false, error: err('noPact', 'Pas de pacte en cours à trahir.') };
     m.pacts = m.pacts.filter((p) => p !== pact);
+    clearExitGrace(m, playerIndex, targetIndex);
     m.betrayals[playerIndex] = (m.betrayals[playerIndex] ?? 0) + 1;
     m.proposals = m.proposals.filter(
       (proposal) =>
@@ -350,6 +394,8 @@ function applyDiplomacyOrder(
 
   const existing = findPact();
   if (existing) m.pacts = m.pacts.filter((pact) => pact !== existing);
+  if (proposal.kind === 'nonAggression') startExitGrace(m, playerIndex, targetIndex);
+  else clearExitGrace(m, playerIndex, targetIndex);
   m.pacts = [
     ...m.pacts,
     {
@@ -467,6 +513,12 @@ function applyMoveOrder(
   const last = findPath(map, cursor, order.destination, type);
   if (last === null) return { ok: false, error: err('noPath', 'Pas de chemin.') };
   fullPath.push(...last);
+  let previous = battalion.zone;
+  for (const step of fullPath) {
+    if (!mayEnterZone(m, previous, step, playerIndex))
+      return { ok: false, error: err('noPath', 'Le territoire du partenaire de PNA est fermé.') };
+    previous = step;
+  }
   // Stocke le déplacement continu.
   m.moves = [
     ...m.moves.filter((mv) => mv.battalion !== order.battalion),
@@ -648,6 +700,7 @@ export function advanceTurn(
       (pact.noticeEndsAt !== undefined && pact.noticeEndsAt <= state.turn),
   );
   m.pacts = m.pacts.filter((pact) => !expired.includes(pact));
+  for (const pact of expired) if (pact.kind === 'alliance') startExitGrace(m, pact.a, pact.b);
   m.log = [
     ...m.log,
     ...expired.map((pact) => ({
@@ -677,6 +730,9 @@ export function advanceTurn(
       rejected.push({ order, error: result.error });
     }
   }
+
+  // Q70 : reconduite après les deux tours, avant déplacements et batailles.
+  escortExpiredGuests(map, m);
 
   // 2. Chantiers, recrues et Argent. Les malus restent actifs pendant les combats du tour.
   advanceBuildings(m);
@@ -780,6 +836,63 @@ function collectIncome(map: SimZoneMap, m: Mutable): void {
   }
 }
 
+/** Reconduit sans combat les bataillons restés chez leur ancien partenaire (Q70). */
+function escortExpiredGuests(map: SimZoneMap, m: Mutable): void {
+  const stillWaiting: Array<NonNullable<GameState['diplomacy']['exitGraces']>[number]> = [];
+  for (const grace of m.exitGraces) {
+    if (grace.until > m.state.turn) {
+      stillWaiting.push(grace);
+      continue;
+    }
+    let blocked = false;
+    for (const b of m.battalions) {
+      const partner = b.owner === grace.a ? grace.b : b.owner === grace.b ? grace.a : -1;
+      if (partner < 0 || m.owner[b.zone] !== partner + 1) continue;
+      const type = dominantType(b.men as Composition);
+      const queue = [b.zone];
+      const visited = new Uint8Array(map.size);
+      visited[b.zone] = 1;
+      let destination = -1;
+      for (let head = 0; head < queue.length && destination < 0; head++) {
+        const zone = at(queue, head);
+        const otherUnits = m.battalions.filter((unit) => unit.id !== b.id && unit.zone === zone);
+        const owner = (m.owner[zone] ?? 0) - 1;
+        if (
+          owner !== partner &&
+          (owner < 0 || owner === b.owner) &&
+          otherUnits.length < gameConfig.v2.battalions.maxPerZone &&
+          otherUnits.every((unit) => !areHostile(m, unit.owner, b.owner)) &&
+          !m.garrisons.some((g) => g.zone === zone && g.men > 0 && owner !== b.owner)
+        ) {
+          destination = zone;
+          break;
+        }
+        forEachZoneNeighbor(map, zone, (neighbor) => {
+          if (visited[neighbor] || stepCost(map, zone, neighbor, type) === null) return;
+          const occupant = (m.owner[neighbor] ?? 0) - 1;
+          if (occupant >= 0 && occupant !== partner && occupant !== b.owner) return;
+          visited[neighbor] = 1;
+          queue.push(neighbor);
+        });
+      }
+      if (destination < 0) {
+        blocked = true;
+        continue;
+      }
+      b.zone = destination;
+      b.path = [];
+      b.progress = 0;
+      m.moves = m.moves.filter((move) => move.battalion !== b.id);
+      m.disputed = m.disputed.map((battle) => ({
+        ...battle,
+        battalions: battle.battalions.filter((id) => id !== b.id),
+      }));
+    }
+    if (blocked) stillWaiting.push(grace);
+  }
+  m.exitGraces = stillWaiting;
+}
+
 /** Déplacement pas par pas (GDD v2 étape 3). */
 function moveBattalions(map: SimZoneMap, m: Mutable): void {
   for (const b of m.battalions) {
@@ -789,6 +902,10 @@ function moveBattalions(map: SimZoneMap, m: Mutable): void {
     let remaining = pm;
     while (b.path.length > 0 && remaining > 0) {
       const next = at(b.path, 0);
+      if (!mayEnterZone(m, b.zone, next, b.owner)) {
+        b.path = [];
+        break;
+      }
       const cost = zoneMovementCost(map, next, type);
       if (cost === null) break;
       if (cost > remaining && remaining < pm) break;

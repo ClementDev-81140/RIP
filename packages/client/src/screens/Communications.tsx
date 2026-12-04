@@ -61,6 +61,8 @@ function eventText(event: PublicEvent, client: RoomClient): string {
       return `${playerName(client, event.a)} et ${playerName(client, event.b)} signent ${event.pact === 'alliance' ? 'une alliance' : 'un PNA'}.`;
     case 'pactExpired':
       return `Le pacte entre ${playerName(client, event.a)} et ${playerName(client, event.b)} arrive à échéance.`;
+    case 'allianceDowngraded':
+      return `${playerName(client, event.by)} quitte son alliance avec ${playerName(client, event.other)} pour un PNA.`;
     case 'noticeGiven':
       return `${playerName(client, event.by)} donne un préavis à ${playerName(client, event.other)}.`;
     case 'noticeEnded':
@@ -185,6 +187,18 @@ export function Communications({ client, zone }: { client: RoomClient; zone: num
                     >
                       Proposer une alliance
                     </button>
+                    {pact?.kind === 'alliance' && (
+                      <button
+                        disabled={disabled}
+                        type="button"
+                        className="rounded bg-neutral-700 px-2 py-1"
+                        onClick={() => {
+                          client.send({ type: 'breakPact', with: player.id, mode: 'downgrade' });
+                        }}
+                      >
+                        Quitter l’alliance (PNA)
+                      </button>
+                    )}
                     {pact?.kind === 'nonAggression' && pact.noticeEndsAt === undefined && (
                       <button
                         disabled={disabled}

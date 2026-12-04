@@ -1117,7 +1117,11 @@ export class RoomManager {
       case 'split':
         return { type: 'split', battalion: order.battalion, share: order.share };
       case 'diplomacy':
-        if (order.action === 'betray' || order.action === 'notice') {
+        if (
+          order.action === 'betray' ||
+          order.action === 'notice' ||
+          order.action === 'downgrade'
+        ) {
           return { type: 'breakPact', with: order.target, mode: order.action };
         }
         if (order.action === 'accept' || order.action === 'reject') {

@@ -331,7 +331,13 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'breakPact': {
       const withPlayer = parsePlayerId(raw.with);
       if (withPlayer === undefined) return null;
-      if (raw.mode !== undefined && raw.mode !== 'betray' && raw.mode !== 'notice') return null;
+      if (
+        raw.mode !== undefined &&
+        raw.mode !== 'betray' &&
+        raw.mode !== 'notice' &&
+        raw.mode !== 'downgrade'
+      )
+        return null;
       return raw.mode === undefined
         ? { type, with: withPlayer }
         : { type, with: withPlayer, mode: raw.mode };

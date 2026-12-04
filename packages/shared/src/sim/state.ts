@@ -168,6 +168,12 @@ export interface Pact {
 
 export interface DiplomacyState {
   readonly pacts: readonly Pact[];
+  /** Délai de sortie après signature d'un PNA ou fin d'une alliance (Q70). */
+  readonly exitGraces?: readonly {
+    readonly a: number;
+    readonly b: number;
+    readonly until: number;
+  }[];
   /** Propositions privées ; absentes dans les sauvegardes antérieures à cette extension. */
   readonly proposals: readonly {
     readonly from: number;
@@ -229,6 +235,12 @@ export type PublicEvent =
       readonly by: number;
       readonly other: number;
       readonly endsAt: number;
+    }
+  | {
+      readonly kind: 'allianceDowngraded';
+      readonly turn: number;
+      readonly by: number;
+      readonly other: number;
     }
   | { readonly kind: 'noticeEnded'; readonly turn: number; readonly a: number; readonly b: number }
   | {
@@ -407,7 +419,7 @@ export interface DiplomacyOrder {
   readonly type: 'diplomacy';
   readonly player: PlayerId;
   readonly target: PlayerId;
-  readonly action: 'propose' | 'accept' | 'reject' | 'notice' | 'betray';
+  readonly action: 'propose' | 'accept' | 'reject' | 'notice' | 'downgrade' | 'betray';
   readonly kind?: 'nonAggression' | 'alliance';
 }
 

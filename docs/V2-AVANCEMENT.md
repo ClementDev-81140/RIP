@@ -246,3 +246,17 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   gardent leur durée restante historique. Local : typecheck, ESLint, Prettier, 95 tests ciblés et
   build client réussis ; CI du présent push à vérifier. Les batailles contre garnison et le cumul
   de plusieurs trahisons restent à examiner séparément.
+
+### Revue demandée : sortie d'alliance et reconduite
+
+- CI `47372165524` verte sur `0a90f10`. Un joueur peut transformer unilatéralement l'alliance en
+  PNA sans malus ; la vision partagée cesse, le délai de sortie de deux tours est conservé dans
+  l'état, puis les bataillons restés chez l'autre sont reconduits sans combat vers une zone sûre
+  accessible. L'entrée chez un partenaire de PNA est refusée, mais une troupe déjà sur place peut
+  en sortir. Si aucune zone sûre n'est accessible, la reconduite est retentée aux tours suivants.
+  D7 couvre le cas ordinaire et S6 le chemin serveur ; pas encore de vérification navigateur.
+- Limites à traiter : séparation immédiate de bataillons en combat lors de la signature d'un PNA,
+  sortie d'un pacte avec un joueur inactif, cas difficiles de reconduite et cumul de trahisons.
+  Le passage automatique par PNA pour ces cas n'est pas déclaré complet. Les morceaux 5 et 6 ne
+  sont pas commencés. Local : typecheck client/shared, ESLint client/shared et serveur ciblé,
+  Prettier, 97 tests ciblés et build client réussis ; CI du présent push à vérifier.

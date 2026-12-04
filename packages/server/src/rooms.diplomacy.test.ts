@@ -72,6 +72,19 @@ describe('Diplomatie et communication V2', () => {
     expect(h.game(c).diplomacy.betrayals[0]).toBe(0);
   });
 
+  it('S6 : quitter une alliance en PNA sans trahison, par le protocole', () => {
+    const { h, a, b, c, aId, bId } = start();
+    h.send(a, { type: 'proposePact', to: bId, pact: 'alliance' });
+    h.advance(TURN_MS);
+    h.send(b, { type: 'answerPact', from: aId, accept: true });
+    h.advance(TURN_MS);
+    h.send(a, { type: 'breakPact', with: bId, mode: 'downgrade' });
+    expect(h.last(a, 'order')?.result).toBe('accepted');
+    h.advance(TURN_MS);
+    expect(h.game(c).diplomacy.pacts[0]?.kind).toBe('nonAggression');
+    expect(h.game(c).diplomacy.betrayals[0]).toBe(0);
+  });
+
   it('S2 : messages et réactions sont immédiats, privés si destinataire, et limités par joueur', () => {
     const { h, a, b, c, bId } = start();
     h.send(a, { type: 'say', phrase: 'thanks', to: bId });

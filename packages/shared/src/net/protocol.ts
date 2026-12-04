@@ -135,7 +135,11 @@ export type ClientMessage =
       readonly pact: 'nonAggression' | 'alliance';
     }
   | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
-  | { readonly type: 'breakPact'; readonly with: PlayerId; readonly mode?: 'betray' | 'notice' }
+  | {
+      readonly type: 'breakPact';
+      readonly with: PlayerId;
+      readonly mode?: 'betray' | 'notice' | 'downgrade';
+    }
   /** Phrase enregistrée ou emoji (GDD v2 « Communication »). */
   | { readonly type: 'say'; readonly phrase: PhraseId; readonly to: PlayerId | null }
   | { readonly type: 'emoji'; readonly emoji: EmojiId; readonly to: PlayerId | null }
@@ -385,7 +389,11 @@ export type PendingOrderView =
       readonly pact: 'nonAggression' | 'alliance';
     }
   | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
-  | { readonly type: 'breakPact'; readonly with: PlayerId; readonly mode?: 'betray' | 'notice' };
+  | {
+      readonly type: 'breakPact';
+      readonly with: PlayerId;
+      readonly mode?: 'betray' | 'notice' | 'downgrade';
+    };
 
 /** Message reçu d'un joueur (phrase, emoji ou ping), relayé par le serveur. */
 export type ChatView =

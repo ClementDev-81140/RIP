@@ -754,6 +754,7 @@ export function advanceTurn(
   applyConquest(map, m);
   recomputeSupply(map, m);
   applyReinforcements(map, m);
+  updateEliminations(m, state.turn + 1);
   // GDD v2 « Victoire et fin de partie » : douze tours consécutifs au seuil, jamais cumulés.
   updateDomination(map, m);
   accumulateVictoryPoints(map, m);
@@ -1225,6 +1226,30 @@ function zoneDistance(map: SimZoneMap, a: number, b: number): number {
   );
 }
 
+/** Dernier souffle et élimination (GDD v2 « Élimination »). */
+function updateEliminations(m: Mutable, turn: number): void {
+  for (let index = 0; index < m.players.length; index++) {
+    const player = at(m.players, index);
+    if (player.eliminatedTurn >= 0) continue;
+    if (countZones(m, player.id) > 0) {
+      player.lastStand = -1;
+      continue;
+    }
+    if (hasBattalion(m, player.id)) {
+      if (player.lastStand < 0) {
+        player.lastStand = 1;
+        m.log = [...m.log, { kind: 'lastStand', turn, player: index }];
+      } else player.lastStand++;
+      if (player.lastStand < gameConfig.v2.victory.lastStandMaxTurns) continue;
+    }
+    player.eliminatedTurn = turn;
+    m.battalions = m.battalions.filter((unit) => unit.owner !== index);
+    m.moves = m.moves.filter((move) => m.battalions.some((unit) => unit.id === move.battalion));
+    m.recruits = m.recruits.filter((recruit) => recruit.owner !== index);
+    m.log = [...m.log, { kind: 'eliminated', turn, player: index }];
+  }
+}
+
 /** Compte les zones franchissables tenues à la fin de chaque résolution. */
 function updateDomination(map: SimZoneMap, m: Mutable): void {
   for (let p = 0; p < m.players.length; p++) {
@@ -1244,6 +1269,7 @@ function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | 
   const numPlayers = m.players.length;
   // 1. Tous les QG.
   for (let p = 0; p < numPlayers; p++) {
+    if (at(m.players, p).eliminatedTurn >= 0) continue;
     let allHq = true;
     for (let q = 0; q < numPlayers; q++) {
       if (q === p) continue;
@@ -1255,13 +1281,8 @@ function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | 
     if (allHq) return makeOutcome(m, p, 'allHqs', turn);
   }
   // 2. Dernier en jeu.
-  const aliveCount = m.players.filter(
-    (p) => countZones(m, p.id) > 0 || hasBattalion(m, p.id),
-  ).length;
-  if (aliveCount === 1) {
-    const last = m.players.findIndex((p) => countZones(m, p.id) > 0 || hasBattalion(m, p.id));
-    if (last !== -1) return makeOutcome(m, last, 'lastStanding', turn);
-  }
+  const alive = m.players.flatMap((player, index) => (player.eliminatedTurn < 0 ? [index] : []));
+  if (alive.length === 1) return makeOutcome(m, at(alive, 0), 'lastStanding', turn);
   // 3. Domination : 60 % pendant 12 résolutions consécutives (GDD v2 « Domination »).
   for (let p = 0; p < numPlayers; p++) {
     if (at(m.players, p).dominationTurns >= gameConfig.v2.victory.domination.consecutiveTurns) {

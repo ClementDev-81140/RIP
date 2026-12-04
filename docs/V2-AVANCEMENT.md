@@ -392,3 +392,16 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 - Local : typecheck/ESLint client et shared, 102 tests client/shared, build client et Prettier
   réussis ; CI de ce push à confirmer. La simulation des QG et celle du dernier en jeu restent à
   faire, ainsi que les parcours solo et la mesure du calibrage avec bots.
+
+### Dernier souffle et élimination
+
+- CI `47420950231` verte sur `62c510a`. Sans zone, un joueur avec des bataillons entre en dernier
+  souffle : reprise d'une zone l'annule, sinon élimination à la fin de la troisième résolution sans
+  zone ; sans bataillon vivant, élimination immédiate. L'éliminé devient spectateur et ses unités,
+  déplacements et recrutements sont retirés. Le dernier en jeu est compté parmi les joueurs non
+  éliminés, et un joueur éliminé ne peut gagner par les QG. V2-ELIM1/2/3 couvrent expiration,
+  spectateur, reprise et élimination immédiate à partir d'états préparés.
+- Local : typecheck/ESLint client et shared, 105 tests client/shared, build client et Prettier
+  réussis ; CI de ce push à confirmer. Il reste à prouver les victoires QG et dernier en jeu depuis
+  une création normale, puis les trois parties solo et leurs durées avec bots. La simulation de
+  garnisons et de batailles reste incomplète et peut entraver ces scénarios.

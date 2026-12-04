@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { gameConfig } from '../gameConfig.ts';
 import type { PlayerId } from '../types.ts';
+import { viewFor } from '../net/view.ts';
 import { totalMen } from './battalions.ts';
 import { prepareZoneMap } from './zoneMap.ts';
 import { createGame } from './createGame.ts';
@@ -538,4 +539,90 @@ it('V2-CONQ1 : un ordre conquiert une zone ennemie vide, mais pas celle d’un p
   }
   expect(current.battalions.find((b) => b.id === battalion.id)?.zone).toBe(target);
   expect(current.owner[target]).toBe(2);
+});
+
+describe('simulation V2 : élimination', () => {
+  function lostTerritory(): { map: ReturnType<typeof testMap>; state: GameState } {
+    const map = testMap();
+    const result = createGame(
+      map,
+      [
+        { id: P1, startIndex: 0 },
+        { id: P2, startIndex: 1 },
+        { id: 'p3' as PlayerId, startIndex: 2 },
+      ],
+      42,
+    );
+    if (!result.ok) throw new Error(result.error.message);
+    const start = result.state;
+    const safe = must(start.players[0], 'joueur absent').hqZone;
+    const owner = start.owner.map((owner) => (owner === 2 ? 1 : owner));
+    return {
+      map,
+      state: {
+        ...start,
+        owner,
+        battalions: start.battalions.map((unit) =>
+          unit.owner === 1 ? { ...unit, zone: safe, path: [] } : unit,
+        ),
+        diplomacy: {
+          ...start.diplomacy,
+          pacts: [{ a: 0, b: 1, kind: 'alliance', since: 0, endsAt: 20 }],
+        },
+      },
+    };
+  }
+  it('V2-ELIM1 : dernier souffle pendant trois résolutions, puis élimination et spectateur', () => {
+    const { map, state } = lostTerritory();
+    let current = state;
+    for (let turn = 1; turn <= 3; turn++) {
+      current = advanceTurn(map, current, []).state;
+      expect(current.players[1]?.lastStand).toBe(turn);
+      expect(current.players[1]?.eliminatedTurn).toBe(turn === 3 ? 3 : -1);
+    }
+    expect(current.battalions.some((unit) => unit.owner === 1)).toBe(false);
+    expect(viewFor(map, current, P2).spectator).toBe(true);
+    expect(current.log.filter((event) => event.kind === 'lastStand')).toHaveLength(1);
+    expect(current.log.filter((event) => event.kind === 'eliminated')).toHaveLength(1);
+  });
+  it('V2-ELIM3 : sans zone ni bataillon vivant, élimination immédiate', () => {
+    const { map, state } = lostTerritory();
+    const current = advanceTurn(
+      map,
+      { ...state, battalions: state.battalions.filter((unit) => unit.owner !== 1) },
+      [],
+    ).state;
+    expect(current.players[1]?.eliminatedTurn).toBe(1);
+    expect(current.log.some((event) => event.kind === 'lastStand' && event.player === 1)).toBe(
+      false,
+    );
+  });
+  it('V2-ELIM2 : reprendre une zone annule le dernier souffle', () => {
+    const { map, state } = lostTerritory();
+    let current = advanceTurn(map, state, []).state;
+    expect(current.players[1]?.lastStand).toBe(1);
+    const unit = must(
+      current.battalions.find((item) => item.owner === 1),
+      'bataillon absent',
+    );
+    const target = current.owner.findIndex(
+      (owner, z) =>
+        owner === 0 && map.passable[z] === 1 && !current.garrisons.some((g) => g.zone === z),
+    );
+    const order = {
+      type: 'move' as const,
+      player: P2,
+      battalion: unit.id,
+      destination: target,
+      waypoints: [],
+      arrivalPosture: 'hold' as const,
+      fleeThreshold: 0.4,
+    };
+    const next = advanceTurn(map, current, [order]);
+    expect(next.rejected).toEqual([]);
+    current = next.state;
+    expect(current.owner.some((owner) => owner === 2)).toBe(true);
+    expect(current.players[1]?.lastStand).toBe(-1);
+    expect(current.players[1]?.eliminatedTurn).toBe(-1);
+  });
 });

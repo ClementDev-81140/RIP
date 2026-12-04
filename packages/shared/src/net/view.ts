@@ -347,6 +347,7 @@ function defaultRanking(state: GameState, map: SimZoneMap): RankingEntry[] {
 /** Diplomatie vue par un joueur (GDD v2 « Communication et information publique »). */
 function diplomacyView(diplomacy: DiplomacyState, index: number): DiplomacyView {
   const mine = (a: number, b: number) => index >= 0 && (a === index || b === index);
+  const legacy = diplomacy as Partial<DiplomacyState>;
   return {
     pacts: diplomacy.pacts.map((pact) => ({
       a: pact.a,
@@ -356,7 +357,9 @@ function diplomacyView(diplomacy: DiplomacyState, index: number): DiplomacyView 
       lastTurn: pact.endsAt,
     })),
     betrayals: [...diplomacy.betrayals],
-    proposals: [],
+    proposals: (legacy.proposals ?? [])
+      .filter((proposal) => mine(proposal.from, proposal.to))
+      .map((proposal) => ({ ...proposal })),
     cooldowns: diplomacy.pacts
       .filter((pact) => mine(pact.a, pact.b))
       .map((pact) => ({

@@ -86,6 +86,9 @@ interface Mutable {
   betrayals: number[];
   inactive: boolean[];
   pacts: GameState['diplomacy']['pacts'];
+  proposals: GameState['diplomacy']['proposals'];
+  proposalCooldowns: GameState['diplomacy']['proposalCooldowns'];
+  betrayalCooldowns: GameState['diplomacy']['betrayalCooldowns'];
   betrayalPenalties: GameState['diplomacy']['betrayalPenalties'];
   nextBattalionId: number;
   nextBuildingId: number;
@@ -94,6 +97,8 @@ interface Mutable {
 
 /** Construit un état mutable à partir de l'état immuable. */
 function toMutable(state: GameState): Mutable {
+  // Les sauvegardes antérieures n'avaient pas encore ces deux tableaux.
+  const legacy = state.diplomacy as Partial<GameState['diplomacy']>;
   return {
     state,
     owner: Array.from(state.owner),
@@ -119,6 +124,9 @@ function toMutable(state: GameState): Mutable {
     betrayals: [...state.diplomacy.betrayals],
     inactive: [...state.diplomacy.inactive],
     pacts: [...state.diplomacy.pacts],
+    proposals: [...(legacy.proposals ?? [])],
+    proposalCooldowns: [...(legacy.proposalCooldowns ?? [])],
+    betrayalCooldowns: [...(legacy.betrayalCooldowns ?? [])],
     betrayalPenalties: [...state.diplomacy.betrayalPenalties],
     nextBattalionId: state.nextBattalionId,
     nextBuildingId: state.nextBuildingId,
@@ -145,6 +153,9 @@ function freeze(m: Mutable, overrides: Partial<GameState> = {}): GameState {
     log: m.log,
     diplomacy: {
       pacts: m.pacts,
+      proposals: m.proposals,
+      proposalCooldowns: m.proposalCooldowns,
+      betrayalCooldowns: m.betrayalCooldowns,
       betrayals: m.betrayals,
       inactive: m.inactive,
       betrayalPenalties: m.betrayalPenalties,
@@ -182,7 +193,7 @@ function applyDiplomacyOrder(
     readonly type: 'diplomacy';
     readonly player: PlayerId;
     readonly target: PlayerId;
-    readonly action: 'propose' | 'betray';
+    readonly action: 'propose' | 'accept' | 'reject' | 'betray';
     readonly kind?: 'nonAggression' | 'alliance';
   },
   playerIndex: number,
@@ -206,12 +217,34 @@ function applyDiplomacyOrder(
       return { ok: false, error: err('noPact', 'Pas de pacte en cours à trahir.') };
     m.pacts = m.pacts.filter((p) => p !== pact);
     m.betrayals[playerIndex] = (m.betrayals[playerIndex] ?? 0) + 1;
+    m.proposals = m.proposals.filter(
+      (proposal) =>
+        !(
+          (proposal.from === playerIndex && proposal.to === targetIndex) ||
+          (proposal.from === targetIndex && proposal.to === playerIndex)
+        ),
+    );
+    m.betrayalCooldowns = [
+      ...m.betrayalCooldowns.filter(
+        (entry) =>
+          !(
+            (entry.a === playerIndex && entry.b === targetIndex) ||
+            (entry.b === playerIndex && entry.a === targetIndex)
+          ),
+      ),
+      {
+        a: playerIndex,
+        b: targetIndex,
+        until: m.state.turn + gameConfig.diplomacy.betrayal.repactCooldownTurns,
+      },
+    ];
     // Malus de trahison (GDD v2 « Sortir d'un pacte »).
     const kind = pact.kind;
-    const attack = kind === 'alliance' ? -0.25 : -0.15;
-    const defense = kind === 'alliance' ? -0.25 : -0.15;
-    const victimDefense = 0.15;
-    const turns = kind === 'alliance' ? 3 : 2;
+    const penalty = gameConfig.diplomacy.betrayal[kind];
+    const attack = -penalty.penalty;
+    const defense = -penalty.penalty;
+    const victimDefense = gameConfig.diplomacy.betrayal.victimDefenseBonus;
+    const turns = penalty.turns;
     m.betrayalPenalties = [
       ...m.betrayalPenalties.filter(
         (bp) => !(bp.traitor === playerIndex && bp.victim === targetIndex),
@@ -237,28 +270,75 @@ function applyDiplomacyOrder(
     return { ok: true, state: freeze(m) };
   }
 
-  // propose : signer un pacte (PNA ou alliance, valable 3 tours).
-  const kind = order.kind ?? 'nonAggression';
-  const existing = findPact();
-  if (existing !== undefined) {
-    if (existing.kind === kind)
-      return { ok: false, error: err('alreadyPacted', 'Un pacte de ce type existe déjà.') };
-    // Changement de type : remplace le pacte existant.
-    m.pacts = m.pacts.filter((p) => p !== existing);
+  if (
+    m.betrayalCooldowns.some(
+      (entry) =>
+        ((entry.a === playerIndex && entry.b === targetIndex) ||
+          (entry.b === playerIndex && entry.a === targetIndex)) &&
+        m.state.turn < entry.until,
+    )
+  )
+    return {
+      ok: false,
+      error: err('pactCooldown', 'Pacte impossible après une trahison récente.'),
+    };
+
+  if (order.action === 'propose') {
+    const kind = order.kind ?? 'nonAggression';
+    if (findPact()?.kind === kind)
+      return { ok: false, error: err('alreadyPacted', 'Ce pacte existe déjà.') };
+    const cooldown = m.proposalCooldowns.find(
+      (entry) => entry.from === playerIndex && entry.to === targetIndex,
+    );
+    if (
+      cooldown &&
+      m.state.turn - cooldown.turn < gameConfig.communication.pactProposalCooldownTurns
+    )
+      return { ok: false, error: err('pactCooldown', 'Proposition trop récente.') };
+    m.proposals = m.proposals.filter(
+      (entry) => !(entry.from === playerIndex && entry.to === targetIndex),
+    );
+    m.proposals = [
+      ...m.proposals,
+      {
+        from: playerIndex,
+        to: targetIndex,
+        kind,
+        lastTurn: m.state.turn + gameConfig.communication.pactProposalValidityTurns,
+      },
+    ];
+    m.proposalCooldowns = [
+      ...m.proposalCooldowns.filter(
+        (entry) => !(entry.from === playerIndex && entry.to === targetIndex),
+      ),
+      { from: playerIndex, to: targetIndex, turn: m.state.turn },
+    ];
+    return { ok: true, state: freeze(m) };
   }
+
+  const proposal = m.proposals.find(
+    (entry) =>
+      entry.from === targetIndex && entry.to === playerIndex && entry.lastTurn >= m.state.turn,
+  );
+  if (!proposal) return { ok: false, error: err('noPact', 'Aucune proposition en cours.') };
+  m.proposals = m.proposals.filter((entry) => entry !== proposal);
+  if (order.action === 'reject') return { ok: true, state: freeze(m) };
+
+  const existing = findPact();
+  if (existing) m.pacts = m.pacts.filter((pact) => pact !== existing);
   m.pacts = [
     ...m.pacts,
-    { a: playerIndex, b: targetIndex, kind, since: m.state.turn, endsAt: m.state.turn + 3 },
+    {
+      a: targetIndex,
+      b: playerIndex,
+      kind: proposal.kind,
+      since: m.state.turn,
+      endsAt: m.state.turn + gameConfig.communication.pactProposalValidityTurns,
+    },
   ];
   m.log = [
     ...m.log,
-    {
-      kind: 'pactSigned',
-      turn: m.state.turn,
-      a: playerIndex,
-      b: targetIndex,
-      pact: kind,
-    },
+    { kind: 'pactSigned', turn: m.state.turn, a: targetIndex, b: playerIndex, pact: proposal.kind },
   ];
   return { ok: true, state: freeze(m) };
 }
@@ -537,8 +617,12 @@ export function advanceTurn(
   const m = toMutable(state);
   const rejected: { order: Order; error: OrderError }[] = [];
 
-  // 1. Applique les ordres.
-  for (const order of orders) {
+  // La diplomatie est résolue avant les autres ordres du tour.
+  const ordered = [
+    ...orders.filter((order) => order.type === 'diplomacy'),
+    ...orders.filter((order) => order.type !== 'diplomacy'),
+  ];
+  for (const order of ordered) {
     const result = applyOrder(map, m.state, order);
     if (result.ok) {
       Object.assign(m, toMutable(result.state));
@@ -547,17 +631,17 @@ export function advanceTurn(
     }
   }
 
-  // 2. Chantiers, recrues, Argent, malus de trahison.
+  // 2. Chantiers, recrues et Argent. Les malus restent actifs pendant les combats du tour.
   advanceBuildings(m);
   advanceRecruits(m);
   collectIncome(map, m);
-  expireBetrayalPenalties(m);
 
   // 3. Déplacement pas par pas.
   moveBattalions(map, m);
 
   // 4-5. Batailles par zone disputée (l'artillerie tire dans la résolution).
   const battles = resolveBattles(map, m, rng, state.turn + 1);
+  expireBetrayalPenalties(m);
 
   // 6. Conquête au tour suivant, ravitaillement, renforts, victoire.
   applyConquest(map, m);
@@ -569,6 +653,7 @@ export function advanceTurn(
     at(m.players, i).money = at(m.money, i);
   }
 
+  m.proposals = m.proposals.filter((proposal) => proposal.lastTurn >= state.turn + 1);
   const nextState = freeze(m, {
     turn: state.turn + 1,
     rngState: rng.getState(),

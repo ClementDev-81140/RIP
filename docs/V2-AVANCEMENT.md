@@ -141,8 +141,23 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   tests de non-régression sur déplacement et choix avec identifiants non consécutifs.
 - Vérification locale : typecheck et ESLint client/shared, 12 tests client, tests de simulation
   concernés et build client. Le parcours de bataille en navigateur n'a pas été vérifié. Le gate
-  complet reste à confirmer en CI ; morceaux 4 à 6, tests de victoire et limites ci-dessus restent
+  complet est vert sur `5067f54` ; morceaux 4 à 6, tests de victoire et limites ci-dessus restent
   à traiter avant de déclarer la PR prête.
+
+## Client B — morceau 4 : socle diplomatie et communications
+
+- Les propositions de PNA et d'alliance restent privées aux deux joueurs et ne créent un pacte
+  qu'après acceptation ; refus, expiration après trois tours, délai entre propositions et trahison
+  unilatérale sont testés (D1–D3). Les anciennes sauvegardes sans ces tableaux sont initialisées
+  à vide à la lecture. La trahison conserve ses malus, actifs pendant le combat du tour.
+- Le serveur route désormais les trois ordres diplomatiques ; messages, réactions et pings restent
+  relayés immédiatement, sans simulation, et limités par joueur (tests S1–S4, y compris quota
+  asynchrone et pings aux seuls alliés). Réparation d'une minuterie de placement qui pouvait
+  recommencer une partie déjà lancée et effacer sa progression (test S1 sur plusieurs tours).
+- Node 24 installé localement depuis npm ; typecheck et ESLint client/shared, ESLint serveur ciblé,
+  Prettier, 97 tests ciblés et build client réussissent. Le gate monorepo dépend encore de Prisma
+  et doit être confirmé par CI. Le panneau, le journal, la roue et le parcours Playwright restent
+  à réaliser avant la fin du morceau 4.
 
 ## Décisions techniques prises
 

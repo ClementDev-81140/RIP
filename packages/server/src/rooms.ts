@@ -53,6 +53,8 @@ interface Player {
   left: boolean;
   lastPingAt: number;
   lastMessageAt: number;
+  pingTurn: number;
+  pingsThisTurn: number;
   lastSeenAt: number | null;
   readonly bot: BotProfile | null;
 }
@@ -256,6 +258,9 @@ export class RoomManager {
       case 'demolish':
       case 'merge':
       case 'split':
+      case 'proposePact':
+      case 'answerPact':
+      case 'breakPact':
         this.order(connection, message);
         return;
       case 'say':
@@ -409,8 +414,10 @@ export class RoomManager {
       ready: false,
       startIndex: -1,
       left: false,
-      lastPingAt: 0,
-      lastMessageAt: 0,
+      lastPingAt: -Infinity,
+      lastMessageAt: -Infinity,
+      pingTurn: -1,
+      pingsThisTurn: 0,
       lastSeenAt: null,
       bot,
     };
@@ -666,6 +673,7 @@ export class RoomManager {
   }
 
   private autoStart(room: Room): void {
+    if (room.phase !== 'placement') return;
     // Positions non choisies : attribution au hasard parmi les libres.
     const map = this.mapOf(room);
     const free = Array.from({ length: map.startPositions.length }, (_, i) => i);
@@ -686,6 +694,8 @@ export class RoomManager {
   }
 
   private startGame(room: Room): void {
+    if (room.phase !== 'placement') return;
+    this.cancelTimer(room);
     const map = this.mapOf(room);
     const players = room.players.map((p) => ({ id: p.id, startIndex: p.startIndex }));
     const result = createGame(map, players, room.seed, {
@@ -738,7 +748,10 @@ export class RoomManager {
           | 'buildLight'
           | 'demolish'
           | 'merge'
-          | 'split';
+          | 'split'
+          | 'proposePact'
+          | 'answerPact'
+          | 'breakPact';
       }
     >,
   ): void {
@@ -775,7 +788,10 @@ export class RoomManager {
           | 'buildLight'
           | 'demolish'
           | 'merge'
-          | 'split';
+          | 'split'
+          | 'proposePact'
+          | 'answerPact'
+          | 'breakPact';
       }
     >,
     playerId: PlayerId,
@@ -833,6 +849,23 @@ export class RoomManager {
           battalion: message.battalion,
           share: message.share,
         };
+      case 'proposePact':
+        return {
+          type: 'diplomacy',
+          player: playerId,
+          target: message.to,
+          action: 'propose',
+          kind: message.pact,
+        };
+      case 'answerPact':
+        return {
+          type: 'diplomacy',
+          player: playerId,
+          target: message.from,
+          action: message.accept ? 'accept' : 'reject',
+        };
+      case 'breakPact':
+        return { type: 'diplomacy', player: playerId, target: message.with, action: 'betray' };
       default:
         throw new Error('ordre inconnu');
     }
@@ -852,12 +885,37 @@ export class RoomManager {
       return;
     }
     const now = this.options.clock.now();
+    if (
+      message.type !== 'ping' &&
+      message.to !== null &&
+      !room.players.some((p) => p.id === message.to && !p.left)
+    ) {
+      this.options.send(connection, { type: 'error', code: 'invalidRecipient' });
+      return;
+    }
     if (message.type === 'ping') {
-      if (now - player.lastPingAt < gameConfig.communication.realtimePingCooldownSeconds * 1000) {
-        this.options.send(connection, { type: 'error', code: 'pingCooldown' });
+      if (room.state === null || message.zone < 0 || message.zone >= this.mapOf(room).size) {
+        this.options.send(connection, { type: 'error', code: 'malformed' });
         return;
       }
-      player.lastPingAt = now;
+      if (room.mode === 'async') {
+        if (player.pingTurn !== room.state.turn) {
+          player.pingTurn = room.state.turn;
+          player.pingsThisTurn = 0;
+        }
+        if (player.pingsThisTurn >= gameConfig.communication.asyncPingsPerTurn) {
+          this.options.send(connection, { type: 'error', code: 'pingCooldown' });
+          return;
+        }
+        player.pingsThisTurn++;
+        this.persist(room);
+      } else {
+        if (now - player.lastPingAt < gameConfig.communication.realtimePingCooldownSeconds * 1000) {
+          this.options.send(connection, { type: 'error', code: 'pingCooldown' });
+          return;
+        }
+        player.lastPingAt = now;
+      }
     } else {
       if (
         now - player.lastMessageAt <
@@ -1057,6 +1115,9 @@ export class RoomManager {
         if (order.action === 'betray') {
           return { type: 'breakPact', with: order.target };
         }
+        if (order.action === 'accept' || order.action === 'reject') {
+          return { type: 'answerPact', from: order.target, accept: order.action === 'accept' };
+        }
         return {
           type: 'proposePact',
           to: order.target,
@@ -1158,7 +1219,12 @@ export class RoomManager {
       lastTurn: room.battles
         ? { battles: room.battles, rejected: Object.fromEntries(room.rejected) }
         : null,
-      pings: {},
+      pings: Object.fromEntries(
+        room.players.map((player) => [
+          player.id,
+          player.pingTurn === room.state?.turn ? player.pingsThisTurn : 0,
+        ]),
+      ),
       endedAt: room.endedAt,
     };
   }
@@ -1182,8 +1248,10 @@ export class RoomManager {
         ready: p.ready,
         startIndex: p.startIndex,
         left: p.left,
-        lastPingAt: 0,
-        lastMessageAt: 0,
+        lastPingAt: -Infinity,
+        lastMessageAt: -Infinity,
+        pingTurn: stored.state?.turn ?? -1,
+        pingsThisTurn: stored.pings[p.id] ?? 0,
         lastSeenAt: p.lastSeenAt,
         bot: p.bot,
       })),

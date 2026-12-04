@@ -358,7 +358,7 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
 
   it(`[Trahison] rompre brutalement une alliance applique un malus et un événement`, () => {
     const state = newGame();
-    const allied = okState(
+    const proposed = okState(
       applyOrder(MAP, state, {
         type: 'diplomacy',
         player: at(state.players, 0).id,
@@ -366,6 +366,9 @@ describe('tests V2 intégration (numérotés par section du GDD v2)', () => {
         action: 'propose',
         kind: 'alliance',
       }),
+    );
+    const allied = okState(
+      applyOrder(MAP, proposed, { type: 'diplomacy', player: P2, target: P1, action: 'accept' }),
     );
     expect(allied.diplomacy.pacts.some((p) => p.kind === 'alliance')).toBe(true);
     // Trahison : rupture brutale.

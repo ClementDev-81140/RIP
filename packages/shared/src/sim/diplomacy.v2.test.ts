@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { gameConfig } from '../gameConfig.ts';
+import { viewFor } from '../net/view.ts';
+import type { PlayerId } from '../types.ts';
+import { createGame } from './createGame.ts';
+import { advanceTurn, applyOrder } from './sim.ts';
+import { fabricatedGameMap } from './testing/fabricatedMap.ts';
+import { prepareZoneMap } from './zoneMap.ts';
+
+const A = 'a' as PlayerId;
+const B = 'b' as PlayerId;
+const C = 'c' as PlayerId;
+const map = prepareZoneMap(
+  fabricatedGameMap(
+    Array.from({ length: 32 }, () => '.'.repeat(32)),
+    [
+      { name: 'Centre', type: 'vaour', cell: { x: 16, y: 16 } },
+      { name: 'Est', type: 'village', cell: { x: 28, y: 28 } },
+      { name: 'Ouest', type: 'village', cell: { x: 4, y: 4 } },
+    ],
+  ),
+);
+function game() {
+  const result = createGame(
+    map,
+    [
+      { id: A, startIndex: 0 },
+      { id: B, startIndex: 1 },
+      { id: C, startIndex: 2 },
+    ],
+    123,
+  );
+  if (!result.ok) throw new Error(result.error.message);
+  return result.state;
+}
+function must<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
+  if (!result.ok) throw new Error('Ordre refusé');
+  return result as Extract<T, { ok: true }>;
+}
+
+describe('Diplomatie V2 — accord et confidentialité', () => {
+  for (const kind of ['nonAggression', 'alliance'] as const) {
+    it(`D1-${kind} : proposition privée, accord uniquement après acceptation`, () => {
+      const initial = game();
+      const proposal = must(
+        applyOrder(map, initial, {
+          type: 'diplomacy',
+          player: A,
+          target: B,
+          action: 'propose',
+          kind,
+        }),
+      ).state;
+      expect(initial.diplomacy.proposals).toHaveLength(0);
+      expect(proposal.diplomacy.pacts).toHaveLength(0);
+      expect(viewFor(map, proposal, A).diplomacy.proposals).toHaveLength(1);
+      expect(viewFor(map, proposal, B).diplomacy.proposals).toHaveLength(1);
+      expect(viewFor(map, proposal, C).diplomacy.proposals).toHaveLength(0);
+      expect(viewFor(map, proposal, null).diplomacy.proposals).toHaveLength(0);
+      const forged = applyOrder(map, proposal, {
+        type: 'diplomacy',
+        player: C,
+        target: A,
+        action: 'accept',
+      });
+      expect(forged.ok).toBe(false);
+      const accepted = must(
+        applyOrder(map, proposal, { type: 'diplomacy', player: B, target: A, action: 'accept' }),
+      ).state;
+      expect(accepted.diplomacy.pacts.map((p) => p.kind)).toEqual([kind]);
+      expect(accepted.diplomacy.proposals).toHaveLength(0);
+      expect(viewFor(map, accepted, C).diplomacy.pacts).toHaveLength(1);
+    });
+  }
+  it('D2 : refus et expiration ne créent aucun pacte', () => {
+    const proposal = must(
+      applyOrder(map, game(), {
+        type: 'diplomacy',
+        player: A,
+        target: B,
+        action: 'propose',
+        kind: 'alliance',
+      }),
+    ).state;
+    const refused = must(
+      applyOrder(map, proposal, { type: 'diplomacy', player: B, target: A, action: 'reject' }),
+    ).state;
+    expect(refused.diplomacy.pacts).toHaveLength(0);
+    expect(refused.diplomacy.proposals).toHaveLength(0);
+    let expired = proposal;
+    for (let i = 0; i <= gameConfig.communication.pactProposalValidityTurns; i++)
+      expired = advanceTurn(map, expired, []).state;
+    expect(expired.diplomacy.proposals).toHaveLength(0);
+    expect(
+      applyOrder(map, expired, { type: 'diplomacy', player: B, target: A, action: 'accept' }).ok,
+    ).toBe(false);
+  });
+  it('D3 : délai entre propositions et trahison unilatérale avec malus', () => {
+    const proposal = must(
+      applyOrder(map, game(), {
+        type: 'diplomacy',
+        player: A,
+        target: B,
+        action: 'propose',
+        kind: 'alliance',
+      }),
+    ).state;
+    expect(
+      applyOrder(map, proposal, {
+        type: 'diplomacy',
+        player: A,
+        target: B,
+        action: 'propose',
+        kind: 'alliance',
+      }).ok,
+    ).toBe(false);
+    const accepted = must(
+      applyOrder(map, proposal, { type: 'diplomacy', player: B, target: A, action: 'accept' }),
+    ).state;
+    const betrayed = must(
+      applyOrder(map, accepted, { type: 'diplomacy', player: A, target: B, action: 'betray' }),
+    ).state;
+    expect(betrayed.diplomacy.pacts).toHaveLength(0);
+    expect(betrayed.diplomacy.betrayals[0]).toBe(1);
+    expect(
+      applyOrder(map, betrayed, {
+        type: 'diplomacy',
+        player: B,
+        target: A,
+        action: 'propose',
+        kind: 'alliance',
+      }).ok,
+    ).toBe(false);
+    expect(betrayed.diplomacy.betrayalPenalties[0]?.attack).toBe(
+      -gameConfig.diplomacy.betrayal.alliance.penalty,
+    );
+  });
+});

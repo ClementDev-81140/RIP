@@ -136,6 +136,9 @@ export function createGame(
       moves: [],
       diplomacy: {
         pacts: [],
+        proposals: [],
+        proposalCooldowns: [],
+        betrayalCooldowns: [],
         betrayals: new Array(numPlayers).fill(0),
         inactive: new Array(numPlayers).fill(false),
         betrayalPenalties: [],

@@ -165,6 +165,23 @@ export interface Pact {
 
 export interface DiplomacyState {
   readonly pacts: readonly Pact[];
+  /** Propositions privées ; absentes dans les sauvegardes antérieures à cette extension. */
+  readonly proposals: readonly {
+    readonly from: number;
+    readonly to: number;
+    readonly kind: 'nonAggression' | 'alliance';
+    readonly lastTurn: number;
+  }[];
+  readonly proposalCooldowns: readonly {
+    readonly from: number;
+    readonly to: number;
+    readonly turn: number;
+  }[];
+  readonly betrayalCooldowns: readonly {
+    readonly a: number;
+    readonly b: number;
+    readonly until: number;
+  }[];
   /** Compteur de trahisons de chaque joueur (badge « traître »). */
   readonly betrayals: readonly number[];
   /** Joueurs inactifs, joués par le bot gardien. */
@@ -376,7 +393,7 @@ export interface DiplomacyOrder {
   readonly type: 'diplomacy';
   readonly player: PlayerId;
   readonly target: PlayerId;
-  readonly action: 'propose' | 'betray';
+  readonly action: 'propose' | 'accept' | 'reject' | 'betray';
   readonly kind?: 'nonAggression' | 'alliance';
 }
 

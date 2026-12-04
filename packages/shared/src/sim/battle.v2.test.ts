@@ -72,3 +72,108 @@ describe('Bataille V2 : pertes simultanées', () => {
     });
   });
 });
+
+describe('Bataille V2 : milice neutre', () => {
+  it('V2-MIL1 : ordre réel, combat de plusieurs tours, lieu neutre jusqu’à défaite de la milice', () => {
+    const raw = fabricatedGameMap(
+      Array.from({ length: 32 }, () => '.'.repeat(32)),
+      [{ name: 'Village neutre', type: 'village', cell: { x: 16, y: 16 } }],
+    );
+    const map = prepareZoneMap(raw);
+    const created = createGame(
+      map,
+      [
+        { id: P1, startIndex: 0 },
+        { id: P2, startIndex: 1 },
+      ],
+      7,
+      { combatRandomness: false, turnLimit: null },
+    );
+    if (!created.ok) throw new Error(created.error.message);
+    const village = map.places[0]?.zone;
+    const unit = created.state.battalions.find((b) => b.owner === 0 && b.men.infantry === 100);
+    if (village === undefined || !unit) throw new Error('Village ou bataillon absent');
+    expect(created.state.owner[village]).toBe(0);
+    const beyond = [village - map.width, village + map.width, village - 1, village + 1].find(
+      (z) =>
+        z >= 0 &&
+        z < map.size &&
+        map.passable[z] === 1 &&
+        Math.abs((z % map.width) - (village % map.width)) +
+          Math.abs(Math.floor(z / map.width) - Math.floor(village / map.width)) ===
+          1,
+    );
+    if (beyond === undefined) throw new Error('Voisin absent');
+    let state = created.state;
+    let fought = 0;
+    let firstGarrison = 0;
+    let firstSoldiers = 0;
+    for (let turn = 0; turn < 30 && state.owner[village] === 0; turn++) {
+      const result = advanceTurn(
+        map,
+        state,
+        turn === 0
+          ? [
+              {
+                type: 'move',
+                player: P1,
+                battalion: unit.id,
+                destination: beyond,
+                waypoints: [village],
+                arrivalPosture: 'charge',
+                fleeThreshold: 0.4,
+              },
+            ]
+          : [],
+      );
+      expect(result.rejected).toEqual([]);
+      const report = result.battles.find((battle) => battle.zone === village);
+      if (report) {
+        fought++;
+        if (fought === 1) {
+          firstGarrison = report.garrison?.menAfter ?? 0;
+          firstSoldiers = report.battalions.find((b) => b.id === unit.id)?.menAfter ?? 0;
+          expect(result.state.battalions.find((b) => b.id === unit.id)?.zone).toBe(village);
+          expect(result.state.battalions.find((b) => b.id === unit.id)?.path).toContain(beyond);
+          expect(result.state.owner[village]).toBe(0);
+          expect(result.state.zoneState[village]).toBe('disputed');
+          expect(result.state.disputed.some((battle) => battle.zone === village)).toBe(true);
+          expect(report.capturedBy).toBe(-1);
+        }
+      }
+      state = result.state;
+    }
+    expect(fought).toBeGreaterThan(1);
+    expect(firstGarrison).toBeGreaterThan(0);
+    expect(firstGarrison).toBeLessThan(40);
+    expect(firstSoldiers).toBeLessThan(100);
+    expect(state.garrisons.find((g) => g.zone === village)?.men).toBe(0);
+    expect(state.owner[village]).toBe(1);
+    expect(state.zoneState[village]).toBe('owned');
+    expect(state.disputed.some((battle) => battle.zone === village)).toBe(false);
+  });
+});
+
+it('V2-MIL2 : toutes les milices d’une zone défendent, sans attaquer leur propre camp', () => {
+  const { map, state, first, second, zone } = duel('attack', 'attack');
+  const owner = [...state.owner];
+  owner[zone] = 1;
+  const prepared: GameState = {
+    ...state,
+    owner,
+    garrisons: [
+      { zone, type: 'hamlet', men: 20, max: 20 },
+      { zone, type: 'village', men: 40, max: 40 },
+    ],
+  };
+  const result = advanceTurn(map, prepared, []);
+  const report = result.battles.find((battle) => battle.zone === zone);
+  expect(report?.garrison?.menBefore).toBe(60);
+  expect(report?.garrison?.menAfter).toBeGreaterThan(0);
+  expect(report?.garrison?.menAfter).toBeLessThan(60);
+  const friendly = report?.battalions.find((b) => b.id === first.id);
+  const attacker = report?.battalions.find((b) => b.id === second.id);
+  expect(friendly?.menAfter).toBeGreaterThan(attacker?.menAfter ?? 0);
+  expect(result.state.owner[zone]).toBe(1);
+  expect(result.state.zoneState[zone]).toBe('disputed');
+});

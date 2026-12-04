@@ -62,11 +62,7 @@ describe('V2 : parties complètes jusqu’à victoire', () => {
             Math.abs(Math.floor(z / map.width) - Math.floor(unit.zone / map.width));
           const targets = Array.from({ length: map.size }, (_, zone) => zone)
             .filter(
-              (zone) =>
-                state.owner[zone] === 0 &&
-                map.passable[zone] === 1 &&
-                !reserved.has(zone) &&
-                !map.places.some((place) => place.zone === zone),
+              (zone) => state.owner[zone] === 0 && map.passable[zone] === 1 && !reserved.has(zone),
             )
             .sort((a, b) => distance(a) - distance(b) || a - b);
           const destination = targets.find((zone) => {

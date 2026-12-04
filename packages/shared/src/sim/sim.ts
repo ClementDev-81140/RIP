@@ -904,7 +904,12 @@ function escortExpiredGuests(map: SimZoneMap, m: Mutable): void {
 /** Déplacement pas par pas (GDD v2 étape 3). */
 function moveBattalions(map: SimZoneMap, m: Mutable): void {
   for (const b of m.battalions) {
-    if (b.routed || b.path.length === 0) continue;
+    if (
+      b.routed ||
+      b.path.length === 0 ||
+      m.disputed.some((battle) => battle.battalions.includes(b.id))
+    )
+      continue;
     const type = dominantType(b.men as Composition);
     const pm = gameConfig.v2.battalions.types[type].movementPoints;
     let remaining = pm;
@@ -924,7 +929,11 @@ function moveBattalions(map: SimZoneMap, m: Mutable): void {
       const enemy = m.battalions.some(
         (x) => x.zone === b.zone && x.owner !== b.owner && areHostile(m, x.owner, b.owner),
       );
-      if (enemy) break;
+      const owner = (m.owner[b.zone] ?? 0) - 1;
+      const hostileGarrison =
+        m.garrisons.some((g) => g.zone === b.zone && g.men > 0) &&
+        (owner < 0 || areHostile(m, owner, b.owner));
+      if (enemy || hostileGarrison) break;
     }
   }
   m.moves = m.moves.filter((mv) => {
@@ -942,37 +951,53 @@ function resolveBattles(
 ): BattleReport[] {
   const battles: BattleReport[] = [];
   const nextDisputed: DisputedZone[] = [];
+  // Une bataille éteinte ne laisse pas une case perpétuellement disputée.
+  for (const previous of m.disputed) {
+    m.zoneState[previous.zone] = (m.owner[previous.zone] ?? 0) === 0 ? 'neutral' : 'owned';
+  }
   for (let z = 0; z < map.size; z++) {
     const occupants = m.battalions.filter(
       (b) => b.zone === z && totalMen(b.men as Composition) > 0,
     );
     const owners = new Set(occupants.map((b) => b.owner));
-    const garrison = m.garrisons.find((g) => g.zone === z);
-    const garrisonOwner = m.owner[z];
+    const garrisons = m.garrisons.filter((g) => g.zone === z && g.men > 0);
+    const owner = (m.owner[z] ?? 0) - 1;
     const hostilePair = [...owners].some((a) =>
       [...owners].some((b) => b !== a && areHostile(m, a, b)),
     );
     const vsGarrison =
-      garrison !== undefined &&
-      garrisonOwner !== undefined &&
-      garrisonOwner !== 0 &&
-      occupants.some((b) => areHostile(m, b.owner, garrisonOwner - 1));
+      garrisons.length > 0 && occupants.some((b) => owner < 0 || areHostile(m, b.owner, owner));
     if (!hostilePair && !vsGarrison) continue;
     const existing = m.disputed.find((d) => d.zone === z);
     const battle = resolveOneBattle(map, m, z, existing, rng, turn);
     battles.push(battle);
-    nextDisputed.push({
-      zone: z,
-      defender: existing?.defender ?? garrisonOwner ?? -1,
-      battalions: battle.battalions.map((b) => b.id),
-      garrison: garrison !== undefined && garrison.men > 0 ? m.garrisons.indexOf(garrison) : -1,
-      turns: (existing?.turns ?? 0) + 1,
-    });
-    if (battle.capturedBy !== -1) {
-      m.captured.push({ zone: z, by: battle.capturedBy, from: garrisonOwner ?? 0 });
+    const survivors = m.battalions.filter(
+      (b) => b.zone === z && totalMen(b.men as Composition) > 0,
+    );
+    const liveOwners = new Set(survivors.map((b) => b.owner));
+    const pairRemains = [...liveOwners].some((a) =>
+      [...liveOwners].some((b) => b !== a && areHostile(m, a, b)),
+    );
+    const garrisonRemains = m.garrisons.some((g) => g.zone === z && g.men > 0);
+    const militiaRemains =
+      garrisonRemains && survivors.some((b) => owner < 0 || areHostile(m, b.owner, owner));
+    if (pairRemains || militiaRemains) {
+      m.zoneState[z] = 'disputed';
+      nextDisputed.push({
+        zone: z,
+        defender: existing?.defender ?? owner,
+        battalions: survivors.map((b) => b.id),
+        garrison: m.garrisons.findIndex((g) => g.zone === z && g.men > 0),
+        turns: (existing?.turns ?? 0) + 1,
+      });
+    } else if (liveOwners.size === 1 && !garrisonRemains) {
+      const winner = at([...liveOwners], 0);
+      if (winner !== owner) m.captured.push({ zone: z, by: winner, from: owner });
     }
+    m.battalions = m.battalions.filter((b) => totalMen(b.men as Composition) > 0);
   }
   m.disputed = nextDisputed;
+  m.moves = m.moves.filter((move) => m.battalions.some((b) => b.id === move.battalion));
   return battles;
 }
 
@@ -986,7 +1011,11 @@ function resolveOneBattle(
   turn: number,
 ): BattleReport {
   const occupants = m.battalions.filter((b) => b.zone === zone);
-  const garrison = m.garrisons.find((g) => g.zone === zone);
+  const garrisons = m.garrisons.filter((g) => g.zone === zone && g.men > 0);
+  const garrisonOwner = (m.owner[zone] ?? 0) - 1;
+  const garrisonBefore = garrisons.reduce((sum, garrison) => sum + garrison.men, 0);
+  const hostileToGarrison = (owner: number) =>
+    garrisonOwner < 0 || areHostile(m, owner, garrisonOwner);
   const combattants = occupants.map((b) => ({
     b,
     before: { ...b.men },
@@ -1022,6 +1051,12 @@ function resolveOneBattle(
         choiceMult * eAttackMult * (1 + e.b.experience),
       );
     }
+    if (garrisonBefore > 0 && hostileToGarrison(c.owner)) {
+      powerSum +=
+        garrisonBefore *
+        gameConfig.v2.battalions.types.infantry.attack *
+        gameConfig.v2.battle.choices.hold.attack;
+    }
     const defenseMult =
       gameConfig.v2.battle.choices[c.choice].defense *
       c.terrainDef *
@@ -1056,29 +1091,51 @@ function resolveOneBattle(
   }
 
   let garrisonReport: BattleReport['garrison'] = null;
-  if (garrison !== undefined && garrison.men > 0 && combattants.length > 0) {
-    let powerSum = 0;
-    for (const c of combattants) {
-      const choiceMult = gameConfig.v2.battle.choices[c.choice].attack;
-      powerSum += attackPower(c.before as Composition, choiceMult);
-    }
-    const garrisonDefense = defensePower(
-      { infantry: garrison.men } as Composition,
-      gameConfig.v2.battle.choices.hold.defense * terrainDefense(map, zone),
+  const attackers = combattants.filter((c) => hostileToGarrison(c.owner));
+  if (garrisonBefore > 0 && attackers.length > 0) {
+    const power = attackers.reduce(
+      (sum, c) =>
+        sum + attackPower(c.before as Composition, gameConfig.v2.battle.choices[c.choice].attack),
+      0,
     );
-    let losses = 0;
-    if (powerSum > 0 && garrisonDefense > 0) {
-      losses = (gameConfig.v2.battle.lossCoefficient * powerSum) / garrisonDefense;
-      losses = Math.min(losses, garrison.men);
+    const defenderBonus = garrisonOwner >= 0 ? gameConfig.v2.conquest.ownerDefenseBonus : 0;
+    const composition: Composition = {
+      infantry: garrisonBefore,
+      cavalry: 0,
+      scouts: 0,
+      engineers: 0,
+      artillery: 0,
+    };
+    const defense = defensePower(
+      composition,
+      gameConfig.v2.battle.choices.hold.defense * terrainDefense(map, zone) * (1 + defenderBonus),
+    );
+    let losses =
+      defense > 0
+        ? Math.min(garrisonBefore, (gameConfig.v2.battle.lossCoefficient * power) / defense)
+        : 0;
+    for (const garrison of garrisons) {
+      const applied = Math.min(garrison.men, losses);
+      garrison.men -= applied;
+      losses -= applied;
     }
-    const before = garrison.men;
-    garrison.men = Math.max(0, garrison.men - losses);
-    garrisonReport = { menBefore: before, menAfter: garrison.men };
+    garrisonReport = {
+      menBefore: garrisonBefore,
+      menAfter: garrisons.reduce((sum, garrison) => sum + garrison.men, 0),
+    };
   }
-
-  const remaining = combattants.filter((c) => totalMen(c.b.men as Composition) > 0 && !c.b.routed);
-  let capturedBy = -1;
-  if (remaining.length === 1) capturedBy = at(remaining, 0).owner;
+  const live = combattants.filter((c) => totalMen(c.b.men as Composition) > 0);
+  const remainingOwners = new Set(live.map((c) => c.owner));
+  const stillFighting =
+    [...remainingOwners].some((a) =>
+      [...remainingOwners].some((b) => a !== b && areHostile(m, a, b)),
+    ) ||
+    (garrisons.some((garrison) => garrison.men > 0) &&
+      live.some((c) => hostileToGarrison(c.owner)));
+  const capturedBy =
+    !stillFighting && remainingOwners.size === 1 && !garrisons.some((garrison) => garrison.men > 0)
+      ? at([...remainingOwners], 0)
+      : -1;
   return { zone, turn, battalions: reports, garrison: garrisonReport, capturedBy };
 }
 
@@ -1110,10 +1167,8 @@ function applyConquest(map: SimZoneMap, m: Mutable): void {
     const attacker = at(occupants, 0).owner;
     const owner = (m.owner[z] ?? 0) - 1;
     if (owner === attacker || (owner >= 0 && !areHostile(m, attacker, owner))) continue;
-    // Une garnison ennemie vivante empêche la prise. Les milices neutres restent à corriger
-    // avec leur résolution de bataille ; ne pas bloquer sans possibilité de les combattre.
-    if (owner >= 0 && m.garrisons.some((garrison) => garrison.zone === z && garrison.men > 0))
-      continue;
+    // Une garnison vivante, y compris une milice neutre, empêche la prise.
+    if (m.garrisons.some((garrison) => garrison.zone === z && garrison.men > 0)) continue;
     m.owner[z] = attacker + 1;
     m.zoneState[z] = 'owned';
   }

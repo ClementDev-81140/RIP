@@ -420,3 +420,22 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   vérifier. Ne pas interpréter les simulations précédentes comme des tests de ces règles.
 - Local : typecheck et ESLint client/shared, 108 tests ciblés, build client, Prettier réussis ;
   CI de ce push à confirmer. Les deux scénarios de victoire restants et le solo restent après.
+
+### V5 — milices neutres et zones disputées (palier)
+
+- CI `47423393317` verte sur `6f827b2`. Les garnisons vivantes, y compris neutres, arrêtent les
+  déplacements et combattent en Tenir ; les pertes des deux côtés sont calculées sur les effectifs
+  de début de tour. La zone reste neutre et disputée tant que la milice et l'attaquant survivent,
+  puis n'est attribuée qu'à l'issue du combat. Les garnisons présentes dans une même zone sont
+  toutes prises en compte et ne combattent que les ennemis de leur propriétaire. Les unités
+  détruites et leurs ordres de déplacement sont retirés.
+- V2-MIL1 joue un véritable ordre traversant un village neutre : arrêt, pertes mutuelles sur
+  plusieurs tours, absence de capture prématurée, puis prise après défaite de la milice. V2-MIL2
+  vérifie deux garnisons et leur camp. Le filtre excluant les lieux du scénario V2-FIN3 a été retiré.
+- Ce n'est **pas encore la conformité complète des batailles** : les garnisons de QG ne sont pas
+  encore créées, la fuite et la poursuite ne déplacent pas encore les bataillons, les choix par
+  défaut et leur durée doivent être corrigés, ainsi que largeur de front et situations spéciales.
+  Les coalitions et la répartition des pertes à plusieurs bataillons restent à vérifier ; les
+  scénarios complets de victoire et les parties de bots attendent ces corrections.
+- Local : typecheck/ESLint client et shared, 110 tests ciblés, build client et Prettier réussis ;
+  CI de ce push à confirmer.

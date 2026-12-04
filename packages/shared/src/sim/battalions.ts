@@ -90,7 +90,7 @@ export const defensePower = (men: Composition, defenseMult: number): number => {
   for (const type of BATTALION_TYPES) {
     weightedDefense += (men[type] / total) * gameConfig.v2.battalions.types[type].defense;
   }
-  return total * weightedDefense * defenseMult;
+  return weightedDefense * defenseMult;
 };
 
 /**

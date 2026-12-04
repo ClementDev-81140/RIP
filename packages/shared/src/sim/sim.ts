@@ -989,6 +989,7 @@ function resolveOneBattle(
   const garrison = m.garrisons.find((g) => g.zone === zone);
   const combattants = occupants.map((b) => ({
     b,
+    before: { ...b.men },
     choice: b.lastChoice ?? b.defaultChoice,
     owner: b.owner,
     terrainDef: terrainDefense(map, zone),
@@ -1017,8 +1018,8 @@ function resolveOneBattle(
       const eAttackMult = 1 + (eMalus?.attack ?? 0);
       const choiceMult = gameConfig.v2.battle.choices[e.choice].attack;
       powerSum += attackPower(
-        e.b.men as Composition,
-        choiceMult * eAttackMult * (1 + c.b.experience),
+        e.before as Composition,
+        choiceMult * eAttackMult * (1 + e.b.experience),
       );
     }
     const defenseMult =
@@ -1027,9 +1028,9 @@ function resolveOneBattle(
       (1 + c.ownerBonus) *
       (c.b.disorganized ? gameConfig.v2.conquest.disorganizedCombatMultiplier : 1) *
       cDefenseMult;
-    const defense = defensePower(c.b.men as Composition, defenseMult);
+    const defense = defensePower(c.before as Composition, defenseMult);
     const front = frontWidth(map, zone);
-    const engaged = Math.min(totalMen(c.b.men as Composition), front);
+    const engaged = Math.min(totalMen(c.before as Composition), front);
     let losses = 0;
     if (powerSum > 0 && defense > 0) {
       losses = (gameConfig.v2.battle.lossCoefficient * powerSum) / defense;
@@ -1048,7 +1049,7 @@ function resolveOneBattle(
       id: c.b.id,
       owner: c.owner,
       choice: c.choice,
-      menBefore: totalMen(c.b.men as Composition) + losses,
+      menBefore: totalMen(c.before as Composition),
       menAfter: after,
       outcome: after <= 0 ? 'destroyed' : routed ? 'routed' : c.choice === 'flee' ? 'fled' : 'won',
     });
@@ -1059,7 +1060,7 @@ function resolveOneBattle(
     let powerSum = 0;
     for (const c of combattants) {
       const choiceMult = gameConfig.v2.battle.choices[c.choice].attack;
-      powerSum += attackPower(c.b.men as Composition, choiceMult);
+      powerSum += attackPower(c.before as Composition, choiceMult);
     }
     const garrisonDefense = defensePower(
       { infantry: garrison.men } as Composition,

@@ -405,3 +405,18 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   réussis ; CI de ce push à confirmer. Il reste à prouver les victoires QG et dernier en jeu depuis
   une création normale, puis les trois parties solo et leurs durées avec bots. La simulation de
   garnisons et de batailles reste incomplète et peut entraver ces scénarios.
+
+### Bataille — pertes simultanées (premier palier)
+
+- CI `47421406837` verte sur `66af317`. La défense est désormais la moyenne pondérée des types,
+  sans multiplier une seconde fois par l'effectif : pour 100 fantassins contre 100 en plaine,
+  Attaquer contre Attaquer donne 35 pertes par camp (V2-BAT1), Attaquer contre Tenir donne 20 et
+  22 hommes après arrondi (V2-BAT2 ; 21,5 théoriques). Les puissances sont prises avant toute
+  perte pour les deux camps et la garnison ; l'ordre des bataillons ne change pas le résultat.
+  Les constantes de calibrage n'ont pas été modifiées.
+- Ce palier **ne corrige pas encore la bataille complète** : milice neutre, propriété disputée,
+  choix par tour, fuite, poursuite et résolution des garnisons restent en cours. La largeur de
+  front par camp, le cumul des pertes fractionnaires et les autres situations spéciales restent à
+  vérifier. Ne pas interpréter les simulations précédentes comme des tests de ces règles.
+- Local : typecheck et ESLint client/shared, 108 tests ciblés, build client, Prettier réussis ;
+  CI de ce push à confirmer. Les deux scénarios de victoire restants et le solo restent après.

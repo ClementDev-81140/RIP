@@ -8,7 +8,7 @@
  */
 import { createRng } from '../rng.ts';
 import { gameConfig } from '../gameConfig.ts';
-import type { BattleChoice, Composition, PlayerId } from '../types.ts';
+import { BATTALION_TYPES, type BattleChoice, type Composition, type PlayerId } from '../types.ts';
 import {
   attackPower,
   defensePower,
@@ -442,7 +442,7 @@ export function applyOrder(map: SimZoneMap, state: GameState, order: Order): Ord
       result = applyRecruitOrder(m, order, playerIndex);
       break;
     case 'battleChoice':
-      result = applyBattleChoiceOrder(m, order, playerIndex);
+      result = applyBattleChoiceOrder(map, m, order, playerIndex);
       break;
     case 'build':
       result = applyBuildOrder(m, order, playerIndex);
@@ -584,6 +584,7 @@ function applyRecruitOrder(
 
 /** Applique un choix de bataille (GDD v2 « Les trois choix »). */
 function applyBattleChoiceOrder(
+  map: SimZoneMap,
   m: Mutable,
   order: {
     readonly type: 'battleChoice';
@@ -600,6 +601,9 @@ function applyBattleChoiceOrder(
     return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
   if (!isInBattle(m, order.battalion))
     return { ok: false, error: err('notInBattle', 'Pas de bataille en cours.') };
+  if (order.choice === 'flee' && retreatDestination(map, m, battalion, new Map()) === null) {
+    return { ok: false, error: err('invalidChoice', 'Aucune zone libre pour fuir.') };
+  }
   battalion.nextChoice = order.choice;
   return { ok: true, state: freeze(m) };
 }
@@ -943,6 +947,49 @@ function moveBattalions(map: SimZoneMap, m: Mutable): void {
   });
 }
 
+/** Zone de repli voisine, libre d'ennemis et de garnison hostile, en privilégiant son territoire. */
+function retreatDestination(
+  map: SimZoneMap,
+  m: Mutable,
+  b: Mutable['battalions'][number],
+  reserved: ReadonlyMap<number, number>,
+): number | null {
+  const candidates: number[] = [];
+  forEachZoneNeighbor(map, b.zone, (zone) => {
+    if (
+      map.passable[zone] !== 1 ||
+      stepCost(map, b.zone, zone, dominantType(b.men as Composition)) === null ||
+      !mayEnterZone(m, b.zone, zone, b.owner)
+    )
+      return;
+    const present = m.battalions.filter(
+      (other) => other.zone === zone && totalMen(other.men as Composition) > 0,
+    );
+    if (present.some((other) => areHostile(m, b.owner, other.owner))) return;
+    if (present.length + (reserved.get(zone) ?? 0) >= gameConfig.v2.battalions.maxPerZone) return;
+    const owner = (m.owner[zone] ?? 0) - 1;
+    if (
+      (owner < 0 || areHostile(m, b.owner, owner)) &&
+      m.garrisons.some((g) => g.zone === zone && g.men > 0)
+    )
+      return;
+    candidates.push(zone);
+  });
+  candidates.sort(
+    (a, bZone) =>
+      Number(m.owner[bZone] === b.owner + 1) - Number(m.owner[a] === b.owner + 1) || a - bZone,
+  );
+  return candidates[0] ?? null;
+}
+
+/** Vitesse du composant vivant le plus lent (GDD v2 « Bataillons »). */
+function retreatSpeed(men: Composition): number {
+  const speeds = BATTALION_TYPES.filter((type) => men[type] > 0).map(
+    (type) => gameConfig.v2.battalions.types[type].movementPoints,
+  );
+  return speeds.length > 0 ? Math.min(...speeds) : 0;
+}
+
 /** Résolution des batailles par zone disputée (GDD v2 étape 5). */
 function resolveBattles(
   map: SimZoneMap,
@@ -1017,14 +1064,23 @@ function resolveOneBattle(
   const garrisonBefore = garrisons.reduce((sum, garrison) => sum + garrison.men, 0);
   const hostileToGarrison = (owner: number) =>
     garrisonOwner < 0 || areHostile(m, owner, garrisonOwner);
-  const combattants = occupants.map((b) => ({
-    b,
-    before: { ...b.men },
-    choice: b.nextChoice ?? (m.owner[zone] === b.owner + 1 ? 'hold' : 'attack'),
-    owner: b.owner,
-    terrainDef: terrainDefense(map, zone),
-    ownerBonus: m.owner[zone] === b.owner + 1 ? gameConfig.v2.conquest.ownerDefenseBonus : 0,
-  }));
+  const reserved = new Map<number, number>();
+  const combattants = occupants.map((b) => {
+    let choice: BattleChoice = b.nextChoice ?? (m.owner[zone] === b.owner + 1 ? 'hold' : 'attack');
+    const retreat = choice === 'flee' ? retreatDestination(map, m, b, reserved) : null;
+    if (choice === 'flee' && retreat === null)
+      choice = m.owner[zone] === b.owner + 1 ? 'hold' : 'attack';
+    if (retreat !== null) reserved.set(retreat, (reserved.get(retreat) ?? 0) + 1);
+    return {
+      b,
+      before: { ...b.men },
+      choice,
+      retreat,
+      owner: b.owner,
+      terrainDef: terrainDefense(map, zone),
+      ownerBonus: m.owner[zone] === b.owner + 1 ? gameConfig.v2.conquest.ownerDefenseBonus : 0,
+    };
+  });
 
   const reports: {
     id: number;
@@ -1085,6 +1141,25 @@ function resolveOneBattle(
     }
     if (!existing?.battalions.includes(c.b.id))
       c.b.battleStartMen = totalMen(c.before as Composition);
+    if (c.choice === 'flee' && c.retreat !== null) {
+      const enemiesSpeed = enemies.map((enemy) => retreatSpeed(enemy.before as Composition));
+      if (garrisonBefore > 0 && hostileToGarrison(c.owner))
+        enemiesSpeed.push(gameConfig.v2.battalions.types.infantry.movementPoints);
+      const lossFreeTypes: readonly string[] = gameConfig.v2.battle.lossFreeDisengageTypes;
+      const scoutsOnly = BATTALION_TYPES.every(
+        (type) => (c.before[type] ?? 0) === 0 || lossFreeTypes.includes(type),
+      );
+      const faster =
+        enemiesSpeed.length > 0 &&
+        retreatSpeed(c.before as Composition) > Math.max(...enemiesSpeed);
+      const forest = map.zoneType[c.retreat] === 'forest';
+      const cavalry = enemies.some((enemy) => (enemy.before.cavalry ?? 0) > 0);
+      losses *=
+        scoutsOnly || faster || forest
+          ? 0
+          : gameConfig.v2.battle.pursuitLossShare *
+            (cavalry ? gameConfig.v2.battle.pursuitVsCavalryMultiplier : 1);
+    }
     applyLosses(c.b.men, losses);
     c.b.lastChoice = c.choice;
     c.b.nextChoice = null;
@@ -1102,6 +1177,16 @@ function resolveOneBattle(
       menAfter: after,
       outcome: after <= 0 ? 'destroyed' : routed ? 'routed' : c.choice === 'flee' ? 'fled' : 'won',
     });
+  }
+
+  // Les replis sont appliqués ensemble après le calcul des pertes simultanées.
+  for (const c of combattants) {
+    if (c.choice !== 'flee' || c.retreat === null || totalMen(c.b.men as Composition) <= 0)
+      continue;
+    c.b.zone = c.retreat;
+    c.b.path = [];
+    c.b.progress = 0;
+    m.moves = m.moves.filter((move) => move.battalion !== c.b.id);
   }
 
   let garrisonReport: BattleReport['garrison'] = null;
@@ -1138,7 +1223,7 @@ function resolveOneBattle(
       menAfter: garrisons.reduce((sum, garrison) => sum + garrison.men, 0),
     };
   }
-  const live = combattants.filter((c) => totalMen(c.b.men as Composition) > 0);
+  const live = combattants.filter((c) => c.b.zone === zone && totalMen(c.b.men as Composition) > 0);
   const remainingOwners = new Set(live.map((c) => c.owner));
   const stillFighting =
     [...remainingOwners].some((a) =>

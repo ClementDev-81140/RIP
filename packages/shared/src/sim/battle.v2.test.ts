@@ -4,7 +4,7 @@ import type { BattleChoice, PlayerId } from '../types.ts';
 import { createGame } from './createGame.ts';
 import { advanceTurn } from './sim.ts';
 import { fabricatedGameMap } from './testing/fabricatedMap.ts';
-import { prepareZoneMap } from './zoneMap.ts';
+import { forEachZoneNeighbor, prepareZoneMap } from './zoneMap.ts';
 import type { GameState } from './state.ts';
 
 const P1 = 'battle-a' as PlayerId;
@@ -214,4 +214,101 @@ it('V2-BAT4 : tenir plusieurs tours augmente la défense dans la limite prévue'
     held.battles.find((battle) => battle.zone === zone)?.battalions.find((b) => b.id === first.id)
       ?.menAfter ?? 0;
   expect(heldMen).toBeGreaterThan(freshMen);
+});
+
+describe('Bataille V2 : fuite', () => {
+  it('V2-FUI1 : Fuir réduit les pertes de poursuite et rejoint une voisine amie', () => {
+    const { map, state, first, second, zone } = duel('attack', 'flee');
+    const neighbors: number[] = [];
+    forEachZoneNeighbor(map, zone, (z) => {
+      if (map.passable[z] === 1) neighbors.push(z);
+    });
+    const target = neighbors[0];
+    if (target === undefined) throw new Error('Voisin absent');
+    const owner = [...state.owner];
+    owner[target] = 2;
+    const result = advanceTurn(map, { ...state, owner }, [
+      { type: 'battleChoice', player: P2, battalion: second.id, choice: 'flee' },
+    ]);
+    expect(result.rejected).toEqual([]);
+    const report = result.battles.find((battle) => battle.zone === zone);
+    expect(report?.battalions.find((b) => b.id === first.id)).toMatchObject({
+      menBefore: 100,
+      menAfter: 100,
+    });
+    expect(report?.battalions.find((b) => b.id === second.id)).toMatchObject({
+      menBefore: 100,
+      menAfter: 96,
+      choice: 'flee',
+      outcome: 'fled',
+    });
+    expect(result.state.battalions.find((b) => b.id === second.id)?.zone).toBe(target);
+    expect(result.state.disputed.some((battle) => battle.zone === zone)).toBe(false);
+  });
+
+  it('V2-FUI2 : forêt et vitesse supérieure annulent la poursuite', () => {
+    const { map, state, second, zone } = duel('attack', 'flee');
+    const neighbors: number[] = [];
+    forEachZoneNeighbor(map, zone, (z) => {
+      if (map.passable[z] === 1) neighbors.push(z);
+    });
+    const target = neighbors[0];
+    if (target === undefined) throw new Error('Voisin absent');
+    const owner = [...state.owner];
+    owner[target] = 2;
+    const zoneType = [...map.zoneType];
+    zoneType[target] = 'forest';
+    const forest = advanceTurn({ ...map, zoneType }, { ...state, owner }, []);
+    expect(forest.battles[0]?.battalions.find((b) => b.id === second.id)?.menAfter).toBe(100);
+    const scouts: GameState = {
+      ...state,
+      owner,
+      battalions: state.battalions.map((b) =>
+        b.id === second.id
+          ? { ...b, men: { infantry: 0, cavalry: 0, scouts: 100, engineers: 0, artillery: 0 } }
+          : b,
+      ),
+    };
+    const fast = advanceTurn(map, scouts, []);
+    expect(fast.battles[0]?.battalions.find((b) => b.id === second.id)?.menAfter).toBe(100);
+  });
+
+  it('V2-FUI4 : la cavalerie inflige davantage de pertes de poursuite', () => {
+    const { map, state, first, second, zone } = duel('attack', 'flee');
+    const neighbors: number[] = [];
+    forEachZoneNeighbor(map, zone, (z) => {
+      if (map.passable[z] === 1) neighbors.push(z);
+    });
+    const target = neighbors[0];
+    if (target === undefined) throw new Error('Voisin absent');
+    const owner = [...state.owner];
+    owner[target] = 2;
+    const cavalry: GameState = {
+      ...state,
+      owner,
+      battalions: state.battalions.map((b) =>
+        b.id === first.id
+          ? { ...b, men: { infantry: 0, cavalry: 100, scouts: 0, engineers: 0, artillery: 0 } }
+          : b,
+      ),
+    };
+    const result = advanceTurn(map, cavalry, []);
+    expect(result.battles[0]?.battalions.find((b) => b.id === second.id)?.menAfter).toBe(93);
+    expect(result.state.battalions.find((b) => b.id === second.id)?.zone).toBe(target);
+  });
+
+  it('V2-FUI3 : la fuite encerclée est refusée et le bataillon reste combattre', () => {
+    const { map, state, second, zone } = duel('attack', 'attack');
+    const passable = map.passable.slice();
+    forEachZoneNeighbor(map, zone, (z) => {
+      passable[z] = 0;
+    });
+    const result = advanceTurn({ ...map, passable }, state, [
+      { type: 'battleChoice', player: P2, battalion: second.id, choice: 'flee' },
+    ]);
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0]?.error.code).toBe('invalidChoice');
+    expect(result.state.battalions.find((b) => b.id === second.id)?.zone).toBe(zone);
+    expect(result.battles[0]?.battalions.find((b) => b.id === second.id)?.choice).toBe('attack');
+  });
 });

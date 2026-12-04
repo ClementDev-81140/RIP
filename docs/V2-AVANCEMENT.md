@@ -452,3 +452,18 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   La fuite reste incomplète : elle ne déplace pas encore le bataillon, malgré le choix enregistré.
 - Local : typecheck/ESLint client et shared, 112 tests ciblés, build client et Prettier réussis ;
   CI de ce push à confirmer. Le repli, la poursuite, les QG, puis les scénarios restent prioritaires.
+
+### Bataille — fuite volontaire
+
+- CI `47424733471` verte sur `dc02555`. Fuir n'attaque pas et déplace désormais le bataillon en
+  fin de tour vers une zone voisine franchissable libre d'ennemi, en privilégiant son territoire ;
+  un ordre encerclé est refusé. Poursuite selon les coefficients configurés, annulée dans la forêt,
+  si la troupe est plus rapide ou si elle ne contient que des éclaireurs. Les destinations sont
+  réservées pour respecter la capacité lors de replis simultanés.
+- V2-FUI1/2/3/4 couvrent déplacement, pertes 4 sur 100 contre infanterie, forêt, vitesse,
+  encerclement et 7 pertes contre cavalerie selon la puissance actuelle. Les pertes restent
+  calculées simultanément. Les replis automatiques et de déroute, la charge spécifique de
+  cavalerie et plusieurs situations spéciales ne sont pas encore implémentés ; ne pas considérer
+  l'ensemble de la bataille conforme. Les garnisons de QG restent à ajouter.
+- Local : typecheck/ESLint client et shared, 116 tests ciblés, build client et Prettier réussis ;
+  CI de ce push à confirmer. Scénarios de fin et parcours solo toujours en attente.

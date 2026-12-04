@@ -89,7 +89,9 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   `prisma generate` est impossible sans réseau — sans rapport avec le correctif) ; shared = 67 verts.
   `pnpm lint` / `pnpm typecheck` / `pnpm build` du serveur échouent **uniquement** sur
   `prismaStore.ts` (client Prisma non généré, pas de réseau vers `binaries.prisma.sh`) ; c'est
-  préexistant et indépendant du correctif. En CI (réseau), ces étapes passent.
+  préexistant et indépendant du correctif. La CI de `7162eb1` a échoué sur `pnpm lint` ; ses
+  journaux détaillés ne sont pas accessibles depuis le sandbox. Un défaut Prettier dans le test
+  du correctif a été reproduit localement et corrigé ; le résultat de la nouvelle CI reste à vérifier.
 
 ## Décisions techniques prises
 

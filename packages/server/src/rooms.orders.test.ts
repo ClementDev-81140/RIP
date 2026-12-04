@@ -99,7 +99,8 @@ describe(`étapes A — un ordre n'est appliqué qu'une fois (à la résolution)
     h.send(a, { type: 'recruit', men, at: hq });
     const second = h.last(a, 'order');
     expect(second?.result).toBe('rejected');
-    if (second === undefined || second.result !== 'rejected') throw new Error('second not rejected');
+    if (second === undefined || second.result !== 'rejected')
+      throw new Error('second not rejected');
     expect(second.code).toBe('noMoney');
 
     // Résolution : un seul recrutement a été retenu → une seule recrue.

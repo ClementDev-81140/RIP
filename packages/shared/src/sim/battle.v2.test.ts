@@ -312,3 +312,108 @@ describe('Bataille V2 : fuite', () => {
     expect(result.battles[0]?.battalions.find((b) => b.id === second.id)?.choice).toBe('attack');
   });
 });
+
+describe('Bataille V2 : garnisons des QG', () => {
+  it('V2-QG1 : chaque QG commence avec sa garnison et régénère seulement hors combat', () => {
+    const { map, state } = duel('attack', 'attack');
+    for (const player of state.players) {
+      const hq = state.garrisons.find((g) => g.type === 'hq' && g.zone === player.hqZone);
+      expect(hq).toMatchObject({ men: 200, max: 200 });
+    }
+    const ownHq = state.players[0]?.hqZone;
+    if (ownHq === undefined) throw new Error('QG absent');
+    const damaged: GameState = {
+      ...state,
+      battalions: [],
+      garrisons: state.garrisons.map((g) =>
+        g.zone === ownHq && g.type === 'hq' ? { ...g, men: 100 } : g,
+      ),
+    };
+    const next = advanceTurn(map, damaged, []).state;
+    expect(next.garrisons.find((g) => g.zone === ownHq && g.type === 'hq')?.men).toBe(120);
+  });
+
+  it('V2-QG2 : une infanterie seule ne conquiert pas un QG ennemi sans garnison', () => {
+    const { map, state, first, second } = duel('attack', 'attack');
+    const target = state.players[1]?.hqZone;
+    if (target === undefined) throw new Error('QG absent');
+    const prepared: GameState = {
+      ...state,
+      battalions: [
+        { ...first, zone: target, nextChoice: null },
+        { ...second, zone: state.players[0]?.hqZone ?? 0 },
+      ],
+      garrisons: state.garrisons.map((g) =>
+        g.zone === target && g.type === 'hq' ? { ...g, men: 0 } : g,
+      ),
+    };
+    const next = advanceTurn(map, prepared, []).state;
+    expect(next.owner[target]).toBe(2);
+  });
+});
+
+it('V2-QG3 : la garnison du QG défend en bataille et ne se régénère pas ce tour', () => {
+  const { map, state, first, second } = duel('attack', 'attack');
+  const target = state.players[1]?.hqZone;
+  if (target === undefined) throw new Error('QG absent');
+  const prepared: GameState = {
+    ...state,
+    battalions: [
+      {
+        ...first,
+        zone: target,
+        men: { infantry: 0, cavalry: 100, scouts: 0, engineers: 0, artillery: 0 },
+      },
+      { ...second, zone: state.players[0]?.hqZone ?? 0 },
+    ],
+  };
+  const result = advanceTurn(map, prepared, []);
+  const report = result.battles.find((battle) => battle.zone === target);
+  expect(report?.garrison?.menBefore).toBe(200);
+  expect(report?.garrison?.menAfter).toBeGreaterThan(0);
+  expect(report?.garrison?.menAfter).toBeLessThan(200);
+  expect(result.state.garrisons.find((g) => g.type === 'hq' && g.zone === target)?.men).toBe(
+    report?.garrison?.menAfter,
+  );
+  expect(result.state.owner[target]).toBe(2);
+  expect(result.state.zoneState[target]).toBe('disputed');
+});
+
+it('V2-QG4 : un ordre de déplacement avec cavalerie peut prendre un QG vidé', () => {
+  const { map, state, first, second } = duel('attack', 'attack');
+  const target = state.players[1]?.hqZone;
+  if (target === undefined) throw new Error('QG absent');
+  const neighbors: number[] = [];
+  forEachZoneNeighbor(map, target, (z) => {
+    if (map.passable[z] === 1) neighbors.push(z);
+  });
+  const start = neighbors.find((z) => z !== state.players[0]?.hqZone);
+  if (start === undefined) throw new Error('Voisin absent');
+  const prepared: GameState = {
+    ...state,
+    battalions: [
+      {
+        ...first,
+        zone: start,
+        nextChoice: null,
+        men: { infantry: 0, cavalry: 100, scouts: 0, engineers: 0, artillery: 0 },
+      },
+      { ...second, zone: state.players[0]?.hqZone ?? 0, nextChoice: null },
+    ],
+    garrisons: state.garrisons.map((g) => (g.zone === target ? { ...g, men: 0 } : g)),
+  };
+  const result = advanceTurn(map, prepared, [
+    {
+      type: 'move',
+      player: P1,
+      battalion: first.id,
+      destination: target,
+      waypoints: [],
+      arrivalPosture: 'charge',
+      fleeThreshold: 0.4,
+    },
+  ]);
+  expect(result.rejected).toEqual([]);
+  expect(result.state.battalions.find((b) => b.id === first.id)?.zone).toBe(target);
+  expect(result.state.owner[target]).toBe(1);
+});

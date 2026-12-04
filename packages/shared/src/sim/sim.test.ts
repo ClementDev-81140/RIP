@@ -89,10 +89,10 @@ describe('simulation V2 : création de partie (GDD v2 « Forces de départ »)',
     }
   });
 
-  it('donne une garnison de 200 au QG et les garnisons des lieux (GDD v2 « Lieux et garnisons »)', () => {
+  it('donne les garnisons des lieux (GDD v2 « Lieux et garnisons »)', () => {
     const { state } = newGame();
-    const hqGarrison = state.garrisons.find((g) => g.type === 'vaour');
-    expect(hqGarrison?.men).toBe(gameConfig.v2.conquest.garrison.vaour);
+    const vaourGarrison = state.garrisons.find((g) => g.type === 'vaour');
+    expect(vaourGarrison?.men).toBe(gameConfig.v2.conquest.garrison.vaour);
     const village = state.garrisons.find((g) => g.type === 'village');
     expect(village?.men).toBe(gameConfig.v2.conquest.garrison.village);
   });

@@ -108,7 +108,12 @@ export function createGame(
   }
 
   // Garnisons des lieux (GDD v2 « Lieux et garnisons ») : chaque lieu a une milice.
-  const garrisons: GarrisonState[] = [];
+  const garrisons: GarrisonState[] = playersState.map((player) => ({
+    zone: player.hqZone,
+    type: 'hq',
+    men: gameConfig.v2.battalions.start.hqGarrison,
+    max: gameConfig.v2.battalions.start.hqGarrison,
+  }));
   for (const place of map.places) {
     const max = gameConfig.v2.conquest.garrison[place.type];
     garrisons.push({ zone: place.zone, type: place.type, men: max, max });

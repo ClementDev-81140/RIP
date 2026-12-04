@@ -466,4 +466,18 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   cavalerie et plusieurs situations spéciales ne sont pas encore implémentés ; ne pas considérer
   l'ensemble de la bataille conforme. Les garnisons de QG restent à ajouter.
 - Local : typecheck/ESLint client et shared, 116 tests ciblés, build client et Prettier réussis ;
-  CI de ce push à confirmer. Scénarios de fin et parcours solo toujours en attente.
+  CI `47425285820` verte. Scénarios de fin et parcours solo toujours en attente.
+
+### Garnisons de QG et reconstitution
+
+- Chaque nouvelle partie crée une garnison de 200 hommes par QG ; elle combat en défense avec
+  le multiplicateur de QG. Les garnisons de lieux détenus se reconstituent de 10 % de leur
+  maximum par tour, si le lieu est ravitaillé et hors bataille. Une infanterie seule ne peut pas
+  capturer un QG ; la présence d'un autre type permet sa prise après disparition de la garnison.
+- V2-QG1/2/3/4 couvrent l'initialisation, la reconstitution hors combat, le refus d'infanterie
+  seule, la défense effective et l'absence de régénération au combat, ainsi qu'un ordre de
+  déplacement de cavalerie vers un QG préalablement vidé. Ce dernier n'est pas une simulation
+  complète de conquête des QG ; les sauvegardes antérieures ne sont pas migrées.
+- Bataille encore incomplète, notamment déroute, retraite automatique, largeur de front partagée,
+  coalitions et pertes multi-bataillons. Les étapes de fin de partie, parcours solo et mesure de
+  durée des bots ne sont donc pas validées. CI de ce push à confirmer.

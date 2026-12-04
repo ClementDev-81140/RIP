@@ -759,6 +759,7 @@ export function advanceTurn(
   applyConquest(map, m);
   recomputeSupply(map, m);
   applyReinforcements(map, m);
+  regenerateGarrisons(m, battles);
   updateEliminations(m, state.turn + 1);
   // GDD v2 « Victoire et fin de partie » : douze tours consécutifs au seuil, jamais cumulés.
   updateDomination(map, m);
@@ -1040,7 +1041,16 @@ function resolveBattles(
       });
     } else if (liveOwners.size === 1 && !garrisonRemains) {
       const winner = at([...liveOwners], 0);
-      if (winner !== owner) m.captured.push({ zone: z, by: winner, from: owner });
+      if (
+        winner !== owner &&
+        canCaptureHq(
+          m,
+          z,
+          survivors.filter((b) => b.owner === winner),
+        )
+      ) {
+        m.captured.push({ zone: z, by: winner, from: owner });
+      }
     }
     m.battalions = m.battalions.filter((b) => totalMen(b.men as Composition) > 0);
   }
@@ -1198,6 +1208,9 @@ function resolveOneBattle(
       0,
     );
     const defenderBonus = garrisonOwner >= 0 ? gameConfig.v2.conquest.ownerDefenseBonus : 0;
+    const hqDefense = garrisons.some((garrison) => garrison.type === 'hq')
+      ? gameConfig.v2.battalions.start.hqDefenseMultiplier
+      : 1;
     const composition: Composition = {
       infantry: garrisonBefore,
       cavalry: 0,
@@ -1207,7 +1220,10 @@ function resolveOneBattle(
     };
     const defense = defensePower(
       composition,
-      gameConfig.v2.battle.choices.hold.defense * terrainDefense(map, zone) * (1 + defenderBonus),
+      gameConfig.v2.battle.choices.hold.defense *
+        terrainDefense(map, zone) *
+        (1 + defenderBonus) *
+        hqDefense,
     );
     let losses =
       defense > 0
@@ -1232,7 +1248,14 @@ function resolveOneBattle(
     (garrisons.some((garrison) => garrison.men > 0) &&
       live.some((c) => hostileToGarrison(c.owner)));
   const capturedBy =
-    !stillFighting && remainingOwners.size === 1 && !garrisons.some((garrison) => garrison.men > 0)
+    !stillFighting &&
+    remainingOwners.size === 1 &&
+    !garrisons.some((garrison) => garrison.men > 0) &&
+    canCaptureHq(
+      m,
+      zone,
+      live.map((combatant) => combatant.b),
+    )
       ? at([...remainingOwners], 0)
       : -1;
   return { zone, turn, battalions: reports, garrison: garrisonReport, capturedBy };
@@ -1247,6 +1270,18 @@ function applyLosses(men: Record<string, number>, losses: number): void {
     const share = (men[type] ?? 0) / total;
     men[type] = Math.max(0, Math.round((men[type] ?? 0) - loss * share));
   }
+}
+
+/** Un QG ne peut pas être pris par de l'infanterie seule (GDD v2 « Lieux et garnisons »). */
+function canCaptureHq(
+  m: Mutable,
+  zone: number,
+  units: readonly Mutable['battalions'][number][],
+): boolean {
+  if (!m.players.some((player) => player.hqZone === zone)) return true;
+  return units.some((unit) =>
+    BATTALION_TYPES.some((type) => type !== 'infantry' && (unit.men[type] ?? 0) > 0),
+  );
 }
 
 /** Applique la conquête au tour suivant (GDD v2 étape 6). */
@@ -1268,6 +1303,7 @@ function applyConquest(map: SimZoneMap, m: Mutable): void {
     if (owner === attacker || (owner >= 0 && !areHostile(m, attacker, owner))) continue;
     // Une garnison vivante, y compris une milice neutre, empêche la prise.
     if (m.garrisons.some((garrison) => garrison.zone === z && garrison.men > 0)) continue;
+    if (!canCaptureHq(m, z, occupants)) continue;
     m.owner[z] = attacker + 1;
     m.zoneState[z] = 'owned';
   }
@@ -1321,6 +1357,23 @@ function recomputeSupply(map: SimZoneMap, m: Mutable): void {
         zoneDistance(map, b.zone, bd.zone) <= gameConfig.v2.conquest.depotSupplyRadiusZones,
     );
     b.disorganized = !onNetwork && !nearDepot;
+  }
+}
+
+/** Garnison d'un lieu ravitaillé, hors bataille : reconstitution (GDD v2 « Lieux et garnisons »). */
+function regenerateGarrisons(m: Mutable, battles: readonly BattleReport[]): void {
+  for (const garrison of m.garrisons) {
+    if (
+      (m.owner[garrison.zone] ?? 0) <= 0 ||
+      m.cutTurns[garrison.zone] !== 0 ||
+      m.zoneState[garrison.zone] === 'disputed' ||
+      battles.some((battle) => battle.zone === garrison.zone)
+    )
+      continue;
+    garrison.men = Math.min(
+      garrison.max,
+      garrison.men + garrison.max * gameConfig.v2.conquest.garrisonRegenPerTurn,
+    );
   }
 }
 

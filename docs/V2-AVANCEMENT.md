@@ -339,3 +339,15 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   de cache décrivent les versions précédentes et sont remplacées par cette étape.
 - Local : typecheck/ESLint client et shared, 18 tests client, build client, Prettier et HL2 réussis.
   CI du présent push à confirmer. Les quatre victoires et les trois parcours solo restent à tester.
+
+### Victoire — domination
+
+- CI `47414695370` verte sur `d4b6ef1`. Correction GDD v2 « Victoire et fin de partie » :
+  60 % des zones franchissables pendant 12 résolutions consécutives ; le compteur est remis à zéro
+  sous le seuil, conservé dans l'état et initialisé à zéro pour une ancienne sauvegarde. V2-DOM1
+  vérifie le seuil arrondi, l'interruption, la sérialisation, onze tours sans victoire et le douzième
+  gagnant. Pas de changement des valeurs de calibrage.
+- Local : typecheck et ESLint client/shared, 97 tests client/shared, build client, Prettier réussis.
+  CI de ce push à confirmer. Les points cumulés, simulations des quatre victoires et parcours solo
+  jusqu'à victoire restent à faire ; l'ancien test d'intégration qui accepte une limite de 200 tours
+  sans issue ne démontre pas une victoire.

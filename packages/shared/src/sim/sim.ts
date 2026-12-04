@@ -76,6 +76,7 @@ interface Mutable {
     money: number;
     hqZone: number;
     lastStand: number;
+    dominationTurns: number;
     eliminatedTurn: number;
     startIndex: number;
   }[];
@@ -115,6 +116,7 @@ function toMutable(state: GameState): Mutable {
       money: p.money,
       hqZone: p.hqZone,
       lastStand: p.lastStand,
+      dominationTurns: p.dominationTurns ?? 0,
       eliminatedTurn: p.eliminatedTurn,
       startIndex: p.startIndex,
     })),
@@ -750,6 +752,8 @@ export function advanceTurn(
   applyConquest(map, m);
   recomputeSupply(map, m);
   applyReinforcements(map, m);
+  // GDD v2 « Victoire et fin de partie » : douze tours consécutifs au seuil, jamais cumulés.
+  updateDomination(map, m);
   const outcome = checkVictory(map, m, state.turn + 1);
 
   for (let i = 0; i < m.players.length; i++) {
@@ -1212,6 +1216,20 @@ function zoneDistance(map: SimZoneMap, a: number, b: number): number {
   );
 }
 
+/** Compte les zones franchissables tenues à la fin de chaque résolution. */
+function updateDomination(map: SimZoneMap, m: Mutable): void {
+  for (let p = 0; p < m.players.length; p++) {
+    let zones = 0;
+    for (let z = 0; z < map.size; z++) {
+      if (map.passable[z] === 1 && m.owner[z] === p + 1) zones++;
+    }
+    const player = at(m.players, p);
+    const share = map.passableZones > 0 ? zones / map.passableZones : 0;
+    player.dominationTurns =
+      share >= gameConfig.v2.victory.domination.zoneShare ? player.dominationTurns + 1 : 0;
+  }
+}
+
 /** Vérifie les quatre conditions de victoire (GDD v2 « Victoire et fin de partie »). */
 function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | null {
   const numPlayers = m.players.length;
@@ -1235,11 +1253,9 @@ function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | 
     const last = m.players.findIndex((p) => countZones(m, p.id) > 0 || hasBattalion(m, p.id));
     if (last !== -1) return makeOutcome(m, last, 'lastStanding', turn);
   }
-  // 3. Domination : 60 % des zones franchissables (GDD v2 « Domination »).
+  // 3. Domination : 60 % pendant 12 résolutions consécutives (GDD v2 « Domination »).
   for (let p = 0; p < numPlayers; p++) {
-    const zones = countZones(m, at(m.players, p).id);
-    const share = map.passableZones > 0 ? zones / map.passableZones : 0;
-    if (share >= gameConfig.v2.victory.domination.zoneShare) {
+    if (at(m.players, p).dominationTurns >= gameConfig.v2.victory.domination.consecutiveTurns) {
       return makeOutcome(m, p, 'domination', turn);
     }
   }

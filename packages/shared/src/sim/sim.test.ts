@@ -328,3 +328,62 @@ describe('identifiants des bataillons après suppression', () => {
     expect(next.battalions.find((b) => b.id === friendly.id)?.path).toEqual([destination]);
   });
 });
+
+describe('simulation V2 : durée de domination', () => {
+  it('V2-DOM1 : douze tours consécutifs, remise à zéro sous 60 % et reprise après sauvegarde', () => {
+    const { map, state } = newGame();
+    const ownHq = must(state.players[0], 'joueur absent').hqZone;
+    const enemyHq = must(state.players[1], 'joueur absent').hqZone;
+    const queue = [ownHq];
+    const selected = new Set(queue);
+    for (let i = 0; i < queue.length && selected.size < Math.ceil(map.passableZones * 0.6); i++) {
+      const zone = must(queue[i], 'zone absente');
+      for (const next of [zone - map.width, zone + map.width, zone - 1, zone + 1]) {
+        if (
+          next < 0 ||
+          next >= map.size ||
+          next === enemyHq ||
+          map.passable[next] !== 1 ||
+          selected.has(next)
+        )
+          continue;
+        if (
+          Math.abs((next % map.width) - (zone % map.width)) +
+            Math.abs(Math.floor(next / map.width) - Math.floor(zone / map.width)) !==
+          1
+        )
+          continue;
+        selected.add(next);
+        queue.push(next);
+        if (selected.size === Math.ceil(map.passableZones * 0.6)) break;
+      }
+    }
+    expect(selected.size).toBe(Math.ceil(map.passableZones * 0.6));
+    const arrange = (input: GameState, zones: Set<number>): GameState => {
+      const owner = Array.from({ length: map.size }, (_, z) =>
+        zones.has(z) ? 1 : z === enemyHq ? 2 : 0,
+      );
+      return { ...input, owner, zoneState: owner.map((o) => (o === 0 ? 'neutral' : 'owned')) };
+    };
+    let current = arrange(state, selected);
+    for (let turn = 1; turn <= 5; turn++) {
+      current = advanceTurn(map, current, []).state;
+      expect(current.outcome).toBeNull();
+      expect(current.players[0]?.dominationTurns).toBe(turn);
+    }
+    const reduced = new Set(selected);
+    reduced.delete(must(queue[queue.length - 1], 'zone absente'));
+    current = advanceTurn(map, arrange(current, reduced), []).state;
+    expect(current.players[0]?.dominationTurns).toBe(0);
+    current = JSON.parse(JSON.stringify(arrange(current, selected))) as GameState;
+    for (let turn = 1; turn <= 11; turn++) {
+      current = advanceTurn(map, current, []).state;
+      expect(current.outcome).toBeNull();
+      expect(current.players[0]?.dominationTurns).toBe(turn);
+    }
+    current = advanceTurn(map, current, []).state;
+    expect(current.outcome?.reason).toBe('domination');
+    expect(current.outcome?.winner).toBe(0);
+    expect(current.players[0]?.dominationTurns).toBe(12);
+  });
+});

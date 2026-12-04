@@ -148,6 +148,8 @@ export interface PlayerState {
   readonly hqZone: number;
   /** Dernier souffle : tours sans zone mais avec un bataillon vivant, -1 s'il a des zones. */
   readonly lastStand: number;
+  /** Tours consécutifs à au moins 60 % des zones franchissables (absent dans les anciennes sauvegardes). */
+  readonly dominationTurns?: number;
   /** Tour où le joueur a été éliminé, -1 s'il est encore en jeu. */
   readonly eliminatedTurn: number;
   /** Position de départ choisie (index dans `SimZoneMap.startPositions`), -1 si non choisie. */

@@ -68,6 +68,7 @@ export function createGame(
       money: gameConfig.v2.battalions.start.money,
       hqZone,
       lastStand: -1,
+      dominationTurns: 0,
       eliminatedTurn: -1,
       startIndex: at(players, i).startIndex,
     });

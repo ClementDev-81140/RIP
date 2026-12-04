@@ -256,7 +256,7 @@ describe('simulation V2 : bataille qui dure (GDD v2 « Bataille »)', () => {
         chosen.state.battalions.find((x) => x.id === b1.id),
         'bataillon absent',
       );
-      expect(b.lastChoice).toBe('hold');
+      expect(b.nextChoice).toBe('hold');
     }
   });
 });
@@ -304,7 +304,7 @@ describe('identifiants des bataillons après suppression', () => {
         choice: 'hold',
       }),
     );
-    expect(next.battalions.find((b) => b.id === friendly.id)?.lastChoice).toBe('hold');
+    expect(next.battalions.find((b) => b.id === friendly.id)?.nextChoice).toBe('hold');
   });
 
   it('déplace le bon bataillon malgré un trou dans les identifiants', () => {

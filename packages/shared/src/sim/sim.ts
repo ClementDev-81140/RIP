@@ -53,6 +53,7 @@ interface Mutable {
     movementLeft: number;
     arrivalPosture: 'march' | 'charge' | 'hold' | 'retreat' | null;
     lastChoice: BattleChoice | null;
+    nextChoice?: BattleChoice | null;
     defaultChoice: BattleChoice;
     fleeThreshold: number;
     routed: boolean;
@@ -599,7 +600,7 @@ function applyBattleChoiceOrder(
     return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
   if (!isInBattle(m, order.battalion))
     return { ok: false, error: err('notInBattle', 'Pas de bataille en cours.') };
-  battalion.lastChoice = order.choice;
+  battalion.nextChoice = order.choice;
   return { ok: true, state: freeze(m) };
 }
 
@@ -1019,7 +1020,7 @@ function resolveOneBattle(
   const combattants = occupants.map((b) => ({
     b,
     before: { ...b.men },
-    choice: b.lastChoice ?? b.defaultChoice,
+    choice: b.nextChoice ?? (m.owner[zone] === b.owner + 1 ? 'hold' : 'attack'),
     owner: b.owner,
     terrainDef: terrainDefense(map, zone),
     ownerBonus: m.owner[zone] === b.owner + 1 ? gameConfig.v2.conquest.ownerDefenseBonus : 0,
@@ -1057,8 +1058,16 @@ function resolveOneBattle(
         gameConfig.v2.battalions.types.infantry.attack *
         gameConfig.v2.battle.choices.hold.attack;
     }
+    const holdBonus =
+      c.choice === 'hold'
+        ? Math.min(
+            c.b.holdingTurns * gameConfig.v2.battle.choices.hold.defenseBonusPerTurn,
+            gameConfig.v2.battle.choices.hold.maxDefenseBonus,
+          )
+        : 0;
     const defenseMult =
       gameConfig.v2.battle.choices[c.choice].defense *
+      (1 + holdBonus) *
       c.terrainDef *
       (1 + c.ownerBonus) *
       (c.b.disorganized ? gameConfig.v2.conquest.disorganizedCombatMultiplier : 1) *
@@ -1074,7 +1083,12 @@ function resolveOneBattle(
         losses *= 1 + (rng.nextFloat() * 2 - 1) * gameConfig.v2.battle.randomness.lossVariance;
       }
     }
+    if (!existing?.battalions.includes(c.b.id))
+      c.b.battleStartMen = totalMen(c.before as Composition);
     applyLosses(c.b.men, losses);
+    c.b.lastChoice = c.choice;
+    c.b.nextChoice = null;
+    c.b.holdingTurns = c.choice === 'hold' ? c.b.holdingTurns + 1 : 0;
     const after = totalMen(c.b.men as Composition);
     const routed =
       c.b.battleStartMen > 0 &&

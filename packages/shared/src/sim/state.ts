@@ -48,6 +48,8 @@ export interface BattalionState {
   readonly arrivalPosture: Posture | null;
   /** Choix de bataille du dernier tour résolu (GDD v2 « Les trois choix »). */
   readonly lastChoice: BattleChoice | null;
+  /** Choix privé pour la prochaine résolution, absent dans les anciennes sauvegardes. */
+  readonly nextChoice?: BattleChoice | null;
   /** Choix par défaut en asynchrone si le joueur n'a pas répondu (GDD v2 V4). */
   readonly defaultChoice: BattleChoice;
   /** Condition de fuite automatique : seuil de pertes (part de l'effectif du début de combat). */

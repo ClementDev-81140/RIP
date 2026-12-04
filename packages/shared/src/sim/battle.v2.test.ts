@@ -35,8 +35,8 @@ function duel(choiceA: BattleChoice, choiceB: BattleChoice, reverse = false) {
   if (!first || !second) throw new Error('Bataillons absents');
   const zone = setup.state.owner.findIndex((owner) => owner === 0);
   const units = [
-    { ...first, zone, lastChoice: choiceA, disorganized: false },
-    { ...second, zone, lastChoice: choiceB, disorganized: false },
+    { ...first, zone, nextChoice: choiceA, disorganized: false },
+    { ...second, zone, nextChoice: choiceB, disorganized: false },
   ];
   const state: GameState = { ...setup.state, battalions: reverse ? units.reverse() : units };
   return { map, state, first, second, zone };
@@ -176,4 +176,42 @@ it('V2-MIL2 : toutes les milices d’une zone défendent, sans attaquer leur pro
   expect(friendly?.menAfter).toBeGreaterThan(attacker?.menAfter ?? 0);
   expect(result.state.owner[zone]).toBe(1);
   expect(result.state.zoneState[zone]).toBe('disputed');
+});
+
+it('V2-BAT3 : choix privés pour un tour puis défaut selon le propriétaire', () => {
+  const { map, state, first, second, zone } = duel('hold', 'hold');
+  const owner = [...state.owner];
+  owner[zone] = 1;
+  const started = advanceTurn(map, { ...state, owner }, []);
+  expect(started.battles[0]?.battalions.map((unit) => unit.choice)).toEqual(['hold', 'hold']);
+  const explicit = advanceTurn(map, started.state, [
+    { type: 'battleChoice', player: P1, battalion: first.id, choice: 'attack' },
+    { type: 'battleChoice', player: P2, battalion: second.id, choice: 'hold' },
+  ]);
+  expect(explicit.rejected).toEqual([]);
+  expect(explicit.battles[0]?.battalions.map((unit) => unit.choice)).toEqual(['attack', 'hold']);
+  expect(explicit.state.battalions.find((unit) => unit.id === first.id)?.nextChoice).toBeNull();
+  const next = advanceTurn(map, explicit.state, []);
+  const report = next.battles.find((battle) => battle.zone === zone);
+  expect(report?.battalions.find((unit) => unit.id === first.id)?.choice).toBe('hold');
+  expect(report?.battalions.find((unit) => unit.id === second.id)?.choice).toBe('attack');
+  expect(next.state.battalions.find((unit) => unit.id === first.id)?.holdingTurns).toBe(1);
+  expect(next.state.battalions.find((unit) => unit.id === second.id)?.holdingTurns).toBe(0);
+});
+
+it('V2-BAT4 : tenir plusieurs tours augmente la défense dans la limite prévue', () => {
+  const { map, state, first, zone } = duel('hold', 'attack');
+  const fresh = advanceTurn(map, state, []);
+  const entrenched: GameState = {
+    ...state,
+    battalions: state.battalions.map((b) => (b.id === first.id ? { ...b, holdingTurns: 3 } : b)),
+  };
+  const held = advanceTurn(map, entrenched, []);
+  const freshMen =
+    fresh.battles.find((battle) => battle.zone === zone)?.battalions.find((b) => b.id === first.id)
+      ?.menAfter ?? 0;
+  const heldMen =
+    held.battles.find((battle) => battle.zone === zone)?.battalions.find((b) => b.id === first.id)
+      ?.menAfter ?? 0;
+  expect(heldMen).toBeGreaterThan(freshMen);
 });

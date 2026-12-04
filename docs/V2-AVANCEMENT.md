@@ -439,3 +439,16 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   scénarios complets de victoire et les parties de bots attendent ces corrections.
 - Local : typecheck/ESLint client et shared, 110 tests ciblés, build client et Prettier réussis ;
   CI de ce push à confirmer.
+
+### V4 — choix de bataille par résolution
+
+- CI `47424175468` verte sur `e0d484e`. Le choix d'un bataillon est réservé pour la prochaine
+  résolution et n'est pas réutilisé aux tours suivants ; sans ordre : Tenir chez soi, Attaquer
+  ailleurs. Le dernier choix résolu reste disponible dans la vue propre, le prochain choix reste
+  privé. Le bonus de Tenir utilise les tours précédents, dans la limite de `gameConfig`, et
+  l'effectif initial est relevé à l'entrée effective dans la bataille.
+- V2-BAT3 couvre deux ordres effectivement soumis puis le retour aux choix par défaut ; V2-BAT4
+  vérifie le bonus défensif. Anciennes sauvegardes sans `nextChoice` : repli sur le défaut.
+  La fuite reste incomplète : elle ne déplace pas encore le bataillon, malgré le choix enregistré.
+- Local : typecheck/ESLint client et shared, 112 tests ciblés, build client et Prettier réussis ;
+  CI de ce push à confirmer. Le repli, la poursuite, les QG, puis les scénarios restent prioritaires.

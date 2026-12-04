@@ -65,6 +65,22 @@ export function Home({ client }: { client: RoomClient }) {
     }
   };
 
+  const startOffline = () => {
+    const bots = Array.from({ length: botCount }, () => ({
+      personality: botPersonality,
+      difficulty: botDifficulty,
+    }));
+    client.startOffline({
+      type: 'createSolo',
+      name,
+      mode: 'realtime',
+      bots,
+      map,
+      turnSeconds,
+      color,
+    });
+  };
+
   const join = () => {
     const code = joinCode.trim();
     if (code.length > 0) client.send({ type: 'joinRoom', roomId: code, name });
@@ -72,6 +88,7 @@ export function Home({ client }: { client: RoomClient }) {
 
   return (
     <main className="mx-auto flex h-full max-w-2xl flex-col gap-6 overflow-y-auto p-6">
+      {client.notice && <p role="status">{client.notice.text}</p>}
       <header>
         <h1 className="text-2xl font-bold tracking-wide">RIP</h1>
         <p className="text-sm text-neutral-400">Stratégie sur le damier de zones de Vaour.</p>
@@ -255,6 +272,26 @@ export function Home({ client }: { client: RoomClient }) {
         >
           {solo ? 'Lancer la partie solo' : 'Nouvelle partie'}
         </button>
+        {solo && (
+          <button
+            type="button"
+            onClick={startOffline}
+            className="rounded-lg bg-sky-800 px-4 py-2 font-semibold"
+          >
+            Lancer en solo hors ligne
+          </button>
+        )}
+        {client.localSave && (
+          <button
+            type="button"
+            onClick={() => {
+              client.resumeOffline();
+            }}
+            className="rounded-lg bg-neutral-700 px-4 py-2 font-semibold"
+          >
+            Reprendre le solo hors ligne
+          </button>
+        )}
       </section>
 
       <section className="flex items-end gap-2 rounded-xl bg-neutral-900/60 p-4">

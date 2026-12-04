@@ -280,3 +280,20 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   monorepo reste vérifiée en CI. CI du présent push à confirmer.
 - À poursuivre : solo hors ligne, paramètres et accessibilité, Mes parties, bots plus complets,
   tests des quatre conditions et e2e de victoire sur les trois cartes. La PR reste en brouillon.
+
+### Solo local — premier palier
+
+- CI `47411026992` verte sur `bb40c76`. Le navigateur peut exécuter le même `RoomManager` et le
+  même moteur de bots sans serveur de jeu, avec son horloge, pause, bouton « Finir le tour » et
+  sauvegarde V2 locale. Une seule sauvegarde locale est conservée ; confirmation avant remplacement.
+  Les clés V2 sont distinctes des anciennes sauvegardes V1. L'accueil permet de reprendre la partie.
+- La persistance des ordres en attente est rétablie au redémarrage ; la file d'écriture attend
+  désormais les promesses du stockage, et la minuterie de placement ou de tour est restaurée.
+  HL1 teste création, tour, sauvegarde, reprise et ordre en attente. Playwright avec WebSocket et
+  requêtes Socket.io bloqués : démarrage, damier, pause, tour 1, retour accueil, reprise et tour 2.
+- Limite importante : le client et son module local doivent actuellement pouvoir être chargés
+  depuis le site ; aucun cache de service worker n'est encore prévu pour ouvrir le site sans
+  connexion réseau après fermeture. Une partie locale n'est donc pas encore un mode intégralement
+  hors ligne installable. Réglages, liste complète « Mes parties », robots plus complets et victoire
+  restent à faire. Local : typecheck client/shared, ESLint client/shared et serveur ciblé, 21 tests
+  ciblés et build client réussis ; CI du présent push à confirmer.

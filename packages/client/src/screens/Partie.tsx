@@ -108,6 +108,37 @@ export function Partie({ client }: { client: RoomClient }) {
         )}
       </div>
 
+      {client.local && (
+        <div className="absolute left-2 top-20 z-10 flex gap-1 rounded bg-neutral-950 p-1 text-xs">
+          <button
+            type="button"
+            className="rounded bg-neutral-700 p-2"
+            onClick={() => {
+              client.togglePause();
+            }}
+          >
+            {client.paused ? 'Reprendre' : 'Pause'}
+          </button>
+          <button
+            type="button"
+            className="rounded bg-neutral-700 p-2"
+            onClick={() => {
+              client.finishTurn();
+            }}
+          >
+            Finir le tour
+          </button>
+          <button
+            type="button"
+            className="rounded bg-neutral-700 p-2"
+            onClick={() => {
+              client.returnHome();
+            }}
+          >
+            Accueil
+          </button>
+        </div>
+      )}
       <Communications client={client} zone={selectedZone} />
       <ZonePanel
         map={loadMap(catalogId)}

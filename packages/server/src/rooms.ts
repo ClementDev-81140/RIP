@@ -1186,9 +1186,7 @@ export class RoomManager {
     if (!this.options.store) return;
     const stored = this.toStored(room);
     this.writes = this.writes
-      .then(() => {
-        void this.options.store?.saveRoom(stored);
-      })
+      .then(() => this.options.store?.saveRoom(stored))
       .catch(() => {
         this.log('storeError', { room: this.options.security.roomLabel(room.id) });
       });
@@ -1200,9 +1198,7 @@ export class RoomManager {
     const stored: import('./store.ts').StoredTurn = { turn, state, orders: [] };
     const events = state.log.filter((event) => event.turn === turn);
     this.writes = this.writes
-      .then(() => {
-        void this.options.store?.saveTurn(room.id, stored, events);
-      })
+      .then(() => this.options.store?.saveTurn(room.id, stored, events))
       .catch(() => {
         this.log('storeError', { room: this.options.security.roomLabel(room.id) });
       });
@@ -1277,7 +1273,9 @@ export class RoomManager {
       expiry: null,
       state: stored.state,
       battles: stored.lastTurn?.battles ?? null,
-      pending: new Map(stored.players.map((p) => [p.id, [] as Order[]])),
+      pending: new Map(
+        stored.players.map((p) => [p.id, stored.pending.filter((order) => order.player === p.id)]),
+      ),
       rejected: new Map(
         stored.players.map((p) => [
           p.id,
@@ -1288,9 +1286,14 @@ export class RoomManager {
     };
     // Reprogramme la résolution si la partie est en cours.
     if (room.phase === 'playing' && room.state !== null && room.state.outcome === null) {
-      room.phaseEndsAt = this.nextResolution(room);
+      room.phaseEndsAt = room.phaseEndsAt ?? this.nextResolution(room);
       this.scheduleTimer(room, () => {
         this.resolveTurn(room);
+      });
+    } else if (room.phase === 'placement') {
+      room.phaseEndsAt = room.phaseEndsAt ?? this.options.clock.now() + this.placementMs(room);
+      this.scheduleTimer(room, () => {
+        this.autoStart(room);
       });
     }
     return room;

@@ -11,11 +11,21 @@ import {
   type PendingOrderView,
   type PlayerId,
   type RoomView,
+  type MapId,
   type ServerMessage,
 } from '@rip/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { socketTransport, type Transport } from './transport.ts';
 import { orderErrorText } from './orderTexts.ts';
+import {
+  clearLocalSave,
+  hasLocalSave,
+  loadLocalSession,
+  localSaveMap,
+  saveLocalSession,
+} from '../local/localStore.ts';
+import { loadMap } from '../maps.ts';
+import type { LocalServer } from '../local/localServer.ts';
 
 export interface GameState {
   readonly view: GameView;
@@ -58,6 +68,14 @@ export interface RoomClient {
   readonly yourStart: number | null;
   readonly notice: Notice | null;
   readonly chats: readonly ChatEntry[];
+  readonly local: boolean;
+  readonly paused: boolean;
+  readonly localSave: boolean;
+  startOffline(message: Extract<ClientMessage, { type: 'createSolo' }>): void;
+  resumeOffline(): void;
+  togglePause(): void;
+  finishTurn(): void;
+  returnHome(): void;
   send(message: ClientMessage): void;
   setReady(ready: boolean): void;
   chooseStart(startIndex: number): void;
@@ -99,10 +117,32 @@ export function useRoomClient(): RoomClient {
   const noticeId = useRef(1);
   const chatId = useRef(1);
   const transportRef = useRef<Transport | null>(null);
+  const localRef = useRef<LocalServer | null>(null);
+  const [local, setLocal] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [localSave, setLocalSave] = useState(() => {
+    try {
+      return hasLocalSave(localStorage);
+    } catch {
+      return false;
+    }
+  });
 
   const handleMessage = useCallback((message: ServerMessage) => {
     switch (message.type) {
       case 'session':
+        if (localRef.current) {
+          try {
+            saveLocalSession(localStorage, { roomId: message.roomId, token: message.token });
+            setLocalSave(true);
+          } catch {
+            setNotice({
+              id: noticeId.current++,
+              text: 'Sauvegarde locale impossible.',
+              tone: 'error',
+            });
+          }
+        }
         setPlayerId(message.playerId);
         setRoomId(message.roomId);
         setToken(message.token);
@@ -162,13 +202,119 @@ export function useRoomClient(): RoomClient {
     });
     transportRef.current = transport;
     return () => {
-      transport.close();
+      localRef.current?.dispose();
+      localRef.current = null;
+      transportRef.current?.close();
       transportRef.current = null;
     };
   }, [handleMessage]);
 
+  const startLocal = useCallback(
+    async (mapId: MapId, message: ClientMessage) => {
+      try {
+        transportRef.current?.close();
+        transportRef.current = null;
+        setStatus('connecting');
+        const { LocalServer } = await import('../local/localServer.ts');
+        const server = new LocalServer({
+          mapId,
+          map: loadMap(mapId),
+          storage: localStorage,
+          onMessage: handleMessage,
+          onStoreError: () => {
+            setNotice({
+              id: noticeId.current++,
+              text: 'Sauvegarde locale impossible.',
+              tone: 'error',
+            });
+          },
+        });
+        await server.start();
+        localRef.current = server;
+        setLocal(true);
+        setPaused(false);
+        setStatus('online');
+        server.send(message);
+      } catch {
+        setStatus('offline');
+        setNotice({
+          id: noticeId.current++,
+          text: 'Impossible de démarrer le solo hors ligne.',
+          tone: 'error',
+        });
+      }
+    },
+    [handleMessage],
+  );
+  const startOffline = useCallback(
+    (message: Extract<ClientMessage, { type: 'createSolo' }>) => {
+      try {
+        if (
+          hasLocalSave(localStorage) &&
+          !window.confirm('Remplacer la partie solo hors ligne sauvegardée ?')
+        )
+          return;
+        clearLocalSave(localStorage);
+        setLocalSave(false);
+        void startLocal(message.map, message);
+      } catch {
+        setNotice({ id: noticeId.current++, text: 'Stockage local indisponible.', tone: 'error' });
+      }
+    },
+    [startLocal],
+  );
+  const resumeOffline = useCallback(() => {
+    try {
+      const session = loadLocalSession(localStorage);
+      const mapId = localSaveMap(localStorage);
+      if (session && mapId) void startLocal(mapId, { type: 'resume', ...session });
+      else
+        setNotice({
+          id: noticeId.current++,
+          text: 'Sauvegarde locale introuvable.',
+          tone: 'error',
+        });
+    } catch {
+      setNotice({ id: noticeId.current++, text: 'Stockage local indisponible.', tone: 'error' });
+    }
+  }, [startLocal]);
+  const togglePause = useCallback(() => {
+    const server = localRef.current;
+    if (!server) return;
+    if (server.paused) server.resume();
+    else server.pause();
+    setPaused(server.paused);
+  }, []);
+  const finishTurn = useCallback(() => {
+    localRef.current?.skip();
+  }, []);
+  const returnHome = useCallback(() => {
+    localRef.current?.dispose();
+    localRef.current = null;
+    setLocal(false);
+    setPaused(false);
+    setGame(null);
+    setRoom(null);
+    setPlayerId(null);
+    setRoomId(null);
+    setToken(null);
+    setPlacement(null);
+    setChats([]);
+    setStatus('connecting');
+    transportRef.current = socketTransport({
+      connect: () => {
+        setStatus('online');
+      },
+      disconnect: () => {
+        setStatus('offline');
+      },
+      message: handleMessage,
+    });
+  }, [handleMessage]);
+
   const send = useCallback((message: ClientMessage) => {
-    transportRef.current?.send(message);
+    if (localRef.current) localRef.current.send(message);
+    else transportRef.current?.send(message);
   }, []);
   const setReady = useCallback(
     (ready: boolean) => {
@@ -204,6 +350,14 @@ export function useRoomClient(): RoomClient {
     yourStart: room?.yourStart ?? null,
     notice,
     chats,
+    local,
+    paused,
+    localSave,
+    startOffline,
+    resumeOffline,
+    togglePause,
+    finishTurn,
+    returnHome,
     send,
     setReady,
     chooseStart,

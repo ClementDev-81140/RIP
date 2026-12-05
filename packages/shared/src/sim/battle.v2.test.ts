@@ -417,3 +417,157 @@ it('V2-QG4 : un ordre de déplacement avec cavalerie peut prendre un QG vidé', 
   expect(result.state.battalions.find((b) => b.id === first.id)?.zone).toBe(target);
   expect(result.state.owner[target]).toBe(1);
 });
+
+describe('Bataille V2 : front et replis simples', () => {
+  it('V2-FRONT1 : deux bataillons partagent le front et les pertes au prorata', () => {
+    for (const reverse of [false, true]) {
+      const { map, state, first, second, zone } = duel('attack', 'attack');
+      const units = [
+        { ...first, zone, nextChoice: 'attack' as const },
+        { ...first, id: first.id + 100, zone, nextChoice: 'attack' as const },
+        { ...second, zone, nextChoice: 'attack' as const },
+      ];
+      const result = advanceTurn(
+        map,
+        { ...state, battalions: reverse ? units.reverse() : units },
+        [],
+      );
+      const report = result.battles.find((b) => b.zone === zone);
+      expect(report?.battalions.find((b) => b.id === first.id)?.menAfter).toBe(83);
+      expect(report?.battalions.find((b) => b.id === first.id + 100)?.menAfter).toBe(83);
+      expect(report?.battalions.find((b) => b.id === second.id)?.menAfter).toBe(58);
+    }
+  });
+
+  it('V2-REPLI1 : les pertes déclenchent le repli automatique vers la zone amie la plus proche', () => {
+    const { map, state, first, second, zone } = duel('attack', 'attack');
+    const neighbors: number[] = [];
+    forEachZoneNeighbor(map, zone, (z) => {
+      if (map.passable[z] === 1) neighbors.push(z);
+    });
+    const target = neighbors[0];
+    if (target === undefined) throw new Error('Voisin absent');
+    const owner = [...state.owner].map(() => 0);
+    owner[target] = 1;
+    const units = state.battalions.map((b) =>
+      b.id === first.id
+        ? { ...b, men: { ...b.men, infantry: 55 }, battleStartMen: 100, fleeThreshold: 0.4 }
+        : { ...b, men: { ...b.men, infantry: 40 } },
+    );
+    const prepared: GameState = {
+      ...state,
+      owner,
+      battalions: units,
+      disputed: [{ zone, defender: -1, battalions: [first.id, second.id], garrison: -1, turns: 1 }],
+    };
+    const result = advanceTurn(map, prepared, []);
+    expect(result.state.battalions.find((b) => b.id === first.id)?.zone).toBe(target);
+    expect(result.battles[0]?.battalions.find((b) => b.id === first.id)?.outcome).toBe('fled');
+    expect(result.state.battalions.find((b) => b.id === second.id)?.zone).toBe(zone);
+  });
+
+  it('V2-REPLI2 : la déroute quitte le combat et bloque les ordres tant que la sortie est impossible', () => {
+    const { map, state, first, second, zone } = duel('attack', 'attack');
+    const passable = map.passable.slice();
+    forEachZoneNeighbor(map, zone, (z) => {
+      passable[z] = 0;
+    });
+    const units = state.battalions.map((b) =>
+      b.id === first.id
+        ? { ...b, men: { ...b.men, infantry: 30 }, battleStartMen: 100, fleeThreshold: 0.99 }
+        : { ...b, men: { ...b.men, infantry: 40 } },
+    );
+    const prepared: GameState = {
+      ...state,
+      battalions: units,
+      disputed: [{ zone, defender: -1, battalions: [first.id, second.id], garrison: -1, turns: 1 }],
+    };
+    const blocked = advanceTurn({ ...map, passable }, prepared, []);
+    expect(blocked.state.battalions.find((b) => b.id === first.id)).toMatchObject({
+      zone,
+      routed: true,
+    });
+    expect(blocked.battles[0]?.battalions.find((b) => b.id === first.id)?.outcome).toBe('routed');
+    const choice = advanceTurn({ ...map, passable }, blocked.state, [
+      { type: 'battleChoice', player: P1, battalion: first.id, choice: 'hold' },
+    ]);
+    expect(choice.rejected[0]?.error.code).toBe('routed');
+    const neighbor: number[] = [];
+    forEachZoneNeighbor(map, zone, (z) => {
+      if (map.passable[z] === 1) neighbor.push(z);
+    });
+    const target = neighbor[0];
+    if (target === undefined) throw new Error('Voisin absent');
+    const owner = [...blocked.state.owner];
+    owner[target] = 1;
+    const escaped = advanceTurn(map, { ...blocked.state, owner }, []);
+    expect(escaped.state.battalions.find((b) => b.id === first.id)?.zone).toBe(target);
+  });
+});
+
+it('V2-REPLI3 : un repli automatique distant progresse sans ordre sur plusieurs tours', () => {
+  const { map, state, first, second, zone } = duel('attack', 'attack');
+  const neighbors: number[] = [];
+  forEachZoneNeighbor(map, zone, (z) => {
+    if (map.passable[z] === 1) neighbors.push(z);
+  });
+  const firstStep = neighbors[0];
+  if (firstStep === undefined) throw new Error('Voisin absent');
+  const distanceTwo: number[] = [];
+  forEachZoneNeighbor(map, firstStep, (z) => {
+    if (z !== zone && !neighbors.includes(z) && map.passable[z] === 1) distanceTwo.push(z);
+  });
+  const target = distanceTwo[0];
+  if (target === undefined) throw new Error('Cible absente');
+  const owner = state.owner.map(() => 0);
+  owner[target] = 1;
+  const enemyHq = state.players[1]?.hqZone;
+  if (enemyHq === undefined || enemyHq === target) throw new Error('QG absent');
+  owner[enemyHq] = 2;
+  const battalions = state.battalions.map((b) =>
+    b.id === first.id
+      ? { ...b, men: { ...b.men, infantry: 55 }, battleStartMen: 100, fleeThreshold: 0.4 }
+      : { ...b, men: { ...b.men, infantry: 40 } },
+  );
+  const prepared: GameState = {
+    ...state,
+    owner,
+    battalions,
+    disputed: [{ zone, defender: -1, battalions: [first.id, second.id], garrison: -1, turns: 1 }],
+  };
+  const firstTurn = advanceTurn(map, prepared, []).state;
+  const retreating = firstTurn.battalions.find((b) => b.id === first.id);
+  expect(retreating?.zone).not.toBe(zone);
+  expect(retreating?.path).toEqual([target]);
+  const secondTurn = advanceTurn(map, firstTurn, []).state;
+  expect(secondTurn.battalions.find((b) => b.id === first.id)).toMatchObject({
+    zone: target,
+    path: [],
+    arrivalPosture: null,
+  });
+});
+
+it('V2-FRONT2 : une déroute ne réduit pas rétroactivement la puissance simultanée', () => {
+  const results: number[] = [];
+  for (const reverse of [false, true]) {
+    const { map, state, first, second, zone } = duel('attack', 'attack');
+    const passable = map.passable.slice();
+    forEachZoneNeighbor(map, zone, (z) => {
+      passable[z] = 0;
+    });
+    const battalions = state.battalions.map((b) =>
+      b.id === first.id
+        ? { ...b, men: { ...b.men, infantry: 30 }, battleStartMen: 100, fleeThreshold: 0.99 }
+        : { ...b, men: { ...b.men, infantry: 40 } },
+    );
+    const prepared: GameState = {
+      ...state,
+      battalions: reverse ? battalions.reverse() : battalions,
+      disputed: [{ zone, defender: -1, battalions: [first.id, second.id], garrison: -1, turns: 1 }],
+    };
+    const result = advanceTurn({ ...map, passable }, prepared, []);
+    expect(result.battles[0]?.battalions.find((b) => b.id === first.id)?.outcome).toBe('routed');
+    results.push(result.battles[0]?.battalions.find((b) => b.id === second.id)?.menAfter ?? -1);
+  }
+  expect(results).toEqual([30, 30]);
+});

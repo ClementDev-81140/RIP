@@ -707,3 +707,20 @@ Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense
   de sortie immédiate, sans préavis ni malus, seulement tant que le partenaire est inactif).
 - **Statut** : ces comportements ne sont pas encore implémentés en V2 et sont reportés après le solo
   et la victoire ; ne pas les considérer comme garantis par l'interface actuelle.
+
+### Q95. Replis, déroute et fronts dans les cas complexes (V2)
+
+- **GDD v2** : repli automatique après 40 % de pertes par défaut, déroute à 25 % de l'effectif,
+  partage du front et des pertes entre alliés ; les pactes sont non transitifs.
+- **Défaut simple retenu** : le seuil est vérifié après les pertes simultanées ; le chemin le plus
+  court en nombre de zones praticables et sans ennemis mène à une zone personnelle ou alliée ; le
+  premier pas a lieu en fin de combat puis un pas par tour. En cas d'égalité, ordre de parcours des
+  voisins. Déroute encerclée : le bataillon reste bloqué, attaque ×0,5 et réessaie au tour suivant.
+  Le front et les pertes sont répartis proportionnellement aux effectifs du propriétaire et de ses
+  alliés directs ; les fractions de pertes sont arrondies par bataillon. Un PNA ne partage pas le
+  front. Les exceptions ci-dessous sont reportées, elles ne sont pas garanties par le moteur.
+- **À trancher / non implémenté** : pactes non transitifs à trois camps et arbitrage des cibles ;
+  replis simultanés de plusieurs batailles vers une même case et égalités entre routes ; interruption
+  d'un repli par changement diplomatique ou blocage ; poursuite des replis automatiques ; flanc,
+  embuscade, charge spéciale, artillerie, et attribution d'une zone prise conjointement par des
+  alliés. Aucun changement de constantes de calibrage n'est inclus.

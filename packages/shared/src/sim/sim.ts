@@ -181,6 +181,16 @@ function areHostile(m: Mutable, a: number, b: number): boolean {
   return !pact;
 }
 
+/** L'alliance seule permet le partage du front et les replis sur territoire allié. */
+function areAllied(m: Mutable, a: number, b: number): boolean {
+  return (
+    a === b ||
+    m.pacts.some(
+      (p) => p.kind === 'alliance' && ((p.a === a && p.b === b) || (p.a === b && p.b === a)),
+    )
+  );
+}
+
 /** Délai bilatéral de sortie, non transitif (DÉFAUT Q70). */
 function startExitGrace(m: Mutable, a: number, b: number): void {
   m.exitGraces = [
@@ -599,6 +609,7 @@ function applyBattleChoiceOrder(
     return { ok: false, error: err('unknownBattalion', 'Bataillon inconnu.') };
   if (battalion.owner !== playerIndex)
     return { ok: false, error: err('notYourBattalion', 'Bataillon adverse.') };
+  if (battalion.routed) return { ok: false, error: err('routed', 'Bataillon en déroute.') };
   if (!isInBattle(m, order.battalion))
     return { ok: false, error: err('notInBattle', 'Pas de bataille en cours.') };
   if (order.choice === 'flee' && retreatDestination(map, m, battalion, new Map()) === null) {
@@ -910,6 +921,27 @@ function escortExpiredGuests(map: SimZoneMap, m: Mutable): void {
 /** Déplacement pas par pas (GDD v2 étape 3). */
 function moveBattalions(map: SimZoneMap, m: Mutable): void {
   for (const b of m.battalions) {
+    if (b.routed && b.path.length === 0) {
+      const path = automaticRetreatPath(map, m, b);
+      if (path && path.length > 0) {
+        b.path = path;
+        b.arrivalPosture = 'retreat';
+      }
+    }
+    if (b.arrivalPosture === 'retreat' && b.path.length > 0) {
+      const next = b.path[0];
+      if (next !== undefined && retreatStepIsFree(map, m, b, b.zone, next)) {
+        b.zone = next;
+        b.path = b.path.slice(1);
+        if (b.path.length === 0) {
+          b.routed = false;
+          b.arrivalPosture = null;
+        }
+      } else {
+        b.path = [];
+      }
+      continue;
+    }
     if (
       b.routed ||
       b.path.length === 0 ||
@@ -981,6 +1013,57 @@ function retreatDestination(
       Number(m.owner[bZone] === b.owner + 1) - Number(m.owner[a] === b.owner + 1) || a - bZone,
   );
   return candidates[0] ?? null;
+}
+
+/** Une retraite ne traverse jamais un ennemi ou une milice hostile. */
+function retreatStepIsFree(
+  map: SimZoneMap,
+  m: Mutable,
+  b: Mutable['battalions'][number],
+  from: number,
+  zone: number,
+): boolean {
+  if (
+    map.passable[zone] !== 1 ||
+    stepCost(map, from, zone, dominantType(b.men as Composition)) === null ||
+    !mayEnterZone(m, from, zone, b.owner)
+  )
+    return false;
+  const present = m.battalions.filter(
+    (other) => other.id !== b.id && other.zone === zone && totalMen(other.men as Composition) > 0,
+  );
+  if (
+    present.length >= gameConfig.v2.battalions.maxPerZone ||
+    present.some((other) => areHostile(m, b.owner, other.owner))
+  )
+    return false;
+  const owner = (m.owner[zone] ?? 0) - 1;
+  return !(
+    m.garrisons.some((g) => g.zone === zone && g.men > 0) &&
+    (owner < 0 || areHostile(m, owner, b.owner))
+  );
+}
+
+/** Plus court chemin en zones vers un territoire personnel ou allié, sans traverser d'ennemi. */
+function automaticRetreatPath(
+  map: SimZoneMap,
+  m: Mutable,
+  b: Mutable['battalions'][number],
+): number[] | null {
+  const visited = new Uint8Array(map.size);
+  const queue: { zone: number; path: number[] }[] = [{ zone: b.zone, path: [] }];
+  visited[b.zone] = 1;
+  for (let head = 0; head < queue.length; head++) {
+    const current = at(queue, head);
+    const owner = (m.owner[current.zone] ?? 0) - 1;
+    if (current.path.length > 0 && owner >= 0 && areAllied(m, b.owner, owner)) return current.path;
+    forEachZoneNeighbor(map, current.zone, (next) => {
+      if (visited[next] || !retreatStepIsFree(map, m, b, current.zone, next)) return;
+      visited[next] = 1;
+      queue.push({ zone: next, path: [...current.path, next] });
+    });
+  }
+  return null;
 }
 
 /** Vitesse du composant vivant le plus lent (GDD v2 « Bataillons »). */
@@ -1076,7 +1159,9 @@ function resolveOneBattle(
     garrisonOwner < 0 || areHostile(m, owner, garrisonOwner);
   const reserved = new Map<number, number>();
   const combattants = occupants.map((b) => {
-    let choice: BattleChoice = b.nextChoice ?? (m.owner[zone] === b.owner + 1 ? 'hold' : 'attack');
+    let choice: BattleChoice = b.routed
+      ? 'attack'
+      : (b.nextChoice ?? (m.owner[zone] === b.owner + 1 ? 'hold' : 'attack'));
     const retreat = choice === 'flee' ? retreatDestination(map, m, b, reserved) : null;
     if (choice === 'flee' && retreat === null)
       choice = m.owner[zone] === b.owner + 1 ? 'hold' : 'attack';
@@ -1084,6 +1169,7 @@ function resolveOneBattle(
     return {
       b,
       before: { ...b.men },
+      routedBefore: b.routed,
       choice,
       retreat,
       owner: b.owner,
@@ -1091,6 +1177,29 @@ function resolveOneBattle(
       ownerBonus: m.owner[zone] === b.owner + 1 ? gameConfig.v2.conquest.ownerDefenseBonus : 0,
     };
   });
+
+  // Cas simple : front partagé au prorata entre bataillons d'un même joueur ou alliés.
+  const strength = (c: (typeof combattants)[number]) => totalMen(c.before as Composition);
+  const friendlyStrength = (owner: number) =>
+    combattants
+      .filter((c) => areAllied(m, owner, c.owner))
+      .reduce((sum, c) => sum + strength(c), 0) +
+    (garrisonBefore > 0 && garrisonOwner >= 0 && areAllied(m, owner, garrisonOwner)
+      ? garrisonBefore
+      : 0);
+  const engagedFraction = (owner: number) =>
+    Math.min(1, frontWidth(map, zone) / Math.max(1, friendlyStrength(owner)));
+  const attackOf = (c: (typeof combattants)[number]) => {
+    const penalty = m.betrayalPenalties.find((bp) => bp.traitor === c.owner);
+    const power = attackPower(
+      c.before as Composition,
+      gameConfig.v2.battle.choices[c.choice].attack *
+        (1 + (penalty?.attack ?? 0)) *
+        (1 + c.b.experience) *
+        (c.routedBefore ? gameConfig.v2.battle.routAttackMultiplier : 1),
+    );
+    return power * engagedFraction(c.owner);
+  };
 
   const reports: {
     id: number;
@@ -1110,19 +1219,16 @@ function resolveOneBattle(
     const cDefenseMult = 1 + (traitorMalus?.defense ?? 0) + (victimBonus?.victimDefense ?? 0);
     let powerSum = 0;
     for (const e of enemies) {
-      const eMalus = m.betrayalPenalties.find((bp) => bp.traitor === e.owner);
-      const eAttackMult = 1 + (eMalus?.attack ?? 0);
-      const choiceMult = gameConfig.v2.battle.choices[e.choice].attack;
-      powerSum += attackPower(
-        e.before as Composition,
-        choiceMult * eAttackMult * (1 + e.b.experience),
-      );
+      powerSum += attackOf(e);
     }
     if (garrisonBefore > 0 && hostileToGarrison(c.owner)) {
       powerSum +=
         garrisonBefore *
         gameConfig.v2.battalions.types.infantry.attack *
-        gameConfig.v2.battle.choices.hold.attack;
+        gameConfig.v2.battle.choices.hold.attack *
+        (garrisonOwner >= 0
+          ? engagedFraction(garrisonOwner)
+          : Math.min(1, frontWidth(map, zone) / garrisonBefore));
     }
     const holdBonus =
       c.choice === 'hold'
@@ -1143,7 +1249,9 @@ function resolveOneBattle(
     const engaged = Math.min(totalMen(c.before as Composition), front);
     let losses = 0;
     if (powerSum > 0 && defense > 0) {
-      losses = (gameConfig.v2.battle.lossCoefficient * powerSum) / defense;
+      const friendlyTotal = friendlyStrength(c.owner);
+      const share = friendlyTotal > 0 ? strength(c) / friendlyTotal : 1;
+      losses = (gameConfig.v2.battle.lossCoefficient * powerSum * share) / defense;
       losses = Math.min(losses, engaged);
       if (m.state.combatRandomness) {
         losses *= 1 + (rng.nextFloat() * 2 - 1) * gameConfig.v2.battle.randomness.lossVariance;
@@ -1177,7 +1285,7 @@ function resolveOneBattle(
     const after = totalMen(c.b.men as Composition);
     const routed =
       c.b.battleStartMen > 0 &&
-      after < c.b.battleStartMen * gameConfig.v2.battle.routStrengthThreshold;
+      after <= c.b.battleStartMen * gameConfig.v2.battle.routStrengthThreshold;
     if (routed) c.b.routed = true;
     reports.push({
       id: c.b.id,
@@ -1189,12 +1297,27 @@ function resolveOneBattle(
     });
   }
 
-  // Les replis sont appliqués ensemble après le calcul des pertes simultanées.
+  // Les pertes étant simultanées, les retraits commencent seulement après leur calcul.
   for (const c of combattants) {
-    if (c.choice !== 'flee' || c.retreat === null || totalMen(c.b.men as Composition) <= 0)
-      continue;
-    c.b.zone = c.retreat;
-    c.b.path = [];
+    const men = totalMen(c.b.men as Composition);
+    if (men <= 0) continue;
+    const thresholdReached =
+      c.b.battleStartMen > 0 && men <= c.b.battleStartMen * (1 - c.b.fleeThreshold);
+    if (c.choice === 'flee' && c.retreat !== null) {
+      c.b.zone = c.retreat;
+      c.b.path = [];
+      c.b.routed = false;
+      c.b.arrivalPosture = null;
+    } else if (c.b.routed || thresholdReached) {
+      const path = automaticRetreatPath(map, m, c.b);
+      if (!path || path.length === 0) continue;
+      c.b.zone = at(path, 0);
+      c.b.path = path.slice(1);
+      c.b.arrivalPosture = c.b.path.length > 0 ? 'retreat' : null;
+      if (c.b.path.length === 0) c.b.routed = false;
+      const report = reports.find((r) => r.id === c.b.id);
+      if (report && report.outcome !== 'routed') report.outcome = 'fled';
+    } else continue;
     c.b.progress = 0;
     m.moves = m.moves.filter((move) => move.battalion !== c.b.id);
   }
@@ -1202,11 +1325,7 @@ function resolveOneBattle(
   let garrisonReport: BattleReport['garrison'] = null;
   const attackers = combattants.filter((c) => hostileToGarrison(c.owner));
   if (garrisonBefore > 0 && attackers.length > 0) {
-    const power = attackers.reduce(
-      (sum, c) =>
-        sum + attackPower(c.before as Composition, gameConfig.v2.battle.choices[c.choice].attack),
-      0,
-    );
+    const power = attackers.reduce((sum, c) => sum + attackOf(c), 0);
     const defenderBonus = garrisonOwner >= 0 ? gameConfig.v2.conquest.ownerDefenseBonus : 0;
     const hqDefense = garrisons.some((garrison) => garrison.type === 'hq')
       ? gameConfig.v2.battalions.start.hqDefenseMultiplier
@@ -1227,7 +1346,15 @@ function resolveOneBattle(
     );
     let losses =
       defense > 0
-        ? Math.min(garrisonBefore, (gameConfig.v2.battle.lossCoefficient * power) / defense)
+        ? Math.min(
+            garrisonBefore,
+            (gameConfig.v2.battle.lossCoefficient *
+              power *
+              (garrisonOwner >= 0
+                ? garrisonBefore / Math.max(1, friendlyStrength(garrisonOwner))
+                : 1)) /
+              defense,
+          )
         : 0;
     for (const garrison of garrisons) {
       const applied = Math.min(garrison.men, losses);

@@ -481,3 +481,15 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 - Bataille encore incomplète, notamment déroute, retraite automatique, largeur de front partagée,
   coalitions et pertes multi-bataillons. Les étapes de fin de partie, parcours solo et mesure de
   durée des bots ne sont donc pas validées. CI de ce push à confirmer.
+
+### Front et replis simples
+
+- CI `47426011273` verte sur `f7e1816`. Une retraite automatique commence après le seuil de pertes
+  de l'ordre et suit un plus court chemin sans ennemis vers une zone personnelle ou alliée. La
+  déroute à 25 % bloque les ordres et essaie de quitter le combat ; encerclée, elle reste et combat
+  avec attaque réduite. Les bataillons d'un camp et ses alliés directs partagent le front et les
+  pertes au prorata de leurs effectifs (cas simple).
+- V2-FRONT1/2, V2-REPLI1/2/3 couvrent le partage numérique, le repli, la déroute bloquée puis libérée
+  et un chemin sur plusieurs tours. Les cas fins et leurs défauts sont reportés à Q95, notamment
+  poursuite d'un repli automatique, arbitrages de coalitions non transitives et situations spéciales.
+  Les simulations de victoire et parcours solo restent à faire ; CI de ce push à confirmer.

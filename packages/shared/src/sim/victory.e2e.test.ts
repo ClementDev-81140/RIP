@@ -205,7 +205,7 @@ describe('V2 : parties complètes jusqu’à victoire', () => {
             destination: target,
             waypoints: [],
             arrivalPosture: 'charge',
-            fleeThreshold: 1,
+            fleeThreshold: 0.75,
           });
           attackers++;
         }
@@ -225,6 +225,16 @@ describe('V2 : parties complètes jusqu’à victoire', () => {
       }
       const result = advanceTurn(map, state, orders);
       expect(result.rejected).toEqual([]);
+      const ids = result.state.battalions.map((unit) => unit.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const unit of result.state.battalions) {
+        if (unit.zone === hq && unit.owner === 0) continue; // Quatre unités de départ au QG.
+        expect(
+          result.state.battalions.filter(
+            (other) => other.owner === unit.owner && other.zone === unit.zone,
+          ).length,
+        ).toBeLessThanOrEqual(3);
+      }
       if (
         result.battles.some(
           (battle) => battle.zone === target && battle.garrison && battle.garrison.menBefore > 0,
@@ -239,7 +249,7 @@ describe('V2 : parties complètes jusqu’à victoire', () => {
     expect(recruits).toBeGreaterThan(2);
     expect(fights).toBeGreaterThan(1);
     expect(state.garrisons.find((g) => g.zone === target && g.type === 'hq')?.men).toBe(0);
-    expect(state.outcome).toMatchObject({ winner: 0, reason: 'allHqs', turn: 71 });
+    expect(state.outcome).toMatchObject({ winner: 0, reason: 'allHqs', turn: 55 });
     expect(state.owner[target]).toBe(1);
   });
 });

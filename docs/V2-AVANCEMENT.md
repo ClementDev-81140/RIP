@@ -497,9 +497,12 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 ### Parcours solo et durée des bots
 
 - V2-FIN1 : depuis `createGame`, conquêtes et recrutements effectifs, puis siège de la garnison
-  de QG initiale de 200 hommes sur plusieurs tours ; victoire « tous les QG » au tour 71. La
-  simulation complète « dernier en jeu » reste à réaliser ; les tests V2-ELIM1/2/3 préparés ne
-  remplacent pas un parcours complet.
+  de QG initiale de 200 hommes sur plusieurs tours ; victoire « tous les QG » au tour 55 après
+  correction des identifiants (premier essai : 71, invalide car il réutilisait des IDs). V2-FIN2
+  part aussi de `createGame`, fait combattre les bataillons adverses, conquiert leurs zones et
+  leur QG protégé, puis aboutit à « dernier en jeu » au tour 149. Dans ce scénario, la prise de
+  tous les QG est simultanée : le motif suit le départage provisoire Q96 ; le cas exclusif n'est pas
+  démontré.
 - Un écran de fin indique désormais le gagnant, la condition et le tour ; le classement détaillé
   n'est pas encore validé. Playwright avec un bot belliqueux normal, actions du joueur automatisées
   par l'interface et tours accélérés avec « Finir le tour » : Vaour tour 228 (bot, 878 ordres),
@@ -514,3 +517,12 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   cela représente respectivement 201/201/201 minutes, 122/113/112,5 minutes et plus de 500
   minutes. Aucun résultat sous 30 tours ; aucun calibrage modifié. Échantillon de trois parties par
   carte, et non estimation statistique. Les mêmes chiffres figurent dans la PR.
+
+### Identifiants et départage des victoires
+
+- V2-ID1/ID2 : les recrutements et constructions successifs reçoivent des IDs distincts après
+  sérialisation. Les compteurs anciens périmés sont remontés au-delà des IDs déjà présents ; les
+  doublons déjà enregistrés dans une ancienne partie ne sont pas réparés automatiquement.
+- Q96 documente le choix provisoire « dernier en jeu » lorsque cette condition et tous les QG
+  sont atteints simultanément. Le test V2-FIN2 ne prouve pas un cas « dernier en jeu » exclusif.
+  CI `47484543840` verte sur `49ffb1e` ; CI de cette correction : à confirmer.

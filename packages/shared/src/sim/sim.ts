@@ -135,8 +135,15 @@ function toMutable(state: GameState): Mutable {
     proposalCooldowns: [...(legacy.proposalCooldowns ?? [])],
     betrayalCooldowns: [...(legacy.betrayalCooldowns ?? [])],
     betrayalPenalties: [...state.diplomacy.betrayalPenalties],
-    nextBattalionId: state.nextBattalionId,
-    nextBuildingId: state.nextBuildingId,
+    // Les anciennes sauvegardes pouvaient conserver un compteur périmé : ne pas réattribuer un ID vivant.
+    nextBattalionId: state.battalions.reduce(
+      (next, b) => Math.max(next, b.id + 1),
+      state.nextBattalionId,
+    ),
+    nextBuildingId: state.buildings.reduce(
+      (next, b) => Math.max(next, b.id + 1),
+      state.nextBuildingId,
+    ),
     captured: [],
   };
 }
@@ -150,7 +157,9 @@ function freeze(m: Mutable, overrides: Partial<GameState> = {}): GameState {
     zoneState: m.zoneState,
     cutTurns: m.cutTurns,
     battalions: m.battalions as unknown as GameState['battalions'],
+    nextBattalionId: m.nextBattalionId,
     buildings: m.buildings,
+    nextBuildingId: m.nextBuildingId,
     structures: m.structures,
     garrisons: m.garrisons,
     disputed: m.disputed,
@@ -655,6 +664,7 @@ function applyBuildOrder(
       ruined: false,
     },
   ];
+  m.nextBuildingId++;
   return { ok: true, state: freeze(m) };
 }
 
@@ -1602,7 +1612,10 @@ function updateDomination(map: SimZoneMap, m: Mutable): void {
 /** Vérifie les quatre conditions de victoire (GDD v2 « Victoire et fin de partie »). */
 function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | null {
   const numPlayers = m.players.length;
-  // 1. Tous les QG.
+  // 1. Dernier en jeu (départage si plusieurs conditions surviennent ensemble).
+  const alive = m.players.flatMap((player, index) => (player.eliminatedTurn < 0 ? [index] : []));
+  if (alive.length === 1) return makeOutcome(m, at(alive, 0), 'lastStanding', turn);
+  // 2. Tous les QG.
   for (let p = 0; p < numPlayers; p++) {
     if (at(m.players, p).eliminatedTurn >= 0) continue;
     let allHq = true;
@@ -1615,9 +1628,6 @@ function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | 
     }
     if (allHq) return makeOutcome(m, p, 'allHqs', turn);
   }
-  // 2. Dernier en jeu.
-  const alive = m.players.flatMap((player, index) => (player.eliminatedTurn < 0 ? [index] : []));
-  if (alive.length === 1) return makeOutcome(m, at(alive, 0), 'lastStanding', turn);
   // 3. Domination : 60 % pendant 12 résolutions consécutives (GDD v2 « Domination »).
   for (let p = 0; p < numPlayers; p++) {
     if (at(m.players, p).dominationTurns >= gameConfig.v2.victory.domination.consecutiveTurns) {

@@ -626,3 +626,48 @@ describe('simulation V2 : élimination', () => {
     expect(current.players[1]?.eliminatedTurn).toBe(-1);
   });
 });
+
+describe('simulation V2 : identifiants persistants', () => {
+  it('V2-ID1 : les recrutements successifs gardent des identifiants uniques après sérialisation', () => {
+    const { map, state } = newGame();
+    const zone = must(state.players[0], 'joueur absent').hqZone;
+    const order = {
+      type: 'recruit' as const,
+      player: P1,
+      at: zone,
+      men: { infantry: 50, cavalry: 0, scouts: 0, engineers: 0, artillery: 0 },
+    };
+    const first = advanceTurn(map, state, [order]);
+    expect(first.rejected).toEqual([]);
+    const saved = JSON.parse(JSON.stringify(first.state)) as GameState;
+    const second = advanceTurn(map, saved, [order]);
+    expect(second.rejected).toEqual([]);
+    const ids = second.state.battalions.map((b) => b.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(second.state.nextBattalionId).toBe(state.nextBattalionId + 2);
+    const legacy = { ...first.state, nextBattalionId: state.nextBattalionId };
+    const repaired = advanceTurn(map, legacy, [order]);
+    const repairedIds = repaired.state.battalions.map((b) => b.id);
+    expect(new Set(repairedIds).size).toBe(repairedIds.length);
+  });
+
+  it('V2-ID2 : deux constructions successives conservent des identifiants distincts', () => {
+    const { map, state } = newGame();
+    const zones = state.owner.flatMap((owner, zone) => (owner === 1 ? [zone] : []));
+    const firstZone = must(zones[0], 'zone absente');
+    const secondZone = must(zones[1], 'zone absente');
+    const first = okState(
+      applyOrder(map, state, { type: 'build', player: P1, building: 'farm', zone: firstZone }),
+    );
+    const second = okState(
+      applyOrder(map, JSON.parse(JSON.stringify(first)) as GameState, {
+        type: 'build',
+        player: P1,
+        building: 'farm',
+        zone: secondZone,
+      }),
+    );
+    expect(second.buildings.map((building) => building.id)).toEqual([0, 1]);
+    expect(second.nextBuildingId).toBe(2);
+  });
+});

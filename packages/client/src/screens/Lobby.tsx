@@ -1,202 +1,128 @@
 /**
- * Salle d'attente : options de la partie (vues de tous, changées par le créateur jusqu'au
- * lancement), joueurs et couleurs (chacun choisit la sienne parmi les libres), lien à partager,
- * lancement par le créateur.
+ * Salon V2 : liste des joueurs, options de la partie et, en phase de placement, choix de la
+ * position de départ prédéfinie (visible, GDD v2 « Positions ») puis validation. Le créateur
+ * lance la partie depuis la salle d'attente.
  */
-import { gameConfig, mapCapacity, type ClientMessage, type RoomView } from '@rip/shared';
-import { useState } from 'react';
-import { mapBlocked, playerCounts, takenColors, turnLabel } from '../game/optionsView.ts';
-import { advisedPlayersText, mapName, mapSizeText } from '../maps.ts';
-import { roomLink } from '../net/session.ts';
-import {
-  ColorPicker,
-  MapPicker,
-  MapThumbnail,
-  OptionLabel,
-  PlayerCountPicker,
-  TurnPicker,
-} from './GameOptions.tsx';
-import { Button, Logo, Panel, Swatch, Title, caps } from './ui.tsx';
+import { type RoomClient } from '../net/useRoomClient.ts';
+import { type RoomView } from '@rip/shared';
+import { loadMap } from '../maps.ts';
+import { playerColor } from '../theme.ts';
 
-export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMessage) => void }) {
-  const [copied, setCopied] = useState(false);
-  const link = roomLink(room.id);
-  const isCreator = room.creator === room.you;
-  const enough = room.players.length >= gameConfig.players.min;
-  const self = room.players.find((p) => p.id === room.you);
-  const options = { map: room.map, maxPlayers: room.maxPlayers, turnSeconds: room.turnSeconds };
-  const change = (next: Partial<typeof options>) => {
-    send({ type: 'setRoomOptions', ...options, ...next });
-  };
+const MODE_LABELS: Record<RoomView['mode'], string> = {
+  realtime: 'Temps réel',
+  async: 'Asynchrone',
+};
 
-  const copy = () => {
-    void navigator.clipboard.writeText(link).then(() => {
-      setCopied(true);
-    });
-  };
+export function Lobby({ client, room }: { client: RoomClient; room: RoomView }) {
+  const isCreator = room.creator === client.playerId;
+  const starts = loadMap(room.map).startPositions;
 
   return (
-    <div className="absolute inset-0 flex items-center justify-center bg-[var(--menu-backdrop)] p-4">
-      <Panel label="Salle d’attente" className="max-h-full w-[520px] max-w-full overflow-y-auto">
-        <div className="mb-4 flex items-center gap-4">
-          <Logo className="h-[64px] w-[64px]" />
-          <div>
-            <Title>Salle d’attente</Title>
-            <p className="-mt-2 text-[13px] text-[var(--hud-muted-text)]">
-              {room.players.length} / {room.maxPlayers} joueurs · salon privé ·{' '}
-              {room.mode === 'async' ? 'asynchrone' : 'temps réel'}
-            </p>
-          </div>
+    <main className="mx-auto flex h-full max-w-2xl flex-col gap-4 overflow-y-auto p-6">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Salon</h1>
+          <p className="text-sm text-neutral-400">
+            Code : <span className="font-mono text-neutral-200">{room.id}</span>
+          </p>
         </div>
+        {isCreator && <span className="rounded bg-amber-700/40 px-2 py-1 text-xs">Créateur</span>}
+      </header>
 
-        <div
-          className="mb-5 flex items-center gap-3 rounded-[9px] bg-[var(--hud-button)] p-2"
-          data-testid="room-options"
-          data-map={room.map}
-          data-max-players={room.maxPlayers}
-          data-turn-seconds={room.turnSeconds}
-        >
-          <MapThumbnail map={room.map} size={64} />
-          <div className="text-[13px] leading-5">
-            <p className="text-[15px]">{mapName(room.map)}</p>
-            <p className="text-[var(--hud-muted-text)]">
-              {mapSizeText(room.map)} · {advisedPlayersText(room.map)} conseillés
-            </p>
-            <p className="text-[var(--hud-muted-text)]">
-              {room.mode === 'async'
-                ? 'Un tour à chaque heure pile, de 9 h à 22 h'
-                : `Un tour toutes les ${turnLabel(room.turnSeconds)}`}
-            </p>
-          </div>
-        </div>
+      <section className="rounded-xl bg-neutral-900/60 p-4 text-sm">
+        <h2 className="mb-2 font-semibold">Options de la partie</h2>
+        <ul className="grid grid-cols-2 gap-1 text-neutral-300">
+          <li>Carte : {room.map}</li>
+          <li>Mode : {MODE_LABELS[room.mode]}</li>
+          <li>Joueurs (max) : {room.maxPlayers}</li>
+          <li>Tour : {room.turnSeconds} s</li>
+        </ul>
+      </section>
 
-        {isCreator && (
-          <details className="mb-5" data-testid="room-options-edit">
-            <summary className={`${caps} cursor-pointer text-[12px] text-[var(--hud-muted-text)]`}>
-              Changer les options
-            </summary>
-            <OptionLabel>Carte</OptionLabel>
-            <MapPicker
-              value={room.map}
-              blocked={(map) => mapBlocked(map, room.players.length)}
-              onChange={(map) => {
-                change({ map, maxPlayers: mapCapacity(map) });
-              }}
-              testId="lobby-map"
-            />
-            <OptionLabel>Joueurs au plus</OptionLabel>
-            <PlayerCountPicker
-              value={room.maxPlayers}
-              counts={playerCounts(room.map).filter((n) => n >= room.players.length)}
-              onChange={(maxPlayers) => {
-                change({ maxPlayers });
-              }}
-              testId="lobby-max-players"
-            />
-            <OptionLabel>Durée du tour</OptionLabel>
-            <TurnPicker
-              mode={room.mode}
-              value={room.turnSeconds}
-              onChange={(turnSeconds) => {
-                change({ turnSeconds });
-              }}
-              testId="lobby-turn"
-            />
-          </details>
-        )}
-
-        {self && (
-          <div className="mb-5">
-            <OptionLabel>Ta couleur</OptionLabel>
-            <ColorPicker
-              value={self.color}
-              taken={takenColors(room)}
-              onChange={(color) => {
-                send({ type: 'setColor', color });
-              }}
-              testId="lobby-color"
-            />
-          </div>
-        )}
-
-        <p className={`${caps} text-[12px] text-[var(--hud-muted-text)]`}>Lien à partager</p>
-        <div className="mt-1 mb-5 flex gap-2">
-          <input
-            readOnly
-            value={link}
-            data-testid="room-link"
-            onFocus={(event) => {
-              event.target.select();
-            }}
-            className="min-w-0 flex-1 rounded-[8px] border border-[var(--menu-field-border)] bg-[var(--menu-field)] px-3 py-2 text-[13px] text-[var(--hud-button-text)]"
-          />
-          <Button onClick={copy}>{copied ? 'Copié' : 'Copier'}</Button>
-        </div>
-
-        <ul className="mb-6 space-y-2" data-testid="players">
-          {room.players.map((player) => (
-            <li
-              key={player.id}
-              className="flex items-center gap-3 rounded-[9px] bg-[var(--hud-button)] px-3 py-2"
-            >
-              <span data-testid="player-color" data-color={player.color} className="contents">
-                <Swatch color={player.color} dim={!player.connected} />
-              </span>
-              <span className="flex-1 text-[15px]">
-                {player.name}
-                {player.id === room.you && (
-                  <span className="text-[var(--hud-muted-text)]"> (toi)</span>
-                )}
-              </span>
-              {player.bot && (
-                <span className={`${caps} text-[11px] text-[var(--hud-muted-text)]`}>Bot</span>
-              )}
-              {player.id === room.creator && (
-                <span className={`${caps} text-[11px] text-[var(--hud-muted-text)]`}>Créateur</span>
-              )}
-              {!player.connected && (
-                <span className={`${caps} text-[11px] text-[var(--menu-danger)]`}>Déconnecté</span>
+      <section className="rounded-xl bg-neutral-900/60 p-4">
+        <h2 className="mb-2 font-semibold">Joueurs</h2>
+        <ul className="flex flex-col gap-1 text-sm">
+          {room.players.map((p) => (
+            <li key={p.id} className="flex items-center gap-2">
+              <span
+                className="inline-block h-3 w-3 rounded-full"
+                style={{ backgroundColor: playerColor(p.color) }}
+              />
+              <span className="font-medium">{p.name}</span>
+              {p.bot && <span className="text-xs text-neutral-500">bot</span>}
+              {p.id === client.playerId && <span className="text-xs text-neutral-500">(vous)</span>}
+              {room.phase === 'placement' && (
+                <span className="ml-auto text-xs text-neutral-400">
+                  {p.id === client.playerId && room.yourStart >= 0
+                    ? `position ${String(room.yourStart)}`
+                    : p.ready
+                      ? 'prêt'
+                      : 'à placer'}
+                </span>
               )}
             </li>
           ))}
         </ul>
-        {!enough && (
-          <p
-            className="-mt-3 mb-5 text-[13px] leading-5 text-[var(--hud-muted-text)]"
-            data-testid="lobby-alone"
-          >
-            Envoie le lien à tes amis : la partie peut commencer dès qu’un 2ᵉ joueur arrive, et
-            jusqu’à {room.maxPlayers} joueurs.
-          </p>
-        )}
+      </section>
 
-        <div className="flex gap-3">
-          <Button
-            onClick={() => {
-              send({ type: 'leaveRoom' });
-            }}
-          >
-            Quitter
-          </Button>
-          {isCreator ? (
-            <Button
-              primary
-              className="flex-1"
-              disabled={!enough}
-              data-testid="launch"
+      {room.phase === 'lobby' && isCreator && (
+        <button
+          type="button"
+          onClick={() => {
+            client.launch();
+          }}
+          className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold hover:bg-emerald-500"
+        >
+          Lancer la partie
+        </button>
+      )}
+
+      {room.phase === 'placement' && (
+        <section className="rounded-xl bg-neutral-900/60 p-4">
+          <h2 className="mb-2 font-semibold">Position de départ</h2>
+          <p className="mb-3 text-xs text-neutral-400">
+            Choisissez une position libre, puis validez. Les positions sont prédefinies et
+            équilibrées.
+          </p>
+          <div className="grid grid-cols-4 gap-2">
+            {starts.map((position, index) => {
+              const mine = room.yourStart === index;
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => {
+                    client.chooseStart(index);
+                  }}
+                  className={`rounded border px-2 py-2 text-sm ${
+                    mine
+                      ? 'border-emerald-400 bg-emerald-800/40'
+                      : 'border-neutral-600 hover:border-neutral-400'
+                  }`}
+                >
+                  <span className="block font-semibold">#{index + 1}</span>
+                  <span className="block text-xs text-neutral-400">zone {position.zone}</span>
+                </button>
+              );
+            })}
+          </div>
+          {room.yourStart >= 0 && (
+            <button
+              type="button"
               onClick={() => {
-                send({ type: 'launch' });
+                client.setReady(true);
               }}
+              className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold hover:bg-emerald-500"
             >
-              {enough ? 'Lancer la partie' : 'En attente d’un 2ᵉ joueur'}
-            </Button>
-          ) : (
-            <p className="flex-1 self-center text-right text-[14px] text-[var(--hud-muted-text)]">
-              Le créateur lancera la partie.
-            </p>
+              Valider ma position
+            </button>
           )}
-        </div>
-      </Panel>
-    </div>
+        </section>
+      )}
+
+      {client.notice && (
+        <p className="text-sm text-red-400">Avertissement : {client.notice.text}</p>
+      )}
+    </main>
   );
 }

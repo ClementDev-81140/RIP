@@ -594,6 +594,8 @@ export const gameConfig = deepFreeze({
 
   // § Diplomatie, § Sortir d'un pacte, § Malus de trahison, § Ce qui se partage entre alliés
   diplomacy: {
+    /** DÉFAUT Q93 : durée d'un pacte en tours, sans reconduction automatique. */
+    pactDurationTurns: 12,
     /** Alliance vers PNA : délai laissé aux troupes alliées pour quitter le territoire. */
     allianceExitGraceTurns: 2,
     /** PNA vers sans pacte : préavis sans attaque. */
@@ -783,6 +785,397 @@ export const gameConfig = deepFreeze({
     asyncLobbyRetentionHours: 24,
     /** DÉFAUT Q75 : partie finie gardée (classement, base de données) ce nombre d'heures. */
     endedRoomRetentionHours: 48,
+  },
+
+  /* ------------------------------------------------------------------ *
+   * V2 — damier de zones (docs/GDD-v2.md, source de vérité du cœur
+   * réécrit). Chaque groupe cite sa section du GDD v2. Les valeurs
+   * marquées « DÉFAUT Qn » ne sont pas fixées par le GDD v2 : valeurs
+   * par défaut en attendant une réponse à docs/QUESTIONS.md.
+   * ------------------------------------------------------------------ */
+  v2: {
+    // § Carte et damier : zones carrées de 100 m, 4 voisines, pas de diagonale (V1).
+    zones: {
+      /** Côté d'une zone en mètres (GDD v2 « Carte et damier »). */
+      sizeMeters: 100,
+      /** Grille par carte : Vaour 35 × 35, les deux cartes de 2 km 20 × 20 (GDD v2 § Carte). */
+      grid: {
+        vaour: { width: 35, height: 35 },
+        'saint-antonin': { width: 20, height: 20 },
+        gresigne: { width: 20, height: 20 },
+      } as const,
+      /**
+       * Seuils de dérivation du type d'une zone (GDD v2 « Type d'une zone », DÉFAUT Q94 :
+       * seuils à ajuster d'après les statistiques de la vraie carte).
+       */
+      derivation: {
+        /** Rivière : part minimale d'eau (rivière ou canal) dans la zone. */
+        riverWaterShare: 0.25,
+        /** Bâti dense : part minimale de bâtiments dans la zone. */
+        builtUpBuildingShare: 0.4,
+        /** Escarpé : dénivelé minimal dans la zone, en mètres. */
+        steepElevationMeters: 40,
+        /** Forêt : part minimale de forêt dans la zone. */
+        forestShare: 0.5,
+        /** Colline : dénivelé minimal (Colline 15-40 m ; seuil haut de la fourchette). */
+        hillElevationMeters: 40,
+        /** Colline : dénivelé minimal pour être une colline, en mètres. */
+        hillMinElevationMeters: 15,
+      },
+      /** Part maximale de zones infranchissables acceptée (GDD v2 « Garanties »). */
+      maxBlockedShare: 0.25,
+    },
+
+    // § Terrain et défense : défense et largeur de front par type de zone.
+    terrain: {
+      plain: { defense: 1.0, frontWidth: 120 },
+      road: { defense: 1.0, frontWidth: 60 },
+      forest: { defense: 1.4, frontWidth: 70 },
+      hill: { defense: 1.3, frontWidth: 90 },
+      place: { defense: 1.3, frontWidth: 80 },
+      /** Bâti dense ou escarpé traversé par une route (GDD v2 « Les routes passent »). */
+      builtUpRoad: { defense: 1.3, frontWidth: 60 },
+      bridge: { defense: 1.0, frontWidth: 30 },
+    } as const,
+
+    // § Déplacement par type et par terrain : points de mouvement (PM) par zone.
+    movement: {
+      /** Coût en PM par classe de zone (GDD v2 « Déplacement par type et par terrain »). */
+      costByClass: {
+        road: 1,
+        plain: 2,
+        forest: 4,
+        /** `null` : infranchissable sans pont ni route. */
+        blocked: null,
+      } as const,
+      /** La cavalerie paie ce multiple en forêt et en colline (GDD v2, note du tableau). */
+      cavalryForestMultiplier: 1.5,
+      /** L'artillerie ne passe que route, pont, plaine et lieu (GDD v2 « Déplacement »). */
+      artilleryPassableClasses: ['road', 'plain'] as const,
+      /** Points de passage au plus dans un ordre de déplacement (GDD v2 « Les ordres »). */
+      maxWaypoints: 8,
+    },
+
+    // § Bataillons, § Types, coûts et vitesses (GDD v2). Un bataillon occupe une zone.
+    battalions: {
+      /** Bataillons au plus par zone, pour un joueur et ses alliés (V6). */
+      maxPerZone: 3,
+      /** Effectif maximal d'un bataillon (GDD v2 « Bataillons »). */
+      maxStrength: 100,
+      /** Effectif maximal avec un camp de troupes de niveau 2 (GDD v2 « Bâtiments lourds »). */
+      maxStrengthWithTroopCampLevel2: 150,
+      types: {
+        infantry: {
+          /** Coût en Argent par homme (GDD v2 « Types, coûts et vitesses »). */
+          moneyCost: 1.5,
+          /** Points de mouvement par tour (GDD v2 « Déplacement par type et par terrain »). */
+          movementPoints: 4,
+          vision: 2,
+          attack: 1.0,
+          defense: 1.0,
+          structureDamage: 0.3,
+        },
+        cavalry: {
+          moneyCost: 4,
+          movementPoints: 8,
+          vision: 3,
+          /** Attaque à la charge au premier tour, puis l'attaque de base (GDD v2 « Types »). */
+          chargeAttack: 1.5,
+          attack: 0.8,
+          defense: 0.7,
+          /** Attaque ×0,6 en forêt (GDD v2 « Types »). */
+          forestAttackMultiplier: 0.6,
+          structureDamage: 0.1,
+        },
+        scouts: {
+          moneyCost: 3,
+          movementPoints: 6,
+          vision: 4,
+          attack: 0.5,
+          defense: 0.5,
+          structureDamage: 0.05,
+        },
+        engineers: {
+          moneyCost: 3,
+          movementPoints: 3,
+          vision: 1,
+          attack: 0.4,
+          defense: 0.6,
+          structureDamage: 1.0,
+        },
+        artillery: {
+          moneyCost: 8,
+          movementPoints: 2,
+          vision: 1,
+          attack: 2.0,
+          defense: 0.3,
+          structureDamage: 2.5,
+          /** Portée en zones (GDD v2 « Artillerie »). */
+          rangeZones: 2,
+        },
+      } as const,
+      /**
+       * Types verrouillés tant qu'il n'y a pas d'atelier (GDD v2 « Bâtiments lourds »).
+       */
+      lockedTypes: ['engineers', 'artillery'] as const,
+      /**
+       * Forces de départ (GDD v2 « Forces de départ », DÉFAUT Q98 : composition à régler).
+       * 4 bataillons : 2 d'infanterie de 100, 1 de cavalerie de 50, 1 d'éclaireurs de 30.
+       */
+      start: {
+        battalions: [
+          { type: 'infantry', men: 100 },
+          { type: 'infantry', men: 100 },
+          { type: 'cavalry', men: 50 },
+          { type: 'scouts', men: 30 },
+        ] as const,
+        /** Argent de départ (GDD v2 « Forces de départ »). */
+        money: 200,
+        /** Zones de territoire de départ : la zone du QG et ses 4 voisines (GDD v2). */
+        territoryZones: 5,
+        /** Garnison du QG et sa défense (GDD v2 « Forces de départ »). */
+        hqGarrison: 200,
+        hqDefenseMultiplier: 1.5,
+      },
+    },
+
+    // § Bataille, § Les trois choix, § Pertes, § Situations spéciales, § Artillerie (GDD v2).
+    battle: {
+      /** Pertes de A = lossCoefficient × Puissance de B ÷ Défense de A (GDD v2 « Pertes »). */
+      lossCoefficient: 0.2,
+      /** Choix de bataille (GDD v2 « Les trois choix »). */
+      choices: {
+        attack: { attack: 1.4, defense: 0.8 },
+        hold: {
+          attack: 0.8,
+          defense: 1.3,
+          /** Bonus de défense par tour tenu, plafonné (GDD v2 « Tenir la zone »). */
+          defenseBonusPerTurn: 0.1,
+          maxDefenseBonus: 0.3,
+        },
+        flee: { attack: 0.0, defense: 1.0 },
+      } as const,
+      /** Fuite : part des pertes normales subies en poursuite (GDD v2 « Poursuite »). */
+      pursuitLossShare: 0.15,
+      /** Poursuite face à la cavalerie : multiple des pertes de fuite (GDD v2 « Poursuite »). */
+      pursuitVsCavalryMultiplier: 2,
+      /** Les éclaireurs se désengagent sans pertes (GDD v2 « Types »). */
+      lossFreeDisengageTypes: ['scouts'] as const,
+      /** Déroute à cette part de l'effectif du début de la bataille (GDD v2 « Fuite automatique »). */
+      routStrengthThreshold: 0.25,
+      /** En déroute : attaque × ce multiple (GDD v2 « Fuite automatique »). */
+      routAttackMultiplier: 0.5,
+      /** Seuil de pertes par défaut pour la fuite automatique (GDD v2 « Fuite automatique »). */
+      defaultFleeLossShare: 0.4,
+      /** Flanc : pertes × ce multiple (GDD v2 « Flanc »). */
+      flankLossMultiplier: 1.3,
+      /** Flanc : nombre minimal de directions d'attaque (GDD v2 « Flanc »). */
+      flankMinDirections: 2,
+      /** Embuscade : attaque × ce multiple au premier tour (GDD v2 « Embuscade »). */
+      ambushAttackMultiplier: 1.5,
+      /** Échec de charge : pertes × ce multiple (GDD v2 « Échec de charge »). */
+      failedChargeCavalryLossMultiplier: 2,
+      failedChargeInfantryLossMultiplier: 1.5,
+      /** Une position tenue depuis ce nombre de tours compte comme retranchée (GDD v2 « Échec »). */
+      entrenchedAfterHoldTurns: 2,
+      /** Expérience : +5 % d'attaque par victoire, plafonné (GDD v2 « Expérience »). */
+      experienceAttackBonusPerVictory: 0.05,
+      experienceMaxAttackBonus: 0.2,
+      /** Artillerie : part des dégâts d'un tir sans cible vue (GDD v2 « Artillerie »). */
+      artilleryBlindFireDamageShare: 0.3,
+      /** Artillerie : part minimale d'autres types pour être escortée (GDD v2 « Artillerie »). */
+      artilleryMinEscortShare: 0.3,
+      /** Artillerie escortée : part des pertes reçues (GDD v2 « Artillerie »). */
+      artilleryEscortedLossShare: 0.4,
+      /** Artillerie seule : part des pertes reçues (GDD v2 « Artillerie »). */
+      artilleryUnescortedLossShare: 1.5,
+      /** Artillerie : contre une unité qui tient (GDD v2 « Trois contres »). */
+      artilleryVsHoldingAttackMultiplier: 1.5,
+      /** Hasard sur les pertes (±10 %), actif par défaut (GDD v2 « Résolution »). */
+      randomness: { enabledByDefault: true, lossVariance: 0.1 },
+    },
+
+    // § Conquête des zones, § Lieux et garnisons, § Production et ravitaillement (GDD v2).
+    conquest: {
+      /** Bonus de défense du propriétaire d'une zone (GDD v2 « À un joueur », DÉFAUT Q95). */
+      ownerDefenseBonus: 0.15,
+      /** Effets en zone disputée d'un joueur : bâtiments et chantiers × ce multiple (DÉFAUT Q96). */
+      disputedBuildingMultiplier: 0.5,
+      /** Tours coupés avant qu'une zone coupée redevienne neutre (GDD v2 « Territoire coupé »). */
+      cutOffTurnsToNeutral: 5,
+      /** Garnisons des lieux (GDD v2 « Lieux et garnisons »). */
+      garrison: {
+        hamlet: 20,
+        village: 40,
+        town: 80,
+        /** Lieu clé (Vaour sur la carte de Vaour, § Victoire). */
+        vaour: 150,
+        hq: 200,
+      } as const,
+      /** Reconstitution d'une garnison par tour si ravitaillée et hors bataille (GDD v2). */
+      garrisonRegenPerTurn: 0.1,
+      /** Lieux de rattachement du territoire (GDD v2 « Territoire coupé »). */
+      attachmentPlaceTypes: ['village', 'town', 'vaour', 'hq'] as const,
+      /** Bataillon hors ravitaillement : attaque et défense × ce multiple (GDD v2 « Hors ravitaillement »). */
+      disorganizedCombatMultiplier: 0.7,
+      /** Désorganisation maximale (GDD v2 « Hors ravitaillement »). */
+      maxDisorganization: 0.3,
+      /** Renforts : hommes par tour près d'un camp (V10). */
+      reinforcementMenPerTurn: 10,
+      /** Part de l'expérience conservée lors d'une fusion (GDD v2 « Fusion »). */
+      mergeExperienceRetention: 0.5,
+      /** Ravitaillement : distance max à un dépôt pour être ravitaillé (GDD v2 « Hors ravitaillement »). */
+      depotSupplyRadiusZones: 3,
+    },
+
+    // § Économie (GDD v2). Argent unique, bataillons chers, pas d'entretien (V7).
+    economy: {
+      /** Revenu par zone à soi et reliée au réseau (GDD v2 « Revenus par tour »). */
+      zoneIncome: 0.1,
+      /** Revenus par lieu (GDD v2 « Revenus par tour »). */
+      placeIncome: {
+        hamlet: 2,
+        village: 4,
+        town: 8,
+        vaour: 20,
+        hq: 5,
+      } as const,
+      /** Ferme ou lieu-dit réel (GDD v2 « Revenus par tour »). */
+      farmOrLocalityIncome: 1,
+      /**
+       * Revenu d'un QG adverse tenu : bonus par QG, plafonné (GDD v2 « Élimination »).
+       */
+      hqTrophy: {
+        incomeBonusPerHq: 0.1,
+        maxIncomeBonus: 0.3,
+      },
+    },
+
+    // § Bâtiments et génie, § Structures légères, § Destruction et solidité (GDD v2).
+    buildings: {
+      /** Côté de la zone occupée par un bâtiment lourd (une zone = un bâtiment max). */
+      onePerZone: true,
+      /** Coût multiplié par ce multiple à chaque exemplaire du même type (GDD v2 « Bâtiments »). */
+      sameTypeCostMultiplier: 1.5,
+      /** Bâtiments lourds (GDD v2 « Bâtiments lourds »). */
+      heavy: {
+        market: {
+          cost: 120,
+          buildTurns: 3,
+          moneyPerTurn: 8,
+          moneyPerLinkedMarket: 2,
+          maxLinkedMarketBonus: 6,
+        },
+        farm: { cost: 70, buildTurns: 2, moneyPerTurn: 4 },
+        depot: { cost: 100, buildTurns: 3 },
+        troopCamp: { cost: 150, buildTurns: 3, recruitCostReduction: 0.2 },
+        workshop: { cost: 220, buildTurns: 4 },
+        commandPost: {
+          cost: 200,
+          buildTurns: 4,
+          attackDefenseBonus: 0.1,
+          visionBonus: 1,
+          maxCount: 2,
+        },
+      } as const,
+      /** Structures légères (GDD v2 « Structures légères »). */
+      light: {
+        fortifiedPost: { cost: 90, buildTurns: 2, defenseMultiplier: 1.5, radiusZones: 1 },
+        roadblock: { cost: 40, buildTurns: 1, entryCostMultiplier: 2.5 },
+        woodenWall: {
+          cost: 60,
+          buildTurns: 2,
+          siegeDefenseMultiplier: 1.4,
+          artilleryDamageMultiplier: 2,
+        },
+        bridge: { cost: 120, buildTurns: 3 },
+      } as const,
+      /** Solidité des structures (GDD v2 « Solidité »). */
+      durability: {
+        roadblock: 60,
+        woodenWall: 100,
+        fortifiedPost: 150,
+        bridge: 200,
+        heavyPerLevel: 200,
+      } as const,
+      /** Niveaux d'un bâtiment lourd (GDD v2 « Bâtiments lourds »). */
+      maxLevel: 3,
+      /** Démolition : un niveau perdu tous les 2 tours (GDD v2 « Destruction »). */
+      razeTurnsPerLevel: 2,
+      /** Ruine : reconstruite à moitié prix (GDD v2 « Destruction »). */
+      ruinRebuildCostFactor: 0.5,
+      /** Niveaux perdus lors d'une prise de zone, sauf si rasés (GDD v2 « Destruction »). */
+      levelsLostOnCapture: 1,
+      /** Dégâts par homme et par tour contre les structures (GDD v2 « Destruction »). */
+      structureDamage: {
+        infantry: 0.3,
+        cavalry: 0.1,
+        scouts: 0.05,
+        engineers: 1.0,
+        artillery: 2.5,
+      } as const,
+    },
+
+    // § Victoire et fin de partie, § Points de victoire, § Élimination (GDD v2).
+    victory: {
+      /** Domination : part des zones franchissables et tours consécutifs (GDD v2 « Domination »). */
+      domination: { zoneShare: 0.6, consecutiveTurns: 12 },
+      /** Points de victoire par lieu tenu (GDD v2 « Points de victoire »). */
+      placePoints: {
+        hamlet: 1,
+        village: 2,
+        town: 4,
+        vaour: 8,
+        enemyHq: 5,
+      } as const,
+      /** Total cible : ce multiple de la somme des points par tour des lieux (GDD v2 « Points »). */
+      targetMultiple: 25,
+      /** Alertes publiques aux paliers (GDD v2 « Alertes »). */
+      alertShares: [0.85, 0.95] as const,
+      /** Dernier souffle : tours sans zone mais avec un bataillon vivant (GDD v2 « Élimination »). */
+      lastStandMaxTurns: 3,
+    },
+
+    // § Tour et rythme (GDD v2). Pas de limite de tours par défaut.
+    clock: {
+      /** Limite de tours : désactivée par défaut, optionnelle (GDD v2 « Limite de tours »). */
+      turnLimit: null,
+      /** Tours au plus optionnels (GDD v2 « Options de fin »). */
+      turnLimitOptions: [50, 100, 200] as const,
+      realtime: {
+        /** Durées d'un tour au choix (GDD v2 « Tour et rythme »). */
+        turnSecondsOptions: [15, 30, 60, 120] as const,
+        defaultTurnSeconds: 60,
+      },
+      async: {
+        turnMinutes: 60,
+        dayStartHour: 9,
+        dayEndHour: 22,
+        timeZone: 'Europe/Paris',
+      },
+      /** Bots gardiens : déclenchement de l'inactivité (GDD v2 « Inactifs et bots »). */
+      inactivity: {
+        realtimeGuardianAfterSeconds: 60,
+        asyncGuardianAfterTurns: 3,
+      },
+    },
+
+    // § Joueurs, départ et placement, § Positions (GDD v2, DÉFAUT Q106 : positions à calculer).
+    positions: {
+      /**
+       * Positions de départ : en anneau autour du centre, à égale distance, sur des types
+       * comparables (GDD v2 « Positions »). DÉFAUT Q106.
+       */
+      ringRadiusRatio: 0.6,
+      /** Nombre de positions de départ visé (GDD v2 « Positions »). */
+      startCount: 8,
+      /** Nombre minimum de positions garanti sur chaque carte (2 joueurs minimum jouables). */
+      minStartCount: 4,
+      /** Séparation minimale entre deux positions, en zones (GDD v2 « Positions »). */
+      minPositionSeparationZones: 3,
+      /** Types de terrain acceptés pour une position (plaine ou route, GDD v2 « Positions »). */
+      allowedZoneTypes: ['plain', 'road'] as const,
+    },
   },
 } as const);
 

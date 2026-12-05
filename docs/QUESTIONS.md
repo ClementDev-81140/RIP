@@ -685,3 +685,56 @@ Statut : **ouverte** tant que l'auteur du GDD n'a pas tranché. Une entrée marq
 ## Écarts entre le brief initial et le GDD
 
 Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense de +30 à +50 % (GDD : ×1,4), fixe la victoire à 75 % (GDD : seuil dégressif 75/60/50 %) et cite des tours de guet (écartées par le GDD).
+
+### Q93. Durée et échéance des pactes en V2
+
+- **GDD v2** : les propositions durent trois tours ; aucun passage ne chiffre la durée d'un pacte
+  signé ni ne prévoit sa reconduction. La reconduite mentionnée en sortie d'alliance concerne les
+  bataillons, pas le renouvellement du pacte. Le GDD v1 ne fixe pas davantage de durée.
+- **Décision du propriétaire** : durée fixe avec expiration automatique, sans reconduction.
+- **Défaut provisoire** : douze tours (`gameConfig.diplomacy.pactDurationTurns`), faute de chiffre
+  indiqué. Le pacte prend effet à la résolution de son acceptation, protège douze résolutions et
+  expire avant les ordres et combats de la suivante ; sa fin est publique et sans malus. Un nouveau
+  pacte nécessite une nouvelle proposition et acceptation. Ce défaut numérique reste à confirmer.
+- **Statut** : défaut de 12 tours accepté par le propriétaire ; expiration sans reconduction tranchée.
+
+### Q94. Cas limites diplomatiques V2 reportés
+
+- **GDD v2** : un PNA signé en pleine bataille sépare les bataillons sans tir de poursuite ; le
+  partenaire d'un joueur inactif peut quitter son pacte immédiatement et sans malus.
+- **Défaut prévu** : reprendre Q70 pour le cessez-le-feu (chaque bataillon rejoint une zone voisine
+  franchissable, de préférence de son côté, sans poursuite) et Q79 pour l'inactivité (ordre explicite
+  de sortie immédiate, sans préavis ni malus, seulement tant que le partenaire est inactif).
+- **Statut** : ces comportements ne sont pas encore implémentés en V2 et sont reportés après le solo
+  et la victoire ; ne pas les considérer comme garantis par l'interface actuelle.
+
+### Q95. Replis, déroute et fronts dans les cas complexes (V2)
+
+- **GDD v2** : repli automatique après 40 % de pertes par défaut, déroute à 25 % de l'effectif,
+  partage du front et des pertes entre alliés ; les pactes sont non transitifs.
+- **Défaut simple retenu** : le seuil est vérifié après les pertes simultanées ; le chemin le plus
+  court en nombre de zones praticables et sans ennemis mène à une zone personnelle ou alliée ; le
+  premier pas a lieu en fin de combat puis un pas par tour. En cas d'égalité, ordre de parcours des
+  voisins. Déroute encerclée : le bataillon reste bloqué, attaque ×0,5 et réessaie au tour suivant.
+  Le front et les pertes sont répartis proportionnellement aux effectifs du propriétaire et de ses
+  alliés directs ; les fractions de pertes sont arrondies par bataillon. Un PNA ne partage pas le
+  front. Les exceptions ci-dessous sont reportées, elles ne sont pas garanties par le moteur.
+- **Cas fins reportés ; défaut actuel** : les alliances sont seulement bilatérales et les pertes
+  calculées pour chaque groupe d'alliés directs, sans arbitrage de coalition à trois camps ; une
+  prise commune par plusieurs propriétaires alliés n'est pas attribuée. Les places de repli sont
+  réservées par bataille, pas entre batailles ; les égalités suivent l'ordre des voisins. Un repli
+  interrompu par un blocage s'arrête et une déroute réessaie au tour suivant. Les replis automatiques
+  n'ont pas de poursuite distincte après le calcul normal des pertes ; flanc, embuscade, charge
+  spéciale et tir à distance ne donnent pas de modificateur spécifique. Ces approximations ne sont
+  pas des règles garanties du GDD. Aucun changement de constantes de calibrage n'est inclus.
+
+### Q96. Conditions de victoire simultanées
+
+- **GDD v2** : la partie s'arrête dès que l'une des quatre conditions est atteinte ; aucun ordre de
+  départage n'est indiqué si plusieurs sont atteintes à la même résolution.
+- **Défaut existant conservé** : si plusieurs conditions sont atteintes à la même résolution,
+  vérifier d'abord tous les QG, puis dernier en jeu, domination et points. L'ordre n'est pas
+  spécifié par le GDD et reste à confirmer par le propriétaire ; il n'a pas été modifié pour le test.
+- **Portée du scénario V2-FIN2** : dernière élimination et tous les QG surviennent au même tour,
+  avec un motif « tous les QG ». Un test sur état préparé vérifie « dernier en jeu » seul ; une
+  partie complète où cette condition est exclusive reste à démontrer.

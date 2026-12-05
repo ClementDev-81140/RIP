@@ -1,10 +1,17 @@
 /**
- * `GameStore` sur PostgreSQL avec Prisma (jalon M9). La chaîne de connexion vient de
- * `DATABASE_URL` ; les tables sont créées par `pnpm --filter @rip/server db:migrate`. Test
- * d'intégration à part : `pnpm --filter @rip/server test:pg` (voir le README).
+ * `GameStore` sur PostgreSQL avec Prisma (jalon M9, persistance conservée). La chaîne de
+ * connexion vient de `DATABASE_URL` ; les tables sont créées par `pnpm --filter @rip/server
+ * db:migrate`. Test d'intégration à part : `pnpm --filter @rip/server test:pg` (voir le README).
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import type { BotProfile, GameState, Order, PublicEvent } from '@rip/shared';
+import type {
+  BotProfile,
+  BattleReport,
+  GameState,
+  Order,
+  OrderErrorCode,
+  PublicEvent,
+} from '@rip/shared';
 import { Prisma, PrismaClient } from './generated/prisma/client.ts';
 import type { GameStore, StoredLastTurn, StoredPlayer, StoredRoom, StoredTurn } from './store.ts';
 
@@ -50,7 +57,7 @@ export class PrismaGameStore implements GameStore {
           name: player.name,
           color: player.color,
           tokenDigest: player.tokenDigest,
-          hq: player.hq,
+          startIndex: player.startIndex,
           ready: player.ready,
           left: player.left,
           lastSeenAt: date(player.lastSeenAt),
@@ -104,6 +111,7 @@ export class PrismaGameStore implements GameStore {
     });
     return rooms.map((room) => {
       const extra = (room.extra ?? {}) as { pings?: Record<string, number> };
+      const lastTurn = room.lastTurn as StoredLastTurn | null | undefined;
       return {
         id: room.id,
         seed: room.seed,
@@ -120,14 +128,14 @@ export class PrismaGameStore implements GameStore {
           name: player.name,
           color: player.color,
           tokenDigest: player.tokenDigest,
-          hq: player.hq,
+          startIndex: player.startIndex,
           ready: player.ready,
           left: player.left,
           lastSeenAt: ms(player.lastSeenAt),
           bot: (player.bot ?? null) as BotProfile | null,
         })),
         pending: room.orders.map((row) => row.order as unknown as Order),
-        lastTurn: (room.lastTurn ?? null) as StoredLastTurn | null,
+        lastTurn: lastTurn ?? null,
         pings: extra.pings ?? {},
         endedAt: ms(room.endedAt),
         state: (room.turns[0]?.state ?? null) as GameState | null,
@@ -157,3 +165,7 @@ export class PrismaGameStore implements GameStore {
     await this.prisma.$disconnect();
   }
 }
+
+/** Rexporté pour les tests de contrat de persistance. */
+export type { StoredLastTurn, StoredPlayer, StoredRoom, StoredTurn };
+export type { BattleReport, OrderErrorCode };

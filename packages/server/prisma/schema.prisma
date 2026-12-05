@@ -55,7 +55,7 @@ model Player {
   /// Couleur choisie (0 à 7, ordre du GDD ; jalon M10-bis). Avant : la position.
   color       Int
   tokenDigest String?
-  hq          Int?
+  startIndex  Int    @default(-1)
   ready       Boolean @default(false)
   left        Boolean @default(false)
   /// Joueur tenu par le serveur (bot de jeu) et sa configuration.

@@ -1,96 +1,83 @@
 /**
  * Mesures d'une carte pour le rapport de PR (jalon M10-bis) : parts de terrain, compartiments
- * franchissables, et capacité en QG (DÉFAUT Q90).
+ * franchissables (zones), et positions de départ (GDD v2 « Positions »).
  *
- * Capacité : le placement des QG est secret et simultané (GDD § Départ, économie et expansion
- * par clic), si bien que personne ne range les QG au mieux. On simule donc des placements
- * successifs dans un ordre tiré au sort (comme `autoPlaceHqs`), chacun sur une cellule valide
- * pour `canPlaceHq` (800 m des autres QG, DÉFAUT Q1), jusqu'à ce qu'il n'en reste plus. Le minimum
- * obtenu sur tous les essais est la capacité « sûre » : autant de joueurs trouvent toujours une
- * place, quel que soit l'ordre ; le maximum est la capacité « au mieux ».
+ * V2 : le placement est par positions de départ prédéfinies (GDD v2 « Joueurs, départ et
+ * placement »), pas de QG tirés au hasard. La capacité est donc le nombre de positions de départ
+ * garanties par la carte, et les distances entre elles.
  */
-import {
-  canPlaceHq,
-  cellCoord,
-  cellDistance,
-  createRng,
-  forEachNeighbor,
-  gameConfig,
-  type GameMap,
-  type SimMap,
-} from '@rip/shared';
+import type { GameMap, SimZoneMap } from '@rip/shared';
 import { computeMapStats } from './stats.ts';
 
-export interface HqCapacity {
-  readonly validCells: number;
-  readonly runs: number;
-  readonly min: number;
-  readonly max: number;
-  /** Nombre d'essais par nombre de QG posés. */
-  readonly histogram: Readonly<Record<number, number>>;
+export interface StartCapacity {
+  readonly starts: number;
+  /** Distance (en zones) minimale entre deux positions de départ. */
+  readonly minDistance: number | null;
+  /** Distance (en zones) maximale entre deux positions de départ. */
+  readonly maxDistance: number | null;
 }
 
-/** Placements successifs au hasard (graine fixe : résultat reproductible). */
-export function hqCapacity(map: SimMap, runs: number, seed = 1): HqCapacity {
-  const valid: number[] = [];
-  for (let cell = 0; cell < map.size; cell++) {
-    if (canPlaceHq(map, cellCoord(map, cell), [])) valid.push(cell);
-  }
-  const minDistance = gameConfig.start.minHqDistanceMeters / gameConfig.map.cellSizeMeters;
-  const rng = createRng(seed);
-  const histogram: Record<number, number> = {};
+/** Positions de départ garanties par la carte (GDD v2 « Garanties à vérifier »). */
+export function startCapacity(map: SimZoneMap): StartCapacity {
+  const starts = map.startPositions.length;
+  if (starts < 2) return { starts, minDistance: null, maxDistance: null };
   let min = Infinity;
   let max = 0;
-  for (let run = 0; run < runs; run++) {
-    // Mélange de Fisher-Yates des cellules valides, puis placement glouton dans cet ordre.
-    const order = [...valid];
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = rng.nextInt(0, i + 1);
-      [order[i], order[j]] = [order[j] ?? 0, order[i] ?? 0];
+  for (let i = 0; i < starts; i++) {
+    for (let j = i + 1; j < starts; j++) {
+      const d = map.startDistances[i]?.[j] ?? null;
+      if (d === null) continue;
+      min = Math.min(min, d);
+      max = Math.max(max, d);
     }
-    const placed: number[] = [];
-    for (const cell of order) {
-      if (placed.every((other) => cellDistance(map, cell, other) >= minDistance)) {
-        placed.push(cell);
-      }
-    }
-    histogram[placed.length] = (histogram[placed.length] ?? 0) + 1;
-    min = Math.min(min, placed.length);
-    max = Math.max(max, placed.length);
   }
-  return { validCells: valid.length, runs, min: valid.length === 0 ? 0 : min, max, histogram };
+  return {
+    starts,
+    minDistance: Number.isFinite(min) ? min : null,
+    maxDistance: max > 0 ? max : null,
+  };
 }
 
 export interface Compartments {
-  /** Tailles des zones franchissables d’un seul tenant (voisines à 4, comme l’expansion), de la plus grande à la plus petite. */
+  /** Tailles des zones franchissables d'un seul tenant (voisins à 4), de la plus grande à la plus petite. */
   readonly sizes: readonly number[];
-  readonly passableCells: number;
+  readonly passableZones: number;
 }
 
 /**
- * Zones franchissables d'un seul tenant pour l'expansion (cellules de coût neutre non nul ;
- * rivières et ruisseaux sans pont ni route les séparent).
+ * Zones franchissables d'un seul tenant (voisins à 4). Rivières et zones infranchissables les
+ * séparent (GDD v2 « Carte et damier »).
  */
-export function compartments(map: SimMap): Compartments {
-  const seen = new Uint8Array(map.size);
+export function compartments(map: SimZoneMap): Compartments {
+  const seen = new Uint8Array(map.zoneType.length);
   const sizes: number[] = [];
-  let passableCells = 0;
-  for (let start = 0; start < map.size; start++) {
-    if (seen[start] === 1 || map.neutralCost[start] === null) continue;
+  let passableZones = 0;
+  for (let start = 0; start < map.zoneType.length; start++) {
+    if (seen[start] === 1 || map.passable[start] === 0) continue;
     seen[start] = 1;
     const queue = [start];
     for (let head = 0; head < queue.length; head++) {
-      forEachNeighbor(map, queue[head] ?? 0, (n) => {
-        if (seen[n] === 0 && map.neutralCost[n] !== null) {
+      const zone = queue[head] ?? 0;
+      const zx = zone % map.size;
+      const zy = Math.floor(zone / map.size);
+      const neighbors = [
+        zx > 0 ? zone - 1 : -1,
+        zx < map.size - 1 ? zone + 1 : -1,
+        zy > 0 ? zone - map.size : -1,
+        zy < map.size - 1 ? zone + map.size : -1,
+      ];
+      for (const n of neighbors) {
+        if (n < 0) continue;
+        if (seen[n] === 0 && map.passable[n] !== 0) {
           seen[n] = 1;
           queue.push(n);
         }
-      });
+      }
     }
     sizes.push(queue.length);
-    passableCells += queue.length;
+    passableZones += queue.length;
   }
-  return { sizes: sizes.sort((a, b) => b - a), passableCells };
+  return { sizes: sizes.sort((a, b) => b - a), passableZones };
 }
 
 /** Parts du rapport : forêt, eau (rivière, ruisseau ou pont, routes comprises), routes. */

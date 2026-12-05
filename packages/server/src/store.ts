@@ -1,49 +1,41 @@
 /**
- * Persistance des parties (jalon M9). `RoomManager` reste en mémoire et synchrone ; il écrit ses
- * changements dans un `GameStore` et relit tout au démarrage. Deux implémentations : en mémoire
- * (tests, CI, développement sans base) et PostgreSQL par Prisma (`prismaStore.ts`, production).
+ * Persistance des parties V2 (GDD v2 « Persistance »). `RoomManager` reste en mémoire et
+ * synchrone ; il écrit ses changements dans un `GameStore` et relit tout au démarrage.
+ * Implémentation en mémoire (tests, CI, développement sans base) ; une implémentation PostgreSQL
+ * par Prisma suit le même modèle (`prismaStore.ts`, production).
  *
- * Ce qui est gardé : le salon, ses options (carte, joueurs au plus, durée du tour) et ses joueurs
- * avec leur couleur (empreinte du jeton seulement, jamais le jeton), les
- * ordres en attente, l'état de partie sérialisé après chaque tour (de quoi reprendre et rejouer)
- * avec les ordres résolus, et le journal public.
+ * Ce qui est gardé : le salon, ses options et ses joueurs avec leur couleur (empreinte du jeton
+ * seulement, jamais le jeton), les ordres en attente, l'état de partie V2 sérialisé après chaque
+ * tour (de quoi reprendre et rejouer), et le journal public.
  */
 import type {
-  BattalionTrack,
   BotProfile,
-  CombatReport,
   GameMode,
-  GameState,
   MapId,
   Order,
   OrderErrorCode,
   PlayerId,
   PublicEvent,
   RoomPhase,
-  StructureEvent,
 } from '@rip/shared';
 
 export interface StoredPlayer {
   readonly id: PlayerId;
   readonly name: string;
-  /** Couleur choisie (0 à 7, jalon M10-bis). */
   readonly color: number;
-  /** Empreinte SHA-256 du jeton de session, en hexadécimal ; `null` après un départ. */
+  /** Empreinte SHA-256 du jeton de session ; `null` après un départ. */
   readonly tokenDigest: string | null;
-  readonly hq: number | null;
+  /** Index de la position de départ choisie, -1 si non choisie. */
+  readonly startIndex: number;
   readonly ready: boolean;
   readonly left: boolean;
-  /** Dernière déconnexion connue (ms depuis l'époque), `null` si jamais vu déconnecté. */
   readonly lastSeenAt: number | null;
-  /** Bot de jeu et sa configuration, `null` pour un humain. */
   readonly bot: BotProfile | null;
 }
 
-/** Ce qu'il faut du dernier tour résolu pour le montrer (rejeu, combats, refus). */
+/** Ce qu'il faut du dernier tour résolu pour le montrer (combats, refus). */
 export interface StoredLastTurn {
-  readonly tracks: readonly BattalionTrack[];
-  readonly combats: readonly CombatReport[];
-  readonly structureEvents: readonly StructureEvent[];
+  readonly battles: readonly import('@rip/shared').BattleReport[];
   readonly rejected: Readonly<Record<string, readonly OrderErrorCode[]>>;
 }
 
@@ -51,43 +43,35 @@ export interface StoredRoom {
   readonly id: string;
   readonly seed: number;
   readonly mode: GameMode;
-  /** Options de partie (jalon M10-bis) : carte, joueurs au plus, durée d'un tour en temps réel. */
   readonly map: MapId;
   readonly maxPlayers: number;
   readonly turnSeconds: number;
   readonly phase: RoomPhase;
   readonly creator: PlayerId;
   readonly nextPlayerNumber: number;
-  /** Fin de la phase en cours (ms depuis l'époque). */
   readonly phaseEndsAt: number | null;
   readonly players: readonly StoredPlayer[];
   /** Ordres acceptés pour le prochain tour, dans l'ordre d'arrivée. */
   readonly pending: readonly Order[];
   readonly lastTurn: StoredLastTurn | null;
-  /** Pings déjà posés ce tour-ci, par joueur (asynchrone : 3 par tour). */
   readonly pings: Readonly<Record<string, number>>;
   readonly endedAt: number | null;
-  /** État courant : le dernier tour enregistré par `saveTurn` (relu par `loadRooms`). */
-  readonly state: GameState | null;
+  /** État courant : le dernier tour enregistré par `saveTurn`. */
+  readonly state: import('@rip/shared').GameState | null;
 }
 
 /** Un tour enregistré : l'état après sa résolution (tour 0 : état initial) et ses ordres. */
 export interface StoredTurn {
   readonly turn: number;
-  readonly state: GameState;
+  readonly state: import('@rip/shared').GameState;
   readonly orders: readonly Order[];
 }
 
 export interface GameStore {
-  /** Salon, joueurs et ordres en attente (l'état de partie passe par `saveTurn`). */
   saveRoom(room: Omit<StoredRoom, 'state'>): Promise<void>;
-  /** Enregistre un tour et les nouvelles lignes du journal public. */
   saveTurn(roomId: string, turn: StoredTurn, events: readonly PublicEvent[]): Promise<void>;
-  /** Tous les salons gardés, avec leur dernier état. */
   loadRooms(): Promise<StoredRoom[]>;
-  /** Historique d'une partie, du tour 0 au dernier (rejeu, outils). */
   loadTurns(roomId: string): Promise<StoredTurn[]>;
-  /** Journal public complet d'une partie. */
   loadEvents(roomId: string): Promise<PublicEvent[]>;
   deleteRoom(roomId: string): Promise<void>;
   close(): Promise<void>;

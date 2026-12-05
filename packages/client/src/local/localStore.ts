@@ -4,7 +4,7 @@
  * serveur, que le `RoomManager` du navigateur remplit comme une base de données ; seul le dernier
  * tour est gardé (pas d'historique ni de journal séparé : l'état contient le journal public).
  */
-import type { PublicEvent } from '@rip/shared';
+import { isMapId, type MapId, type PublicEvent } from '@rip/shared';
 import type { GameStore, StoredRoom, StoredTurn } from '../../../server/src/store.ts';
 
 /** Le sous-ensemble du `Storage` du navigateur dont on a besoin (remplaçable dans les tests). */
@@ -14,10 +14,10 @@ export interface KeyValueStorage {
   removeItem(key: string): void;
 }
 
-const ROOM_KEY = 'rip.solo.room';
-const TURN_KEY = 'rip.solo.turn';
-const CLOCK_KEY = 'rip.solo.clock';
-const SESSION_KEY = 'rip.solo.session';
+const ROOM_KEY = 'rip.v2.solo.room';
+const TURN_KEY = 'rip.v2.solo.turn';
+const CLOCK_KEY = 'rip.v2.solo.clock';
+const SESSION_KEY = 'rip.v2.solo.session';
 
 function read(storage: KeyValueStorage, key: string): unknown {
   try {
@@ -111,6 +111,12 @@ export function loadLocalSession(storage: KeyValueStorage): LocalSession | null 
 export function saveLocalSession(storage: KeyValueStorage, session: LocalSession | null): void {
   if (session === null) storage.removeItem(SESSION_KEY);
   else storage.setItem(SESSION_KEY, JSON.stringify(session));
+}
+
+/** Carte de la sauvegarde V2, sans interpréter une ancienne sauvegarde V1. */
+export function localSaveMap(storage: KeyValueStorage): MapId | null {
+  const room = read(storage, ROOM_KEY);
+  return isRecord(room) && isMapId(room.map) ? room.map : null;
 }
 
 /** Y a-t-il une partie hors ligne à reprendre ? */

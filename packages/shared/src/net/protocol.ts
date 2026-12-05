@@ -1,94 +1,76 @@
 /**
- * Protocole réseau entre le client et le serveur (jalon M4), transporté par Socket.io : un seul
- * évènement par sens (`CLIENT_EVENT`, `SERVER_EVENT`), dont la charge est un message typé par son
- * champ `type`. Le client n'envoie que des intentions ; le serveur est la seule autorité.
+ * Protocole réseau V2 entre le client et le serveur (GDD v2 « Modes et options », « Communication »).
+ *
+ * Transporté par Socket.io : un seul évènement par sens (`CLIENT_EVENT_`, `SERVER_EVENT_`), dont
+ * la charge est un message typé par son champ `type`. Le client n'envoie que des intentions ; le
+ * serveur est la seule autorité.
+ *
+ * Le **salon et les options de création sont conservés de v1** (GDD v2 « À conserver ») : createRoom,
+ * createSolo, setRoomOptions, setColor, joinRoom, resume, leaveRoom, launch, phases lobby → placement
+ * → playing → ended. Ce qui change est l'état de partie et les ordres, adaptés au damier de zones :
+ * - les coordonnées sont des **indices de zone** (pas de cellules),
+ * - pas d'expansion par clic, pas de réserve de troupes, pas de micro-ticks (GDD v2 « À supprimer »),
+ * - les ordres V2 : déplacement zone par zone, recrutement, construction, démolition, fusion,
+ *   détachement, choix de bataille Attaquer/Tenir/Fuir, diplomatie.
  */
 import type {
+  BattleChoice,
   BattalionType,
-  CellCoord,
-  HeavyBuildingType,
-  LightStructureType,
+  Composition,
   PlaceType,
   PlayerId,
   Posture,
 } from '../types.ts';
 import type {
-  BreakMode,
-  CombatOutcome,
-  Composition,
+  BattleReport,
+  DiplomacyState,
   GameOutcome,
-  ModifierState,
   OrderErrorCode,
-  PactKind,
-  PublicEvent,
-  Relation,
-  SiegeReport,
-  StructureEvent,
-  WithdrawCondition,
+  RankingEntry,
+  TurnResult,
 } from '../sim/state.ts';
 import type { MapId } from '../maps.ts';
 import type { EmojiId, PhraseId } from './phrases.ts';
-import type { RankingEntry } from '../sim/state.ts';
 
 /**
- * Version 9 (jalon M10-bis) : options de partie à la création (carte, nombre de joueurs, durée du
- * tour, couleur), `setRoomOptions` et `setColor` dans la salle d'attente, options et couleur de
- * chacun dans `RoomView`.
+ * Version 2 du protocole. Les anciennes parties v1 ne sont pas compatibles : la simulation et l'état
+ * ont été refaits (GDD v2 « Ce qui change par rapport à la v1 »).
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION_ = 2;
 
-/** Horloge d'une partie (GDD § Horloge et modes de jeu) : 30 s par tour, ou une heure de 8 h à 22 h. */
-export type GameMode = 'realtime' | 'async';
-export const GAME_MODES: readonly GameMode[] = ['realtime', 'async'];
+/** Horloge, modes, bots et options de salon : conservés de v1 (GDD v2 « À conserver »). */
+import type {
+  GameMode,
+  BotProfile,
+  RoomOptions,
+  RoomPhase,
+  RoomPlayerView,
+} from './roomProtocol.ts';
+export type {
+  GameMode,
+  BotPersonality,
+  BotDifficulty,
+  BotProfile,
+  RoomOptions,
+  RoomPhase,
+  RoomPlayerView,
+} from './roomProtocol.ts';
+export { GAME_MODES, BOT_PERSONALITIES, BOT_DIFFICULTIES } from './roomProtocol.ts';
 
-/**
- * Personnalités des bots de jeu (GDD § Inactifs et bots). Le bot gardien n'en est pas une : il
- * remplace un joueur absent, il ne se choisit pas.
- */
-export const BOT_PERSONALITIES = ['pacifist', 'opportunist', 'warmonger', 'strategist'] as const;
-export type BotPersonality = (typeof BOT_PERSONALITIES)[number];
-/** Difficulté : qualité du jeu militaire seulement, jamais l'honnêteté du bot. */
-export const BOT_DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
-export type BotDifficulty = (typeof BOT_DIFFICULTIES)[number];
-
-export interface BotProfile {
-  readonly personality: BotPersonality;
-  readonly difficulty: BotDifficulty;
-}
-
-/** Évènement Socket.io des messages du client vers le serveur. */
-export const CLIENT_EVENT = 'c';
-/** Évènement Socket.io des messages du serveur vers le client. */
-export const SERVER_EVENT = 's';
-
-// ---------------------------------------------------------------------------------------------
-// Client → serveur
-// ---------------------------------------------------------------------------------------------
-
-/**
- * Options d'un salon choisies par son créateur (jalon M10-bis, DÉFAUT Q91 et Q92) : carte, nombre
- * de joueurs au plus (2 à la capacité de la carte) et durée d'un tour en temps réel (sans effet en
- * asynchrone, qui garde son calendrier). Figées au lancement.
- */
-export interface RoomOptions {
-  readonly map: MapId;
-  readonly maxPlayers: number;
-  readonly turnSeconds: number;
-}
+/** Évènement Socket.io des messages du client vers le serveur (V2). */
+export const CLIENT_EVENT_ = 'c2';
+/** Évènement Socket.io des messages du serveur vers le client (V2). */
+export const SERVER_EVENT_ = 's2';
 
 export type ClientMessage =
-  /** Crée un salon et y entre comme créateur, avec sa couleur (0 à 7, DÉFAUT Q93). */
+  /** Crée un salon et y entre comme créateur, avec sa couleur (0 à 7). */
   | ({
       readonly type: 'createRoom';
       readonly name: string;
       readonly mode: GameMode;
       readonly color: number;
     } & RoomOptions)
-  /**
-   * Partie solo (jalon M9) : un salon avec 1 bot à la capacité de la carte moins un, dont le
-   * placement des QG commence tout de suite. Les bots posent leur QG au hasard à la fin du
-   * placement et prennent les couleurs libres. Le nombre de joueurs est celui des bots plus un.
-   */
+  /** Partie solo contre des bots (GDD v2 « Solo et bots »). */
   | {
       readonly type: 'createSolo';
       readonly name: string;
@@ -100,10 +82,7 @@ export type ClientMessage =
     }
   /** Le créateur change les options du salon, dans la salle d'attente seulement. */
   | ({ readonly type: 'setRoomOptions' } & RoomOptions)
-  /**
-   * Change sa couleur dans la salle d'attente : une couleur libre, sinon `colorTaken` (premier
-   * arrivé, premier servi).
-   */
+  /** Change sa couleur dans la salle d'attente. */
   | { readonly type: 'setColor'; readonly color: number }
   /** Rejoint un salon par son lien. */
   | { readonly type: 'joinRoom'; readonly roomId: string; readonly name: string }
@@ -111,93 +90,68 @@ export type ClientMessage =
   | { readonly type: 'resume'; readonly roomId: string; readonly token: string }
   /** Quitte le salon (en partie : abandonne sa place). */
   | { readonly type: 'leaveRoom' }
-  /** Le créateur lance la partie : début du placement des QG. */
+  /** Le créateur lance la partie : début du choix des positions de départ. */
   | { readonly type: 'launch' }
-  /** Pose ou déplace son QG pendant le placement. */
-  | { readonly type: 'placeHq'; readonly cell: CellCoord }
-  /** Valide (ou dévalide) son QG pendant le placement. */
+  /** Choisit une position de départ pendant le placement (index dans les positions prédéfinies). */
+  | { readonly type: 'chooseStart'; readonly startIndex: number }
+  /** Valide (ou dévalide) sa position de départ pendant le placement. */
   | { readonly type: 'setReady'; readonly ready: boolean }
-  /** Ordre d'expansion (GDD § Expansion par clic), appliqué au tour suivant. */
-  | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number }
-  /**
-   * Recrute un bataillon (GDD § Bataillons), appliqué au tour suivant comme tous les ordres, à un
-   * de ses camps de troupes (`at`, ou le premier), ou au QG tant qu'il n'a pas de camp.
-   */
-  | { readonly type: 'recruit'; readonly men: Composition; readonly at?: CellCoord | undefined }
-  /** Lance un bâtiment lourd, l'améliore ou relève une ruine (GDD § Bâtiments lourds). */
-  | { readonly type: 'build'; readonly building: HeavyBuildingType; readonly at: CellCoord }
-  /** Fait bâtir une structure légère par un bataillon de génie (GDD § Structures légères). */
-  | {
-      readonly type: 'buildLight';
-      readonly battalion: number;
-      readonly structure: LightStructureType;
-      readonly at: CellCoord;
-    }
-  /** Rase un de ses bâtiments (sans bataillon) ou envoie un bataillon frapper une structure. */
-  | { readonly type: 'demolish'; readonly at: CellCoord; readonly battalion?: number | undefined }
-  /** Annule un chantier, une démolition, ou la cible de démolition d'un bataillon. */
-  | { readonly type: 'cancel'; readonly at: CellCoord; readonly battalion?: number | undefined }
-  /**
-   * Déplace un bataillon vers une destination, par des points de passage éventuels, avec la
-   * posture à l'arrivée, la condition et le lieu de repli (GDD § Ordres du joueur).
-   */
+  /** Ordre de déplacement zone par zone (GDD v2 « Les ordres »). */
   | {
       readonly type: 'move';
       readonly battalion: number;
-      readonly destination: CellCoord;
-      readonly waypoints: readonly CellCoord[];
-      readonly arrivalPosture?: Posture | undefined;
-      readonly withdraw?: WithdrawCondition | undefined;
-      /** `null` : le lieu ami le plus proche. */
-      readonly retreatTo?: CellCoord | null | undefined;
+      readonly destination: number;
+      readonly waypoints: readonly number[];
+      readonly arrivalPosture: Posture;
+      readonly fleeThreshold: number;
     }
-  /** Fixe la condition et le lieu de repli d'un bataillon. */
+  /** Recrute un bataillon à un camp ou au QG (GDD v2 « Recruter »). */
+  | { readonly type: 'recruit'; readonly men: Composition; readonly at: number }
+  /** Choix de bataille secret pour un bataillon en zone disputée (GDD v2 « Les trois choix »). */
+  | { readonly type: 'battleChoice'; readonly battalion: number; readonly choice: BattleChoice }
+  /** Construit un bâtiment lourd (GDD v2 « Bâtiments lourds »). */
   | {
-      readonly type: 'setWithdraw';
-      readonly battalion: number;
-      readonly withdraw: WithdrawCondition;
-      readonly retreatTo: CellCoord | null;
+      readonly type: 'build';
+      readonly building: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost';
+      readonly zone: number;
     }
-  /** Détache une part des hommes (de certains types, ou de tous si la liste est vide). */
+  /** Fait bâtir une structure légère par un bataillon de génie (GDD v2 « Structures légères »). */
   | {
-      readonly type: 'split';
+      readonly type: 'buildLight';
       readonly battalion: number;
-      readonly share: number;
-      readonly types: readonly BattalionType[];
+      readonly structure: 'fortifiedPost' | 'roadblock' | 'woodenWall' | 'bridge';
+      readonly zone: number;
     }
-  /** Fond un bataillon dans un autre, sur la même cellule. */
+  /** Rase un bâtiment ou une structure (GDD v2 « Destruction »). */
+  | { readonly type: 'demolish'; readonly zone: number; readonly battalion?: number | undefined }
+  /** Fusionne deux bataillons de la même zone (GDD v2 « Fusion »). */
   | { readonly type: 'merge'; readonly battalion: number; readonly into: number }
-  /** Change la posture d'un bataillon. */
-  | { readonly type: 'setPosture'; readonly battalion: number; readonly posture: Posture }
-  /** Diplomatie (GDD § Diplomatie) : ordres appliqués au tour suivant, avant les combats. */
-  | { readonly type: 'proposePact'; readonly to: PlayerId; readonly pact: PactKind }
-  | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
-  | { readonly type: 'breakPact'; readonly with: PlayerId; readonly mode: BreakMode }
+  /** Détache une part des hommes en un nouveau bataillon (GDD v2 « Bataillons »). */
+  | { readonly type: 'split'; readonly battalion: number; readonly share: number }
+  /** Diplomatie (GDD v2 « Diplomatie et trahison ») : ordres appliqués au tour suivant. */
   | {
-      readonly type: 'trade';
+      readonly type: 'proposePact';
       readonly to: PlayerId;
-      readonly money: number;
-      readonly troops: number;
+      readonly pact: 'nonAggression' | 'alliance';
     }
-  /**
-   * Phrase enregistrée ou emoji (GDD § Communication) : à un joueur (`to`), ou à tous (`null`).
-   * Relayé tout de suite, hors des ordres du tour.
-   */
+  | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
+  | {
+      readonly type: 'breakPact';
+      readonly with: PlayerId;
+      readonly mode?: 'betray' | 'notice' | 'downgrade';
+    }
+  /** Phrase enregistrée ou emoji (GDD v2 « Communication »). */
   | { readonly type: 'say'; readonly phrase: PhraseId; readonly to: PlayerId | null }
   | { readonly type: 'emoji'; readonly emoji: EmojiId; readonly to: PlayerId | null }
   /** Ping sur la carte, vu de ses alliés seulement, avec une phrase d'ordre facultative. */
-  | { readonly type: 'ping'; readonly cell: CellCoord; readonly phrase: PhraseId | null };
+  | { readonly type: 'ping'; readonly zone: number; readonly phrase: PhraseId | null };
 
-export type ClientMessageType = ClientMessage['type'];
+export type ClientMessageV2Type = ClientMessage['type'];
 
 // ---------------------------------------------------------------------------------------------
 // Serveur → client
 // ---------------------------------------------------------------------------------------------
 
-/**
- * Erreurs génériques. Aucune ne dit où sont les QG des autres joueurs : un placement refusé
- * reçoit `placement` avec `refused`, quelle que soit la raison.
- */
 export type ServerErrorCode =
   | 'malformed'
   | 'tooLarge'
@@ -212,7 +166,7 @@ export type ServerErrorCode =
   | 'notEnoughPlayers'
   | 'wrongPhase'
   | 'badSession'
-  | 'noHq'
+  | 'noStart'
   | 'replaced'
   | 'spectator'
   | 'pingCooldown'
@@ -223,350 +177,222 @@ export type ServerErrorCode =
   /** Erreur interne du serveur (un bug), journalisée ; la partie continue. */
   | 'internal';
 
-export type RoomPhase = 'lobby' | 'placement' | 'playing' | 'ended';
-
-export interface RoomPlayerView {
-  readonly id: PlayerId;
-  readonly name: string;
-  /**
-   * Indice de couleur (0 à 7, ordre du GDD) choisi par le joueur, unique dans le salon. Il suit
-   * le joueur, pas sa place (DÉFAUT Q93).
-   */
-  readonly color: number;
-  readonly connected: boolean;
-  /** Placement : QG validé. Ne dit jamais où. */
-  readonly ready: boolean;
-  /** A quitté la partie. */
-  readonly left: boolean;
-  /** Bot de jeu (signalé comme tel dans l'interface), `null` pour un humain. */
-  readonly bot: BotProfile | null;
-}
-
-export interface RoomView extends RoomOptions {
+/**
+ * Vue d'un salon V2 : identique à v1 sauf que le placement est par position de départ prédéfinie
+ * (pas de QG à poser cellule par cellule). `yourStart` est l'index de la position choisie (-1 si
+ * non choisie).
+ */
+export interface RoomView {
   readonly id: string;
+  readonly map: MapId;
+  readonly maxPlayers: number;
+  readonly turnSeconds: number;
   readonly mode: GameMode;
   readonly phase: RoomPhase;
   readonly creator: PlayerId;
   readonly you: PlayerId;
   readonly players: readonly RoomPlayerView[];
-  /** Temps restant de la phase en cours (placement ou tour), en millisecondes réelles. */
   readonly phaseEndsInMs: number | null;
-  /**
-   * Heure de la fin de la phase (millisecondes depuis l'époque Unix, horloge du jeu, accélérée en
-   * développement) : le client en tire l'heure de Paris affichée en asynchrone (jalon M9).
-   */
   readonly phaseEndsAt: number | null;
-  /** Son propre QG pendant le placement (jamais celui des autres). */
-  readonly yourHq: CellCoord | null;
+  /** Sa propre position de départ choisie (index), -1 si non choisie. Ne dit jamais celle des autres. */
+  readonly yourStart: number;
 }
 
-export interface PushView {
-  readonly id: number;
-  readonly targetCell: number;
-  /** Troupes engagées : seulement pour ses propres poussées. */
-  readonly troops: number | null;
-}
+// --- Vue de partie (adaptée au damier de zones) -------------------------------------------------
 
-export interface GamePlayerView {
-  readonly id: PlayerId;
-  readonly hqCell: number;
-  readonly territoryShare: number;
-  readonly pushes: readonly PushView[];
-  /** Tour de l'élimination, -1 en jeu. */
-  readonly eliminatedTurn: number;
-  /** Tours de dernier souffle restants, -1 avec du territoire. */
-  readonly lastStand: number;
-  /** Compteur de trahisons (badge « traître »). */
-  readonly betrayals: number;
-  /** Relation avec le joueur qui reçoit la vue (`none` pour lui-même). */
-  readonly relation: Relation;
-  /** Absent, joué par le bot gardien : son partenaire peut quitter le pacte sans malus. */
-  readonly inactive: boolean;
-}
-
-/** Bataillon allié : vu en entier, à chaque micro-tick (vision partagée). */
-export interface AllyBattalionView {
-  readonly id: number;
-  readonly owner: number;
-  readonly men: Composition;
-  readonly cell: number;
-  readonly posture: Posture;
-  readonly routed: boolean;
-  readonly track: readonly number[];
-}
-
-/** Diplomatie vue par un joueur. Les tours sont des numéros de tour (1 à 36). */
-export interface DiplomacyView {
-  /** Pactes en cours (publics). `lastTurn` : dernier tour de paix d'un PNA dénoncé, -1 sinon. */
-  readonly pacts: readonly {
-    readonly a: number;
-    readonly b: number;
-    readonly kind: PactKind;
-    readonly sinceTurn: number;
-    readonly lastTurn: number;
-  }[];
-  readonly betrayals: readonly number[];
-  /** Propositions reçues et faites par le joueur ; `lastTurn` : dernier tour pour répondre. */
-  readonly proposals: readonly {
-    readonly from: number;
-    readonly to: number;
-    readonly kind: PactKind;
-    readonly lastTurn: number;
-  }[];
-  /** Prochain tour où le joueur peut refaire une proposition à ce joueur. */
-  readonly nextProposalTurns: readonly { readonly player: number; readonly turn: number }[];
-  /** Après une trahison : premier tour où un pacte redevient possible avec ce joueur. */
-  readonly cooldowns: readonly { readonly player: number; readonly turn: number }[];
-  /** Malus de trahison et bonus de victime (publics) ; `lastTurn` : dernier tour d'effet. */
-  readonly modifiers: readonly (Pick<ModifierState, 'player' | 'reason' | 'attack' | 'defense'> & {
-    readonly lastTurn: number;
-  })[];
-  /** Délais de départ qui concernent le joueur ; `lastTurn` : dernier tour pour partir. */
-  readonly graces: readonly {
-    readonly guest: number;
-    readonly host: number;
-    readonly lastTurn: number;
-  }[];
-  /** Ce que le joueur peut encore envoyer ce tour. */
-  readonly allowance: { readonly money: number; readonly troops: number } | null;
-}
-
-/** Seuil de victoire (GDD § Information publique : prochain palier et temps restant). */
-export interface VictoryView {
-  /** Seuil du tour qui se joue. */
-  readonly threshold: number;
-  readonly next: { readonly share: number; readonly fromTurn: number } | null;
-  readonly turnsLeft: number;
-  readonly alertShares: readonly number[];
-}
-
-/** Ressources du joueur qui reçoit la vue. */
-export interface OwnView {
+/** Position de départ prédéfinie vue par le joueur (conservée : positions visibles, GDD v2). */
+export interface StartView {
   readonly index: number;
-  readonly reserve: number;
-  readonly reserveCap: number;
-  readonly money: number;
-  /** Troupes engagées : poussées en cours et hommes des bataillons. */
-  readonly engaged: number;
-  /** Entretien de ses bataillons au prochain tour, en Argent (dépôts compris). */
-  readonly upkeep: number;
-  readonly limits: OwnLimitsView;
-}
-
-/** Un de ses propres bataillons : tout est connu. */
-export interface OwnBattalionView {
-  readonly id: number;
-  readonly men: Composition;
-  readonly cell: number;
-  /** Itinéraire restant, prochaine cellule en tête. */
-  readonly path: readonly number[];
-  readonly posture: Posture;
-  readonly experience: number;
-  readonly disorganization: number;
-  /** Cellule à chaque micro-tick du dernier tour (une seule si le bataillon vient d'apparaître). */
-  readonly track: readonly number[];
-  readonly arrivalPosture: Posture | null;
-  readonly withdraw: WithdrawCondition;
-  /** Lieu de repli (cellule), -1 : le lieu ami le plus proche. */
-  readonly retreatTo: number;
-  /** En déroute : n'obéit plus jusqu'à son lieu de repli. */
-  readonly routed: boolean;
-  /** Tours consécutifs au contact (0 : hors combat). */
-  readonly contactTurns: number;
-  /** Tours tenus sans bouger (bonus de défense, retranché à partir de 2). */
-  readonly holdingTurns: number;
-  /** Effectif au début du combat en cours (0 hors combat). */
-  readonly combatStartMen: number;
-  /** Cellule de la structure qu'il démolit (-1 : aucune). */
-  readonly demolishTarget: number;
-  /**
-   * Rapport de force estimé contre les ennemis vus à portée à la fin du tour (puissance ennemie ÷
-   * la sienne), en fourchette ; `null` si aucun ennemi n'est vu à portée (DÉFAUT Q64).
-   */
-  readonly estimate: ForceRange | null;
-}
-
-/** Fourchette d'une estimation (bornes basse et haute). */
-export interface ForceRange {
-  readonly low: number;
-  readonly high: number;
-}
-
-/**
- * Bataillon ennemi vu (DÉFAUT Q55) : seulement une taille approximative et le type dominant,
- * et sa cellule aux micro-ticks où il était vu (-1 sinon). Jamais sa composition exacte.
- */
-export interface SeenBattalionView {
-  readonly id: number;
-  readonly owner: number;
-  readonly approxStrength: number;
-  readonly dominantType: BattalionType;
-  readonly track: readonly number[];
-  /**
-   * Puissance estimée (hommes × attaque), en fourchette : plus large s'il n'était plus vu à la fin
-   * du tour (DÉFAUT Q64).
-   */
-  readonly power: ForceRange;
-  /** Posture « tenir » depuis au moins 2 tours ou en forêt : une charge échouerait (vu seulement). */
-  readonly entrenched: boolean;
-  /** En déroute (vu). */
-  readonly routed: boolean;
-}
-
-/**
- * Évènement de combat du dernier tour, tel que le joueur le connaît (DÉFAUT Q63) : ses propres
- * pertes exactes ; celles d'un ennemi arrondies à 5 hommes et son effectif approximatif.
- */
-export interface BattalionCombatView {
-  readonly kind: 'battalion';
-  readonly battalion: number;
-  readonly owner: number;
-  readonly cell: number;
-  /** Effectif au début du tour (approximatif pour un ennemi). */
-  readonly menBefore: number;
-  readonly dominantType: BattalionType;
-  /** Pertes du tour (arrondies pour un ennemi). */
-  readonly lost: number;
-  readonly enemies: readonly number[];
-  readonly outcome: CombatOutcome;
-  readonly ambushed: boolean;
-  readonly flanked: boolean;
-  readonly failedCharge: boolean;
-  readonly shelled: boolean;
-}
-
-export type CombatEventView = BattalionCombatView | SiegeReport;
-
-/**
- * Bâtiment lourd connu du joueur (DÉFAUT Q66) : les siens toujours, ceux des autres quand leur
- * cellule est vue à la fin du tour.
- */
-export interface BuildingView {
-  readonly id: number;
-  readonly type: HeavyBuildingType;
-  readonly owner: number;
-  readonly cell: number;
-  readonly level: number;
-  /** Solidité restante et maximale (200 par niveau). */
-  readonly hp: number;
-  readonly buildTurnsLeft: number;
-  /** Tours de chantier du niveau en cours (pour la jauge), 0 sans chantier. */
-  readonly buildTurns: number;
-  readonly razing: number;
-  readonly ruined: boolean;
-}
-
-/** Structure légère connue du joueur (mêmes règles de vision que les bâtiments). */
-export interface StructureView {
-  readonly id: number;
-  readonly type: LightStructureType;
-  /** -1 : pont réel de la carte endommagé. */
-  readonly owner: number;
-  readonly cells: readonly number[];
-  readonly progress: number;
-  readonly hp: number;
-  readonly maxHp: number;
-  /** Bataillon du chantier (seulement pour les siens, -1 sinon). */
-  readonly builder: number;
-  readonly razing: number;
-}
-
-/** Limites du joueur données par ses bâtiments (camp, atelier, postes de commandement). */
-export interface OwnLimitsView {
-  readonly maxStrength: number;
-  readonly maxPushes: number;
-  readonly lockedTypes: readonly BattalionType[];
-  /** Démolitions en cours, et le maximum simultané. */
-  readonly razes: number;
-  readonly maxRazes: number;
-}
-
-export interface PlaceView {
-  readonly cell: number;
-  readonly type: PlaceType;
-  readonly garrison: number;
+  readonly zone: number;
 }
 
 /** Ce qu'un joueur voit de la partie, produit uniquement par `viewFor`. */
 export interface GameView {
   readonly mapId: string;
   readonly turn: number;
-  readonly turnsPerGame: number;
+  /** Limite de tours optionnelle, `null` si désactivée (GDD v2 « Limite de tours »). */
+  readonly turnLimit: number | null;
   readonly over: boolean;
-  /** `null` pour un spectateur (joueur sans place dans la partie). */
+  /** `null` pour un spectateur. */
   readonly own: OwnView | null;
   readonly players: readonly GamePlayerView[];
-  /** Propriétaire de chaque cellule, codé par plages (`encodeRuns`). */
+  /** Propriétaire de chaque zone, codé par plages (`encodeRuns`). Public sous brouillard. */
   readonly ownerRuns: readonly number[];
   readonly places: readonly PlaceView[];
+  /** Positions de départ prédéfinies (visibles, GDD v2 « Positions »). */
+  readonly starts: readonly StartView[];
   readonly ranking: readonly RankingEntry[] | null;
   /** Ses bataillons. */
   readonly battalions: readonly OwnBattalionView[];
-  /** Bataillons ennemis vus pendant le dernier tour (brouillard : `viewFor` seul en décide). */
+  /** Bataillons ennemis vus pendant le dernier tour (brouillard). */
   readonly seen: readonly SeenBattalionView[];
-  /** Combats du dernier tour qui le concernent ou qu'il a vus. */
-  readonly combats: readonly CombatEventView[];
-  /** Bâtiments et structures connus (les siens, et ceux vus à la fin du tour). */
+  /** Batailles du dernier tour qui le concernent ou qu'il a vues. */
+  readonly battles: readonly BattleReport[];
+  /** Bâtiments et structures connus. */
   readonly buildings: readonly BuildingView[];
   readonly structures: readonly StructureView[];
-  /** Cellules des ponts réels détruits (redevenus rivière), connues de tous comme le territoire. */
-  readonly brokenBridges: readonly number[];
-  /** Chantiers finis, structures prises ou détruites du dernier tour qui le concernent ou vues. */
-  readonly structureEvents: readonly StructureEvent[];
   /** Joueur éliminé ou hors de la partie : il voit tout. */
   readonly spectator: boolean;
+  /** Bataillons alliés : vus en entier (vision partagée, non transitive). */
   readonly allies: readonly AllyBattalionView[];
   readonly diplomacy: DiplomacyView;
   /** Journal d'événements public, du plus ancien au plus récent. */
-  readonly log: readonly PublicEvent[];
+  readonly log: readonly import('../sim/state.ts').PublicEvent[];
   readonly outcome: GameOutcome | null;
-  readonly victory: VictoryView;
+}
+
+/** Ressources du joueur qui reçoit la vue (Argent seul, GDD v2 « Économie »). */
+export interface OwnView {
+  readonly index: number;
+  /** Argent (ressource unique). */
+  readonly money: number;
+  /** Limites données par ses bâtiments. */
+  readonly limits: OwnLimitsView;
+}
+
+export interface OwnLimitsView {
+  readonly maxStrength: number;
+  readonly lockedTypes: readonly BattalionType[];
+}
+
+/** Un de ses propres bataillons : tout est connu. */
+export interface OwnBattalionView {
+  readonly id: number;
+  readonly men: Composition;
+  readonly zone: number;
+  /** Itinéraire restant, prochaine zone en tête. */
+  readonly path: readonly number[];
+  readonly arrivalPosture: Posture | null;
+  readonly lastChoice: BattleChoice | null;
+  readonly fleeThreshold: number;
+  readonly routed: boolean;
+  readonly holdingTurns: number;
+  readonly battleStartMen: number;
+  readonly experience: number;
+  readonly disorganized: boolean;
+  /** Indique si ce bataillon peut choisir une action de bataille. */
+  readonly inBattle: boolean;
+}
+
+/** Bataillon allié : vu en entier (vision partagée). */
+export interface AllyBattalionView {
+  readonly id: number;
+  readonly owner: number;
+  readonly men: Composition;
+  readonly zone: number;
+  readonly routed: boolean;
 }
 
 /**
- * Ordre accepté, en attente du prochain tour. Pour un déplacement, `path` est l'itinéraire
- * calculé par le serveur, à afficher tout de suite.
+ * Bataillon ennemi vu (GDD v2 « Vision et brouillard ») : seulement une taille approximative et le
+ * type dominant, et sa zone vue à la fin du tour (-1 sinon). Jamais sa composition exacte.
  */
+export interface SeenBattalionView {
+  readonly id: number;
+  readonly owner: number;
+  readonly approxStrength: number;
+  readonly dominantType: BattalionType;
+  /** Zone vue à la fin du tour (-1 : plus vu). */
+  readonly zone: number;
+  readonly routed: boolean;
+}
+
+/** Bâtiment lourd connu du joueur : les siens toujours, ceux des autres quand leur zone est vue. */
+export interface BuildingView {
+  readonly id: number;
+  readonly type: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost';
+  readonly owner: number;
+  readonly zone: number;
+  readonly level: number;
+  readonly hp: number;
+  readonly buildTurnsLeft: number;
+  readonly ruined: boolean;
+}
+
+/** Structure légère connue du joueur (mêmes règles de vision que les bâtiments). */
+export interface StructureView {
+  readonly id: number;
+  readonly type: 'fortifiedPost' | 'roadblock' | 'woodenWall' | 'bridge';
+  readonly owner: number;
+  readonly zone: number;
+  readonly progress: number;
+  readonly hp: number;
+  readonly builder: number;
+}
+
+export interface PlaceView {
+  readonly zone: number;
+  readonly type: PlaceType;
+  readonly garrison: number;
+  readonly max: number;
+}
+
+export interface GamePlayerView {
+  readonly id: PlayerId;
+  readonly hqZone: number;
+  /** Part des zones franchissables tenues. */
+  readonly zoneShare: number;
+  readonly eliminatedTurn: number;
+  readonly lastStand: number;
+  readonly betrayals: number;
+  /** Relation avec le joueur qui reçoit la vue (`none` pour lui-même). */
+  readonly relation: 'none' | 'neutral' | 'allied' | 'hostile';
+  readonly inactive: boolean;
+}
+
+export interface DiplomacyView {
+  readonly pacts: readonly {
+    readonly a: number;
+    readonly b: number;
+    readonly kind: 'nonAggression' | 'alliance';
+    readonly sinceTurn: number;
+    readonly lastTurn: number;
+    readonly noticeEndsAt?: number;
+  }[];
+  readonly betrayals: readonly number[];
+  readonly proposals: readonly {
+    readonly from: number;
+    readonly to: number;
+    readonly kind: 'nonAggression' | 'alliance';
+    readonly lastTurn: number;
+  }[];
+  readonly cooldowns: readonly { readonly player: number; readonly turn: number }[];
+}
+
+/** Ordre accepté, en attente du prochain tour. */
 export type PendingOrderView =
-  | { readonly type: 'expand'; readonly target: CellCoord; readonly share: number }
-  | { readonly type: 'recruit'; readonly men: Composition; readonly at: CellCoord | null }
-  | { readonly type: 'build'; readonly building: HeavyBuildingType; readonly at: CellCoord }
-  | {
-      readonly type: 'buildLight';
-      readonly battalion: number;
-      readonly structure: LightStructureType;
-      readonly at: CellCoord;
-    }
-  | { readonly type: 'demolish'; readonly at: CellCoord; readonly battalion: number | null }
-  | { readonly type: 'cancel'; readonly at: CellCoord; readonly battalion: number | null }
   | {
       readonly type: 'move';
       readonly battalion: number;
       readonly path: readonly number[];
-      readonly arrivalPosture: Posture | null;
+      readonly arrivalPosture: Posture;
+    }
+  | { readonly type: 'recruit'; readonly men: Composition; readonly at: number }
+  | { readonly type: 'battleChoice'; readonly battalion: number; readonly choice: BattleChoice }
+  | {
+      readonly type: 'build';
+      readonly building: 'market' | 'farm' | 'depot' | 'troopCamp' | 'workshop' | 'commandPost';
+      readonly zone: number;
     }
   | {
-      readonly type: 'setWithdraw';
+      readonly type: 'buildLight';
       readonly battalion: number;
-      readonly withdraw: WithdrawCondition;
-      readonly retreatTo: number;
+      readonly structure: 'fortifiedPost' | 'roadblock' | 'woodenWall' | 'bridge';
+      readonly zone: number;
     }
-  | {
-      readonly type: 'split';
-      readonly battalion: number;
-      readonly share: number;
-      readonly types: readonly BattalionType[];
-    }
+  | { readonly type: 'demolish'; readonly zone: number; readonly battalion: number | null }
   | { readonly type: 'merge'; readonly battalion: number; readonly into: number }
-  | { readonly type: 'setPosture'; readonly battalion: number; readonly posture: Posture }
-  | { readonly type: 'proposePact'; readonly to: PlayerId; readonly pact: PactKind }
-  | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
-  | { readonly type: 'breakPact'; readonly with: PlayerId; readonly mode: BreakMode }
+  | { readonly type: 'split'; readonly battalion: number; readonly share: number }
   | {
-      readonly type: 'trade';
+      readonly type: 'proposePact';
       readonly to: PlayerId;
-      readonly money: number;
-      readonly troops: number;
+      readonly pact: 'nonAggression' | 'alliance';
+    }
+  | { readonly type: 'answerPact'; readonly from: PlayerId; readonly accept: boolean }
+  | {
+      readonly type: 'breakPact';
+      readonly with: PlayerId;
+      readonly mode?: 'betray' | 'notice' | 'downgrade';
     };
 
 /** Message reçu d'un joueur (phrase, emoji ou ping), relayé par le serveur. */
@@ -575,7 +401,6 @@ export type ChatView =
       readonly kind: 'say';
       readonly from: PlayerId;
       readonly phrase: PhraseId;
-      /** Destinataire, `null` pour tous. */
       readonly to: PlayerId | null;
     }
   | {
@@ -587,7 +412,7 @@ export type ChatView =
   | {
       readonly kind: 'ping';
       readonly from: PlayerId;
-      readonly cell: CellCoord;
+      readonly zone: number;
       readonly phrase: PhraseId | null;
     };
 
@@ -600,23 +425,21 @@ export type ServerMessage =
       readonly token: string;
     }
   | { readonly type: 'room'; readonly room: RoomView }
-  /** Réponse à `placeHq` : la cellule retenue (l'ancienne si refusée). */
+  /** Réponse à `chooseStart` : l'index retenu (l'ancien si refusé). */
   | {
       readonly type: 'placement';
       readonly result: 'accepted' | 'refused';
-      readonly hq: CellCoord | null;
+      readonly startIndex: number;
     }
   | {
       readonly type: 'game';
       readonly view: GameView;
       /** Temps avant la prochaine résolution, en millisecondes réelles. */
       readonly nextTurnInMs: number | null;
-      /** Heure de la prochaine résolution (horloge du jeu, comme `RoomView.phaseEndsAt`). */
       readonly nextTurnAt: number | null;
-      /** Heure du jeu à l'envoi : le client en déduit « demain à 9 h 00 ». */
       readonly now: number;
       readonly pending: readonly PendingOrderView[];
-      /** Ordres refusés à la résolution du dernier tour. */
+      /** Codes des ordres refusés à la résolution du dernier tour. */
       readonly rejected: readonly OrderErrorCode[];
     }
   | { readonly type: 'order'; readonly result: 'accepted' }
@@ -624,3 +447,7 @@ export type ServerMessage =
   | { readonly type: 'chat'; readonly chat: ChatView }
   | { readonly type: 'left' }
   | { readonly type: 'error'; readonly code: ServerErrorCode };
+
+/** Rapport de tour V2, tel que le serveur le conserve pour le client (filtré par `viewFor`). */
+export type { TurnResult };
+export type { DiplomacyState };

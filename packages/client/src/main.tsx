@@ -1,7 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App.tsx';
+import { GameApp } from './GameApp.tsx';
 import './index.css';
+import { registerOfflineClient } from './serviceWorker.ts';
+
+registerOfflineClient();
 
 const root = document.getElementById('root');
 if (!root) {
@@ -10,6 +13,6 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <GameApp />
   </StrictMode>,
 );

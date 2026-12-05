@@ -38,8 +38,13 @@ export type {
 export { BUILDING_LAYER_SCHEMA_VERSION } from './map/buildingLayer.ts';
 export type { BuildingLayer, BuildingRect } from './map/buildingLayer.ts';
 export { validateGameMap } from './map/validateGameMap.ts';
+
+// Simulation V2 (damier de zones, GDD v2).
 export * from './sim/index.ts';
+
+// Protocole, vue et validation V2 (damier de zones).
 export * from './net/protocol.ts';
+export * from './net/roomProtocol.ts';
 export * from './net/phrases.ts';
-export { cleanPlayerName, isRoomId, parseClientMessage } from './net/validate.ts';
-export { decodeRuns, encodeRuns, viewFor } from './net/view.ts';
+export { parseClientMessage } from './net/validate.ts';
+export { approximateStrength, decodeRuns, viewFor, zoneCountOf, zoneShareOf } from './net/view.ts';

@@ -5,7 +5,7 @@
  * n'est dupliquée, et la reprise d'une sauvegarde passe par `restore`, comme après un redémarrage
  * du serveur.
  */
-import { parseClientMessage, type MapId, type ServerMessage, type SimMap } from '@rip/shared';
+import { parseClientMessage, type MapId, type ServerMessage, type SimZoneMap } from '@rip/shared';
 import { RoomManager, type RoomSecurity } from '../../../server/src/rooms.ts';
 import type { MapRegistry } from '../../../server/src/map.ts';
 import { LocalClock, browserHost, type ClockHost } from './localClock.ts';
@@ -40,7 +40,7 @@ export const LOCAL_CONNECTION = 'local';
 export interface LocalServerOptions {
   /** Identifiant de la carte (`MapId`), qui indexe le registre du `RoomManager`. */
   readonly mapId: MapId;
-  readonly map: SimMap;
+  readonly map: SimZoneMap;
   readonly storage: KeyValueStorage;
   readonly onMessage: (message: ServerMessage) => void;
   /** Sauvegarde impossible (stockage plein ou refusé). */

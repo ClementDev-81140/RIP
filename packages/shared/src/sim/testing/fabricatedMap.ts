@@ -6,7 +6,6 @@
  */
 import type { GameMap, MapPlace, MapPlaceType } from '../../map/gameMap.ts';
 import type { CellCoord } from '../../types.ts';
-import { prepareMap, type SimMap } from '../simMap.ts';
 
 export interface FabricatedPlace {
   readonly name: string;
@@ -58,26 +57,4 @@ export function fabricatedGameMap(
       sources: [],
     },
   };
-}
-
-/** Carte uniforme de `size` × `size` cellules du terrain `code`, avec Vaour au centre. */
-export function uniformMap(
-  size: number,
-  code: string,
-  extraPlaces: readonly FabricatedPlace[] = [],
-) {
-  const rows = Array.from({ length: size }, () => code.repeat(size));
-  const center = Math.floor(size / 2);
-  return fabricatedMap(rows, [
-    { name: 'Vaour', type: 'vaour', cell: { x: center, y: center } },
-    ...extraPlaces,
-  ]);
-}
-
-export function fabricatedMap(
-  rows: readonly string[],
-  places: readonly FabricatedPlace[],
-  altitude?: (cell: CellCoord) => number,
-): SimMap {
-  return prepareMap(fabricatedGameMap(rows, places, altitude));
 }

@@ -1,3 +1,9 @@
+/**
+ * Application serveur V2 (GDD v2 « Modes et options », « Persistance »). Point d'entrée : build une
+ * application Fastify avec le transport Socket.io V2 et le `RoomManager`. Les mécanismes conservés
+ * de v1 (Fastify, sécurité, horloge, persistance) sont réutilisés ; seule la simulation et la vue
+ * sont V2.
+ */
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { systemClock, type Clock } from './clock.ts';
 import { DEFAULT_ALLOWED_ORIGINS, parseAllowedOrigins } from './security.ts';
@@ -6,16 +12,16 @@ import type { MapRegistry } from './map.ts';
 import type { RoomManager } from './rooms.ts';
 import type { GameStore } from './store.ts';
 
-export interface AppOptions {
+export interface AppV2Options {
   readonly fastify?: FastifyServerOptions;
-  /** Cartes de simulation (jalon M10-bis) : sans elles, pas de salons (seulement GET /health). */
+  /** Cartes de simulation V2 (damier de zones) : sans elles, pas de salons (seulement GET /health). */
   readonly maps?: MapRegistry;
   readonly clock?: Clock;
   readonly allowedOrigins?: readonly string[];
   readonly timeScale?: number;
   readonly placementTimeScale?: number;
   readonly seed?: () => number;
-  /** Persistance (jalon M9) : les salons gardés sont repris au démarrage. */
+  /** Persistance V2 : les salons gardés sont repris au démarrage. */
   readonly store?: GameStore;
 }
 
@@ -24,7 +30,7 @@ export interface App {
   readonly rooms: RoomManager | null;
 }
 
-export async function buildApp(options: AppOptions = {}): Promise<App> {
+export async function buildApp(options: AppV2Options = {}): Promise<App> {
   const app = Fastify(options.fastify ?? {});
 
   app.get('/health', () => ({ status: 'ok' }));

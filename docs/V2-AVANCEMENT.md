@@ -506,7 +506,8 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 - Un écran de fin indique désormais le gagnant, la condition et le tour ; le classement détaillé
   reste incorrect : rangs selon l'ordre des joueurs et nombre de QG fixé à zéro. Playwright avec un bot belliqueux normal, actions du joueur automatisées
   par l'interface et tours accélérés avec « Finir le tour » : Vaour tour 228 (bot, 878 ordres),
-  Saint-Antonin tour 112 (joueur, 246 ordres), Grésigne tour 76 (bot, 248 ordres). Ce sont des
+  Saint-Antonin tour 128 (joueur, 216 ordres), Grésigne tour 76 (bot, 249 ordres). Ces parcours
+  ont été répétés après le correctif d'identifiants et la restauration du départage. Ce sont des
   parcours jusqu'à l'issue, pas trois victoires humaines ni une vérification exhaustive. Un essai
   passif Grésigne n'avait pas d'issue après 1 500 tours. Reproduction sur Vite en cours :
   `MAP=gresigne pnpm --filter @rip/client e2e:v2-solo` (Chromium Playwright nécessaire).

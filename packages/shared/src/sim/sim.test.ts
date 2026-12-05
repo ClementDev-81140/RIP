@@ -279,6 +279,21 @@ describe('simulation V2 : victoire (GDD v2 « Victoire et fin de partie »)', ()
   });
 });
 
+describe('dernier en jeu sans tous les QG', () => {
+  it('déclare le survivant gagnant quand le QG adverse est neutre (état préparé)', () => {
+    const { map, state } = newGame();
+    const prepared = {
+      ...state,
+      owner: Array.from(state.owner, (owner) => (owner === 2 ? 0 : owner)),
+      battalions: state.battalions.filter((unit) => unit.owner !== 1),
+    };
+    expect(prepared.owner[at(state.players, 1).hqZone]).toBe(0);
+    const result = advanceTurn(map, prepared, []);
+    expect(result.state.players[1]?.eliminatedTurn).toBe(result.state.turn);
+    expect(result.state.outcome).toMatchObject({ winner: 0, reason: 'lastStanding' });
+  });
+});
+
 describe('identifiants des bataillons après suppression', () => {
   it('cible le bon bataillon pour un choix de bataille malgré un trou dans les identifiants', () => {
     const { map, state } = newGame();

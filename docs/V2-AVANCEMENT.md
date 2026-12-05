@@ -500,11 +500,11 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   de QG initiale de 200 hommes sur plusieurs tours ; victoire « tous les QG » au tour 55 après
   correction des identifiants (premier essai : 71, invalide car il réutilisait des IDs). V2-FIN2
   part aussi de `createGame`, fait combattre les bataillons adverses, conquiert leurs zones et
-  leur QG protégé, puis aboutit à « dernier en jeu » au tour 149. Dans ce scénario, la prise de
-  tous les QG est simultanée : le motif suit le départage provisoire Q96 ; le cas exclusif n'est pas
-  démontré.
+  leur QG protégé : au tour 149, dernière élimination et tous les QG sont simultanés. L'ordre
+  existant affiche « tous les QG » (Q96) ; un test sur état préparé vérifie « dernier en jeu » seul,
+  mais une partie complète dans ce cas exclusif n'est pas démontrée.
 - Un écran de fin indique désormais le gagnant, la condition et le tour ; le classement détaillé
-  n'est pas encore validé. Playwright avec un bot belliqueux normal, actions du joueur automatisées
+  reste incorrect : rangs selon l'ordre des joueurs et nombre de QG fixé à zéro. Playwright avec un bot belliqueux normal, actions du joueur automatisées
   par l'interface et tours accélérés avec « Finir le tour » : Vaour tour 228 (bot, 878 ordres),
   Saint-Antonin tour 112 (joueur, 246 ordres), Grésigne tour 76 (bot, 248 ordres). Ce sont des
   parcours jusqu'à l'issue, pas trois victoires humaines ni une vérification exhaustive. Un essai
@@ -523,6 +523,6 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 - V2-ID1/ID2 : les recrutements et constructions successifs reçoivent des IDs distincts après
   sérialisation. Les compteurs anciens périmés sont remontés au-delà des IDs déjà présents ; les
   doublons déjà enregistrés dans une ancienne partie ne sont pas réparés automatiquement.
-- Q96 documente le choix provisoire « dernier en jeu » lorsque cette condition et tous les QG
-  sont atteints simultanément. Le test V2-FIN2 ne prouve pas un cas « dernier en jeu » exclusif.
-  CI `47484966284` verte sur `32a90f5` (lint, typecheck, tests et build).
+- Q96 documente l'ordre de départage existant, non précisé par le GDD : tous les QG avant dernier
+  en jeu. Le test V2-FIN2 ne prouve pas un cas « dernier en jeu » exclusif en partie complète.
+  CI `47484966284` verte sur `32a90f5` (avant restauration de cet ordre).

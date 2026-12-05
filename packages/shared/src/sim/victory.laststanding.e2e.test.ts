@@ -9,7 +9,7 @@ import type { Order } from './state.ts';
 import { fabricatedGameMap } from './testing/fabricatedMap.ts';
 import { forEachZoneNeighbor, prepareZoneMap } from './zoneMap.ts';
 
-it('V2-FIN2 : dernier en jeu après combats, conquêtes, recrutements et siège du QG', () => {
+it('V2-FIN2 : dernière élimination et tous les QG simultanés après une partie complète', () => {
   const map = prepareZoneMap(
     fabricatedGameMap(
       Array.from({ length: 32 }, () => '.'.repeat(32)),
@@ -211,6 +211,7 @@ it('V2-FIN2 : dernier en jeu après combats, conquêtes, recrutements et siège 
   expect(state.garrisons.find((g) => g.zone === enemyHq && g.type === 'hq')?.men).toBe(0);
   expect(state.players[1]?.eliminatedTurn).toBe(state.turn);
   expect(state.owner[enemyHq]).toBe(1);
-  // Les deux conditions se produisent ici au même tour ; Q96 retient « dernier en jeu ».
-  expect(state.outcome).toMatchObject({ winner: 0, reason: 'lastStanding', turn: 149 });
+  expect(state.players.filter((player) => player.eliminatedTurn < 0)).toHaveLength(1);
+  // Les deux conditions surviennent au même tour : conserver la priorité existante des QG (Q96).
+  expect(state.outcome).toMatchObject({ winner: 0, reason: 'allHqs', turn: 149 });
 });

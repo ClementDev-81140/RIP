@@ -1612,10 +1612,7 @@ function updateDomination(map: SimZoneMap, m: Mutable): void {
 /** Vérifie les quatre conditions de victoire (GDD v2 « Victoire et fin de partie »). */
 function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | null {
   const numPlayers = m.players.length;
-  // 1. Dernier en jeu (départage si plusieurs conditions surviennent ensemble).
-  const alive = m.players.flatMap((player, index) => (player.eliminatedTurn < 0 ? [index] : []));
-  if (alive.length === 1) return makeOutcome(m, at(alive, 0), 'lastStanding', turn);
-  // 2. Tous les QG.
+  // 1. Tous les QG (priorité existante si les conditions sont simultanées ; voir Q96).
   for (let p = 0; p < numPlayers; p++) {
     if (at(m.players, p).eliminatedTurn >= 0) continue;
     let allHq = true;
@@ -1628,6 +1625,9 @@ function checkVictory(map: SimZoneMap, m: Mutable, turn: number): GameOutcome | 
     }
     if (allHq) return makeOutcome(m, p, 'allHqs', turn);
   }
+  // 2. Dernier en jeu.
+  const alive = m.players.flatMap((player, index) => (player.eliminatedTurn < 0 ? [index] : []));
+  if (alive.length === 1) return makeOutcome(m, at(alive, 0), 'lastStanding', turn);
   // 3. Domination : 60 % pendant 12 résolutions consécutives (GDD v2 « Domination »).
   for (let p = 0; p < numPlayers; p++) {
     if (at(m.players, p).dominationTurns >= gameConfig.v2.victory.domination.consecutiveTurns) {

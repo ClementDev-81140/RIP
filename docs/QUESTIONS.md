@@ -732,10 +732,9 @@ Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense
 
 - **GDD v2** : la partie s'arrête dès que l'une des quatre conditions est atteinte ; aucun ordre de
   départage n'est indiqué si plusieurs sont atteintes à la même résolution.
-- **Défaut** : à gagnant identique, si la dernière élimination et la prise de tous les QG arrivent
-  ensemble, afficher « dernier en jeu ». Sinon conserver l'ordre tous les QG, domination, points.
-  La victoire sur tous les QG reste immédiate lorsqu'un adversaire possède encore une zone ou
-  bénéficie de son dernier souffle. La partie et le gagnant ne changent pas : seul le motif affiché
-  du cas simultané change. Ce départage reste à confirmer par le propriétaire.
-- **Portée du scénario V2-FIN2** : les deux conditions surviennent au même tour ; ce test ne
-  démontre pas un cas où seul « dernier en jeu » est satisfait.
+- **Défaut existant conservé** : si plusieurs conditions sont atteintes à la même résolution,
+  vérifier d'abord tous les QG, puis dernier en jeu, domination et points. L'ordre n'est pas
+  spécifié par le GDD et reste à confirmer par le propriétaire ; il n'a pas été modifié pour le test.
+- **Portée du scénario V2-FIN2** : dernière élimination et tous les QG surviennent au même tour,
+  avec un motif « tous les QG ». Un test sur état préparé vérifie « dernier en jeu » seul ; une
+  partie complète où cette condition est exclusive reste à démontrer.

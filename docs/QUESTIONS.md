@@ -719,8 +719,11 @@ Le GDD fait foi. Pour mémoire : le brief donne aux forêts un bonus de défense
   Le front et les pertes sont répartis proportionnellement aux effectifs du propriétaire et de ses
   alliés directs ; les fractions de pertes sont arrondies par bataillon. Un PNA ne partage pas le
   front. Les exceptions ci-dessous sont reportées, elles ne sont pas garanties par le moteur.
-- **À trancher / non implémenté** : pactes non transitifs à trois camps et arbitrage des cibles ;
-  replis simultanés de plusieurs batailles vers une même case et égalités entre routes ; interruption
-  d'un repli par changement diplomatique ou blocage ; poursuite des replis automatiques ; flanc,
-  embuscade, charge spéciale, artillerie, et attribution d'une zone prise conjointement par des
-  alliés. Aucun changement de constantes de calibrage n'est inclus.
+- **Cas fins reportés ; défaut actuel** : les alliances sont seulement bilatérales et les pertes
+  calculées pour chaque groupe d'alliés directs, sans arbitrage de coalition à trois camps ; une
+  prise commune par plusieurs propriétaires alliés n'est pas attribuée. Les places de repli sont
+  réservées par bataille, pas entre batailles ; les égalités suivent l'ordre des voisins. Un repli
+  interrompu par un blocage s'arrête et une déroute réessaie au tour suivant. Les replis automatiques
+  n'ont pas de poursuite distincte après le calcul normal des pertes ; flanc, embuscade, charge
+  spéciale et tir à distance ne donnent pas de modificateur spécifique. Ces approximations ne sont
+  pas des règles garanties du GDD. Aucun changement de constantes de calibrage n'est inclus.

@@ -157,6 +157,46 @@ export function Partie({ client }: { client: RoomClient }) {
           Accueil
         </button>
       )}
+      {game.view.over && (
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="game-result-title"
+          className="absolute inset-x-4 top-1/3 z-30 mx-auto max-w-lg rounded-xl bg-neutral-950 p-6 text-center shadow-xl"
+        >
+          <h1 id="game-result-title" className="text-2xl font-bold">
+            Partie terminée
+          </h1>
+          {game.view.outcome &&
+            (() => {
+              const outcome = game.view.outcome;
+              const winnerId = game.view.players[outcome.winner]?.id;
+              const name =
+                client.room?.players.find((player) => player.id === winnerId)?.name ??
+                `Joueur ${String(outcome.winner + 1)}`;
+              const reason = {
+                allHqs: 'Tous les QG adverses',
+                lastStanding: 'Dernier en jeu',
+                domination: 'Domination',
+                victoryPoints: 'Points de victoire',
+              }[outcome.reason];
+              return (
+                <p className="mt-3">
+                  Gagnant : {name} · {reason} · tour {outcome.turn}
+                </p>
+              );
+            })()}
+          <button
+            type="button"
+            className="mt-4 rounded bg-emerald-700 px-4 py-2 font-semibold"
+            onClick={() => {
+              client.returnHome();
+            }}
+          >
+            Retour à l’accueil
+          </button>
+        </section>
+      )}
       <Communications client={client} zone={selectedZone} />
       <ZonePanel
         map={loadMap(catalogId)}

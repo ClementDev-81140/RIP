@@ -492,4 +492,25 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
 - V2-FRONT1/2, V2-REPLI1/2/3 couvrent le partage numérique, le repli, la déroute bloquée puis libérée
   et un chemin sur plusieurs tours. Les cas fins et leurs défauts sont reportés à Q95, notamment
   poursuite d'un repli automatique, arbitrages de coalitions non transitives et situations spéciales.
-  Les simulations de victoire et parcours solo restent à faire ; CI de ce push à confirmer.
+  CI `47483140658` verte sur `db18611`.
+
+### Parcours solo et durée des bots
+
+- V2-FIN1 : depuis `createGame`, conquêtes et recrutements effectifs, puis siège de la garnison
+  de QG initiale de 200 hommes sur plusieurs tours ; victoire « tous les QG » au tour 71. La
+  simulation complète « dernier en jeu » reste à réaliser ; les tests V2-ELIM1/2/3 préparés ne
+  remplacent pas un parcours complet.
+- Un écran de fin indique désormais le gagnant, la condition et le tour ; le classement détaillé
+  n'est pas encore validé. Playwright avec un bot belliqueux normal, actions du joueur automatisées
+  par l'interface et tours accélérés avec « Finir le tour » : Vaour tour 228 (bot, 878 ordres),
+  Saint-Antonin tour 112 (joueur, 246 ordres), Grésigne tour 76 (bot, 248 ordres). Ce sont des
+  parcours jusqu'à l'issue, pas trois victoires humaines ni une vérification exhaustive. Un essai
+  passif Grésigne n'avait pas d'issue après 1 500 tours. Reproduction sur Vite en cours :
+  `MAP=gresigne pnpm --filter @rip/client e2e:v2-solo` (Chromium Playwright nécessaire).
+- Mesure reproductible : `pnpm --filter @rip/server measure:bots`, deux bots belliqueux normaux,
+  positions 0 et 1, graines 1/42/99, aléatoire par défaut, observation limitée à 1 000 tours.
+  Vaour : 402/402/402 tours (points) ; Saint-Antonin : 244/226/225 tours (points) ; Grésigne :
+  aucune issue à 1 000 tours pour les trois graines. Zéro ordre rejeté. À 30 s/tour sans pause,
+  cela représente respectivement 201/201/201 minutes, 122/113/112,5 minutes et plus de 500
+  minutes. Aucun résultat sous 30 tours ; aucun calibrage modifié. Échantillon de trois parties par
+  carte, et non estimation statistique. Les mêmes chiffres figurent dans la PR.

@@ -525,4 +525,4 @@ valeur `DÉFAUT Qn` dans `gameConfig.ts`, jamais une invention. Décisions V1–
   doublons déjà enregistrés dans une ancienne partie ne sont pas réparés automatiquement.
 - Q96 documente le choix provisoire « dernier en jeu » lorsque cette condition et tous les QG
   sont atteints simultanément. Le test V2-FIN2 ne prouve pas un cas « dernier en jeu » exclusif.
-  CI `47484543840` verte sur `49ffb1e` ; CI de cette correction : à confirmer.
+  CI `47484966284` verte sur `32a90f5` (lint, typecheck, tests et build).
